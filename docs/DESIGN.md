@@ -10,7 +10,9 @@ glance is the **protocol layer between an AI agent and a Markdown vault**. The
 human gets a beautiful terminal reader/editor; the agent gets an API that hands
 it *the right slice at the right cost*. Same files on disk, two consumers.
 
-Every feature is judged by one acceptance test:
+Every agent-side feature is judged by one acceptance test (whether any change
+belongs, reader features included, is decided by the Vision section of
+[STRATEGY.md](../STRATEGY.md)):
 
 > **Would an agent, given the choice, pick glance — because it is cheaper *and*
 > the output is better than not using it?**

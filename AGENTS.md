@@ -220,6 +220,8 @@ The living state lives in `memory/` — a glance vault of small notes
 - [`README.md`](README.md) — the product front page. It leads with the
   agent-memory layer (token savings, how retrieval works, wiring into Claude)
   and keeps the reader to a short section.
+- [`STRATEGY.md`](STRATEGY.md) — the vision: the accept/resist test for whether
+  a change belongs.
 - [`docs/READER.md`](docs/READER.md) — the user-side reference: reader/editor,
   macOS preview, every key binding, themes, export.
 - [`memory/`](memory/MEMORY.md) — living state: status · decisions · lessons.
