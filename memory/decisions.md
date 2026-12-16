@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-17 — The vision: STRATEGY.md is the accept/resist test
+
+Written with the /vision skill (kunchenguid/vision): a draft mined from the merged PRs and this vault, stress-tested with 14 hypotheticals Luca answered on a review board, approved 2026-12-17. The Vision section of [STRATEGY.md](../STRATEGY.md) now decides whether a change belongs. Where it moves past earlier entries: reader features answer to an audit test (can a person read, audit and correct what the agents keep), not DESIGN.md §0's agent gate; semantic fusion becomes the default when the model is on disk, and the first query may fetch it in the background while lexical answers; `glance serve` over the network and a plugin hook that pushes a budgeted bundle on every prompt are in scope; the native window may edit one note (the read-only of 2026-09-16 describes what ships, not a limit) but never grows into a vault browser, because Obsidian covers that; the doctor never fixes, since the agent does that with a skill; writes stay inside one note, so there is no vault-wide rename; a condensing model stays opt-in, never the default; no source-code indexing; hosting vaults is out for now (the parked idea is in [[status]]). The board transcript was not kept, by design.
+
 ## 2026-11-18 — The README leads with the memory layer
 
 The front page opens with what the 2026-06-17 pivot made the product: a reproducible `--context` demo on `memory/` with its receipt, the retrieval diagram and the Claude wiring; the reader/editor reference moved to `docs/READER.md` and the README keeps one short section on it. Savings are stated as a function of the budget, not as proof of retrieval quality (see the 2026-06-25 paper entry), and token counts as estimates. The PR #32 review found `--context` unbounded without `--budget`; the docs tell agents to always pass one until the default changes. See [[status]].
@@ -114,14 +118,10 @@ Order of work: app complete A→Z first, then the eval/benchmark. (Note
 2026-07-10: Eddie's claim-store spec declares the compression thesis dead
 and pitches consistency instead — reconcile before either paper is written;
 they are complementary: consistency is *what you read*, the budget frontier
-*what it costs*.)
-
-## 2026-06-19 — MiniLM semantic tier: GO; fp16; cache mandatory
-
-On-device spike (`spike/minilm`, local-only): ~150–180 ms model load,
-~24 ms/chunk on CPU, no thermal throttle → ship **fp16** + a persistent
-`.glance/` vector cache, ~5 threads. Implemented on feat/semantic-minilm
-(embedder model since revised — see the 2026-06-25 entry).
+*what it costs*.) The shipping shape still comes from the 2026-06-19
+MiniLM spike (`spike/minilm`, local-only: ~150–180 ms model load, ~24
+ms/chunk on CPU, no thermal throttle): **fp16**, a mandatory persistent
+`.glance/` vector cache, ~5 threads; implemented on feat/semantic-minilm.
 
 ## 2026-06-19 — WYSIWYG Live mode parked after trial
 

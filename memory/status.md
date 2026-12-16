@@ -1,10 +1,12 @@
 # Status
 
-> Last updated: 2026-11-18 (agent-first README, PR #32; Linux port and Linux `--ui` on main since PRs #30 and #31).
+> Last updated: 2026-12-17 (the vision in STRATEGY.md; agent-first README, PR #32; Linux port and Linux `--ui` on main since PRs #30 and #31).
 > What's done, what's in flight, what's open. Rules and
 > invariants live in AGENTS.md, not here.
 
 ## On main
+
+Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
@@ -124,3 +126,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   macOS-only (`pbcopy`/`open`/`osascript`); no Linux CI.
   Cross-platform bug found meanwhile: Ctrl-S in Insert, then Esc, leaves the
   buffer marked dirty (`save_file` doesn't clear `ed.dirty`).
+
+- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (needs feat/semantic-minilm merged); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
+- **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.
+
