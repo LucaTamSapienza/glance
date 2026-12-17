@@ -14,7 +14,7 @@ I ask a question of a vault and judge the answer as an agent paying by the token
 
 - AGT-CONTEXT-1  The question "kiwi bird" returns the matching section of the right note first, as a `section`, and no other note. ("the passage that answers the question must come first")
 - AGT-CONTEXT-2  The receipt's `used_tokens` equals the sum of the chunk tokens, fits the budget, and the vault's `raw_tokens` is more than ten times larger with `saved_pct` at least 90. ("stay inside the budget")
-- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `abstract`, the receipt stays within budget, and `truncated` lists each section left out with note, anchor and tokens. ("tell me exactly what it left out")
+- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `abstract`, the receipt stays within budget, and `truncated` lists exactly the sections left out, each with note, anchor and tokens. ("tell me exactly what it left out")
 - AGT-CONTEXT-4  A query with no match exits 0 with no chunks and an empty manifest. ("an empty answer, not an error")
 - AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.

@@ -103,17 +103,26 @@ SANFLAGS := -g -fno-omit-frame-pointer -fsanitize=$(SANITIZE) -fno-sanitize-reco
 TEST_BINS := $(SANDIR)/glance $(SANDIR)/glance-render
 TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)"
 
-$(SANDIR)/glance: $(GUI) $(CORE) $(HDRS)
+# Rewritten only when the compiler or its flags change, so a different probe
+# result or CFLAGS rebuilds both sanitizer binaries instead of reusing stale ones.
+$(SANDIR)/flags: FORCE
+	@mkdir -p $(SANDIR)
+	@echo "$(CC) $(CFLAGS) $(SANFLAGS)" | cmp -s - $@ || echo "$(CC) $(CFLAGS) $(SANFLAGS)" > $@
+
+$(SANDIR)/glance: $(GUI) $(CORE) $(HDRS) $(SANDIR)/flags
 	@mkdir -p $(SANDIR)
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(GUI) $(CORE) $(MD4C_LIBS) $(NC_LIBS) -lm
 
-$(SANDIR)/glance-render: $(SRC)/main_render.c $(CORE) $(HDRS)
+$(SANDIR)/glance-render: $(SRC)/main_render.c $(CORE) $(HDRS) $(SANDIR)/flags
 	@mkdir -p $(SANDIR)
 	$(CC) $(CFLAGS) $(SANFLAGS) -o $@ $(SRC)/main_render.c $(CORE) $(MD4C_LIBS)
 else
 TEST_BINS := glance glance-render
-TEST_ENV :=
+TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)"
 endif
+
+FORCE:
+.PHONY: FORCE
 
 test: $(TEST_BINS)
 	$(TEST_ENV) python3 tests/e2e/run.py

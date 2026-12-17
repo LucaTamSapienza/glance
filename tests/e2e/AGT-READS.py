@@ -2,7 +2,7 @@
 import os
 
 A = ("# A\n\n## S1\n\nalpha text [[b]] and [web](http://e.com) and [rel](sub/c.md)\n\n"
-     "### Deep dive\n\ndeep\n\n```\n## Fenced\n```\n")
+     "### Deep dive\n\ndeep\n\n```\n## Fenced\n```\n\n## S2\n\nSIBLING-SENTINEL\n")
 
 
 def run(t):
@@ -14,15 +14,16 @@ def run(t):
 
     full = t.glance("--outline", a).json()
     shallow = t.glance("--outline", a, "--depth", 2, "--abstract").json()
-    t.check("AGT-READS-1", [h["title"] for h in full] == ["A", "S1", "Deep dive"]
-            and [h["level"] for h in full] == [1, 2, 3])
-    t.check("AGT-READS-2", [h["title"] for h in shallow] == ["A", "S1"]
+    t.check("AGT-READS-1", [h["title"] for h in full] == ["A", "S1", "Deep dive", "S2"]
+            and [h["level"] for h in full] == [1, 2, 3, 2])
+    t.check("AGT-READS-2", [h["title"] for h in shallow] == ["A", "S1", "S2"]
             and shallow[1]["abstract"].startswith("alpha text"))
 
     s = t.glance("--section", "%s#S1" % a).json()
     slug = t.glance("--section", "%s#deep-dive" % a).json()
     miss = t.glance("--section", "%s#Nope" % a)
     t.check("AGT-READS-3", s["found"] and "alpha text" in s["text"] and "deep" in s["text"]
+            and "SIBLING-SENTINEL" not in s["text"] and "SIBLING-SENTINEL" not in slug["text"]
             and slug["found"] and "alpha" not in slug["text"]
             and set(s["receipt"]) >= {"used_tokens", "raw_tokens", "saved_pct"}
             and s["receipt"]["used_tokens"] < s["receipt"]["raw_tokens"])
@@ -55,4 +56,4 @@ def run(t):
     t.check("AGT-READS-9", {c["note"] for c in since["changed"]} == {"a.md", "d.md", "sub/c.md"}
             and t.glance("--since", 99_999_999_999, v).json()["changed"] == [])
 
-    t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md").code == 1)
+    t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=1).code == 1)

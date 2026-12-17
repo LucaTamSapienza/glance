@@ -24,7 +24,8 @@ def run(t):
     small = t.glance("--context", "filler words", v, "--budget", 120).json()
     t.check("AGT-CONTEXT-3", small["receipt"]["used_tokens"] <= 120
             and len(small["chunks"]) == 12 and all(c["granularity"] == "abstract" for c in small["chunks"])
-            and len(small["truncated"]) == 12
+            and sorted((x["note"], x["anchor"]) for x in small["truncated"])
+            == sorted(("n%d.md" % i, "Plain") for i in range(12))
             and all({"note", "anchor", "tokens"} <= set(x) for x in small["truncated"]))
 
     none = t.glance("--context", "zzzqqq", v, "--budget", 100)
@@ -33,4 +34,4 @@ def run(t):
     sem = t.glance("--context", "kiwi bird", v, "--semantic", "--budget", 200).json()
     t.check("AGT-CONTEXT-5", sem["semantic"] is True and sem["chunks"][0]["note"] == "n3.md")
 
-    t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing").code == 1)
+    t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing", code=1).code == 1)

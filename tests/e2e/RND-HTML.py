@@ -26,7 +26,8 @@ def run(t):
     r = t.render("--html", f)
     html = r.out
     t.check("RND-HTML-1", r.code == 0 and html.lstrip().startswith("<!DOCTYPE html>") and "<title>a.md</title>" in html
-            and '<meta charset="utf-8">' in html and "<link" not in html and "http://" not in html.split("<body>")[0]
+            and '<meta charset="utf-8">' in html and "<style>" in html and "<link" not in html
+            and "<script" not in html and "http://" not in html.split("<body>")[0]
             and html.rstrip().endswith("</html>"))
 
     body = html.split("<body>")[1]
@@ -46,6 +47,6 @@ def run(t):
     t.glance("--export", f, t.dir / "chosen.html")
     t.check("RND-HTML-6", (t.dir / "chosen.html").exists() and (t.dir / "chosen.html").read_text() == html)
 
-    missing = t.glance("--export", t.dir / "nope.md")
+    missing = t.glance("--export", t.dir / "nope.md", code=1)
     t.check("RND-HTML-7", missing.code == 1 and not (t.dir / "nope.html").exists()
-            and t.render("--html", t.dir / "nope.md").code == 1)
+            and t.render("--html", t.dir / "nope.md", code=1).code == 1)

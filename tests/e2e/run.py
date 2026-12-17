@@ -23,11 +23,26 @@ import e2e  # noqa: E402
 ROOT = e2e.ROOT
 SECTION = re.compile(r"^## ([A-Z]+-[A-Z]+)\b", re.M)
 CHECK = re.compile(r"^- ([A-Z]+-[A-Z]+-\d+)(?: \[(manual|ui)\])?", re.M)
+FENCE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.M | re.S)
 
 
-def read_map():
-    """Feature IDs declared as `## ID` sections in feature/MAP.md."""
-    return SECTION.findall((ROOT / "feature" / "MAP.md").read_text(encoding="utf-8"))
+def prose(text):
+    """Markdown with fenced code blocks removed, so examples never count as structure."""
+    return FENCE.sub("", text)
+
+
+def read_map(errors):
+    """Feature IDs declared as `## ID` sections in feature/MAP.md (each once)."""
+    ids = SECTION.findall(prose((ROOT / "feature" / "MAP.md").read_text(encoding="utf-8")))
+    for fid in sorted({i for i in ids if ids.count(i) > 1}):
+        errors.append("%s: declared more than once in feature/MAP.md" % fid)
+    return list(dict.fromkeys(ids))
+
+
+def checks_section(text):
+    """The body of a note's `## Checks` heading, up to the next `## ` heading."""
+    m = re.search(r"^## Checks[ \t]*$(.*?)(?=^## |\Z)", prose(text), re.M | re.S)
+    return m.group(1) if m else ""
 
 
 def read_notes(features, errors):
@@ -41,7 +56,9 @@ def read_notes(features, errors):
         text = path.read_text(encoding="utf-8")
         intent = re.search(r"^intent:\s*(\S+)", text, re.M)
         checks = {}
-        for cid, kind in CHECK.findall(text):
+        for cid, kind in CHECK.findall(checks_section(text)):
+            if cid in checks:
+                errors.append("%s: check %s is listed twice" % (fid, cid))
             if not cid.startswith(fid + "-"):
                 errors.append("%s: check %s does not belong to this feature" % (fid, cid))
             checks[cid] = kind or "auto"
@@ -69,7 +86,7 @@ def run_scenario(fid):
 
 def main(argv):
     errors, warnings = [], []
-    features = read_map()
+    features = read_map(errors)
     notes = read_notes(features, errors)
     automated = {f: [c for c, k in n["checks"].items() if k == "auto"] for f, n in notes.items()}
     wanted = argv or [f for f in features if automated.get(f)]
@@ -103,6 +120,8 @@ def main(argv):
             for cid, (ok, detail) in sorted(checks.items()):
                 if cid not in declared:
                     bad.append("%s: asserted but not listed in review/%s.md" % (cid, fid))
+                elif declared[cid] != "auto":
+                    bad.append("%s: is a [%s] check, so no scenario may assert it" % (cid, declared[cid]))
                 elif not ok:
                     bad.append("%s: FAILED %s" % (cid, detail))
             if not crash:

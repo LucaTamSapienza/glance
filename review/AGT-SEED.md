@@ -14,7 +14,7 @@ I point `glance --seed` at a fresh repository and look at what appears: a `memor
 
 - AGT-SEED-1  Seeding a repository creates `memory/` with `MEMORY.md`, `status.md`, `decisions.md`, `lessons.md` and `history.md`, reports them as created, and names the `.git` marker. ("the index and the four notes")
 - AGT-SEED-2  The JSON carries a fill plan, a `wire_snippet`, a `done_when` that names the doctor, and repo facts.
-- AGT-SEED-3  Seeding again creates nothing, skips all five notes and leaves a hand-edited note untouched. ("add nothing and overwrite nothing")
+- AGT-SEED-3  Seeding again creates nothing, skips all five notes and leaves every note, the hand-edited one included, byte-identical to its state before the second seed. ("add nothing and overwrite nothing")
 - AGT-SEED-4  Right after seeding, `--doctor memory` exits 2 because the placeholders are flagged.
 - AGT-SEED-5  After the placeholders are removed, `--doctor memory` exits 0. ("must go from flagging them to exiting 0")
 - AGT-SEED-6  Seeding a folder with no repository marker seeds it in place and reports `marker: null`; seeding a missing folder exits 1 with `ok:false`. ("fail rather than create one")

@@ -13,10 +13,10 @@ I give the agent a note with a few sections and ask it to change one of them. I 
 ## Checks
 
 - AGT-EDIT-1  `append` puts the new line last in the section body, after the existing items. ("the change is in that section")
-- AGT-EDIT-2  After an append, every line outside that section is unchanged. ("nowhere else")
+- AGT-EDIT-2  After an append, the file is byte-identical outside that section, blank lines included. ("nowhere else")
 - AGT-EDIT-3  A file with mode 600 is still 600 after an edit. ("keeps the permissions I gave it")
 - AGT-EDIT-4  `insert` puts the new line first in the section body, before the existing items.
-- AGT-EDIT-5  `replace` swaps the section body, keeps the heading and leaves the following sections intact.
+- AGT-EDIT-5  `replace` swaps the section body, keeps the heading and leaves the following sections intact byte for byte.
 - AGT-EDIT-6  `before` adds a new section above the named heading and below the previous section's content.
 - AGT-EDIT-7  `append` to a heading that exists only inside a fenced code block exits 1 and leaves the file byte-identical. ("not a section")
 - AGT-EDIT-8  A missing heading exits 1, prints `{"ok":false,"error":"heading not found"}` and leaves the file byte-identical. ("fails loudly")

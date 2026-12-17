@@ -252,7 +252,7 @@ binding are in
 
 ## Install
 
-Requires a C11 compiler, [md4c](https://github.com/mity/md4c),
+Requires a C11 compiler, Python 3.9+ (only for `make test`), [md4c](https://github.com/mity/md4c),
 [notcurses](https://github.com/dankamongmen/notcurses), and `pkg-config`:
 
 ```sh

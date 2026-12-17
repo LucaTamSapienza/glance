@@ -14,7 +14,7 @@ An agent reads my notes without opening whole files, so I judge each read comman
 
 - AGT-READS-1  `--outline` lists headings with their level in document order and ignores a heading inside a code fence. ("never headings")
 - AGT-READS-2  `--outline --depth 2 --abstract` drops level 3 and adds a first-line abstract to each heading.
-- AGT-READS-3  `--section FILE#Heading` returns that section with its sub-sections, resolves a slug (`deep-dive` for "Deep dive"), and carries a token receipt that used fewer tokens than the file holds. ("how many tokens it used")
+- AGT-READS-3  `--section FILE#Heading` returns that section with its sub-sections and nothing from the next sibling heading, resolves a slug (`deep-dive` for "Deep dive"), and carries a token receipt that used fewer tokens than the file holds. ("how many tokens it used")
 - AGT-READS-4  A missing heading answers `{"anchor":"Nope","found":false}`. ("an answer (`found:false`)")
 - AGT-READS-5  `--links` lists wiki and Markdown link targets and marks which are wikilinks.
 - AGT-READS-6  `--backlinks N DIR --context` lists every note linking to N, with the line that links.

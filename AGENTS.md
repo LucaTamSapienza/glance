@@ -81,7 +81,8 @@ cat note.md | ./glance                  # piped stdin: render to stdout
 ./glance mcp                            # MCP server over stdio (Claude Desktop, etc.)
 ```
 
-Requires `md4c`, `notcurses`, `pkg-config` (`brew install md4c notcurses pkg-config`).
+Requires `md4c`, `notcurses`, `pkg-config` (`brew install md4c notcurses pkg-config`),
+and Python 3.9+ (standard library only) for `make test`.
 
 - `make test SAN=1` builds both binaries under `build/san/` with
   `-fsanitize=address,undefined` — or `undefined` alone when
@@ -93,8 +94,10 @@ Requires `md4c`, `notcurses`, `pkg-config` (`brew install md4c notcurses pkg-con
 - **Tests are end-to-end only: do not write unit tests.** Every test drives a
   built binary (`glance-render`, the `glance` CLI, `glance mcp`) and checks
   only what a person or agent can observe: output, exit status and files on
-  disk. Each test belongs to a feature in `feature/MAP.md` and asserts the
-  checks of its `review/` note by ID. `make test` stays green, and CI runs it
+  disk. Features with automated checks (11 today: the `RND-*` renderer and
+  `AGT-*` agent features) have one scenario file each, `tests/e2e/<ID>.py`,
+  asserting the automated checks of its `review/` note by ID; the eight
+  `RDR-*` TUI features are by hand, and `PRV-UI` is the WebKit suite. `make test` stays green, and CI runs it
   under sanitizers.
 - The TUI is not driven by tests: verify TUI changes by hand in a real
   terminal, against the `[manual]` checks in the `review/RDR-*.md` notes. The
@@ -143,7 +146,7 @@ src/
   util.c         shared UTF-8 + whole-file helpers
   tui.c          notcurses front-end: modes, input, drawing, event loop
   main.c         glance entry (TUI)    ·   main_render.c   glance-render entry (CLI)
-tests/e2e/       end-to-end scenarios (one per feature) + run.py, e2e.py (make test)
+tests/e2e/       end-to-end scenarios (one per automated feature) + run.py, e2e.py (make test)
 tests/preview_ui_test.m   native-preview WebKit suite (make test-ui)
 feature/         MAP.md — every feature, one `## ID` section each
 review/          one review note per feature: how it is judged + its checks

@@ -238,7 +238,7 @@ locked after an on-device latency/heat benchmark.**
   intent + location; glance does the surgery (finds the section by anchor,
   ignores headings inside fenced code, splices cleanly, writes via
   `atomic_write`) and echoes the updated section back. New module: `edit.c`
-  (pure, unit-tested). Closes the loop; the moat.
+  (pure; covered by `tests/e2e/AGT-EDIT.py`). Closes the loop; the moat.
 - **M5 — the protocol, mechanized: `--doctor` + `--seed`. ✅ shipped.** The
   memory protocol stopped being prose. `--doctor DIR` (`vault_doctor`) measures
   every note — size, age, distinct link degree, dangling links (wikilinks,
@@ -252,7 +252,7 @@ locked after an on-device latency/heat benchmark.**
   writes structure, the calling agent writes knowledge, and doctor exiting 0
   (`summary.clean`) means "brain ready" — the one-shot instantiation of the
   LLM-wiki pattern (raw sources → wiki → schema; ingest/query/lint). New
-  modules: `doctor.c`, `seed.c` (pure, unit-tested); `--edit` gained the
+  modules: `doctor.c`, `seed.c` (pure; covered by `tests/e2e/AGT-DOCTOR.py` and `AGT-SEED.py`); `--edit` gained the
   `before` op so the plan's dated-log backfills stay surgical.
 
 ### M1 — shipped command surface

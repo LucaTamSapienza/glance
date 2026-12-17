@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SANITIZER_REPORT = re.compile(r"runtime error:|Sanitizer|==\d+==ERROR")
 
 
 def bin_dir():
@@ -60,7 +61,6 @@ class Scenario:
         self.home = self.dir / "home"
         self.home.mkdir()
         self.checks = {}
-        self.notes = {}
 
     def close(self):
         self._tmp.cleanup()
@@ -80,23 +80,32 @@ class Scenario:
             path.chmod(mode)
         return File(path)
 
-    def run(self, binary, *args, stdin=None, timeout=20):
+    def run(self, binary, *args, stdin=None, timeout=20, code=0):
+        """Run a binary and return its Result. A child that exits other than
+        `code`, or prints a sanitizer report, aborts the scenario, so partial
+        output from a crashed child can never satisfy a check."""
         proc = subprocess.run([str(bin_dir() / binary), *map(str, args)], input=stdin,
                               capture_output=True, text=True, timeout=timeout,
                               cwd=str(self.dir), env=self.env())
+        label = "%s %s" % (binary, " ".join(map(str, args)))
+        if SANITIZER_REPORT.search(proc.stderr):
+            raise RuntimeError("sanitizer report from `%s`:\n%s" % (label, proc.stderr[-2000:]))
+        if proc.returncode != code:
+            raise RuntimeError("`%s` exited %s, expected %s:\n%s"
+                               % (label, proc.returncode, code, proc.stderr[-2000:]))
         return Result(proc)
 
-    def glance(self, *args, stdin=None):
-        return self.run("glance", *args, stdin=stdin)
+    def glance(self, *args, stdin=None, code=0):
+        return self.run("glance", *args, stdin=stdin, code=code)
 
-    def render(self, *args, stdin=None):
-        return self.run("glance-render", *args, stdin=stdin)
+    def render(self, *args, stdin=None, code=0):
+        return self.run("glance-render", *args, stdin=stdin, code=code)
 
-    def mcp(self, *requests):
+    def mcp(self, *requests, code=0):
         """Send raw lines (dicts are JSON-encoded) to `glance mcp`; return the
         parsed response lines and the process result."""
         lines = [r if isinstance(r, str) else json.dumps(r) for r in requests]
-        res = self.glance("mcp", stdin="\n".join(lines) + "\n")
+        res = self.glance("mcp", stdin="\n".join(lines) + "\n", code=code)
         replies = []
         for line in res.out.splitlines():
             replies.append(json.loads(line))
@@ -144,13 +153,3 @@ def png(width, height):
 
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
-
-
-def columns(text):
-    """Terminal column of each character of `text` (wide CJK and emoji take two)."""
-    import unicodedata
-    cols, at = [], 0
-    for ch in text:
-        cols.append(at)
-        at += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
-    return cols
