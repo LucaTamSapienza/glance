@@ -11,7 +11,7 @@
 #include "preprocess.h"
 #include "highlight.h"
 #include "image_size.h"
-#include "util.h"   /* u8_width, path_resolve */
+#include "util.h"   /* u8_width, u8_display_width, path_resolve */
 
 #include <md4c.h>
 #include <stdlib.h>
@@ -371,7 +371,7 @@ static void cell_push(R *r, const char *s, size_t n, Style st) {
     Cell *cell = &r->tbl_rows[r->tbl_nrow].cells[r->tbl_col];
     if (runs_push(&cell->runs, &cell->nrun, &cell->cap, s, n, st) == 0) {
         if (r->cur_link) cell->runs[cell->nrun - 1].link = strdup(r->cur_link);
-        cell->width += u8_width(s, n);
+        cell->width += u8_display_width(s, n);
     }
 }
 
@@ -414,7 +414,7 @@ static void emit_row(R *r, TRow *row, const int *colw, int ncol) {
             Run *rn = &cell->runs[k];
             if (runs_push(&r->line, &r->line_n, &r->line_cap, rn->text, rn->len, rn->st) == 0 && rn->link)
                 r->line[r->line_n - 1].link = strdup(rn->link);
-            r->line_cols += u8_width(rn->text, rn->len);
+            r->line_cols += u8_display_width(rn->text, rn->len);
         }
         push_spaces(r, rpad);
         push_spaces(r, 1);

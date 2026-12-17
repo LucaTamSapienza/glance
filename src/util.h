@@ -7,9 +7,12 @@
 
 /* Shared low-level helpers: UTF-8 inspection and whole-file reads. These live
  * in one place so the renderer, editor, and TUI agree on how bytes map to
- * display columns and codepoints. Width is approximated as one column per
- * codepoint; real wide/zero-width handling is a future refinement, and keeping
- * it behind u8_width() means there is a single spot to change. */
+ * display columns and codepoints. Two widths exist side by side: u8_width()
+ * approximates one column per codepoint, and wrapping, search hits, the editor
+ * cursor and TUI clipping all count with it, so they agree with one another;
+ * u8_display_width() counts what a terminal draws and sizes table columns,
+ * whose borders must line up on screen. Moving one of the u8_width() callers
+ * alone breaks that agreement (ed_byte_to_col and ed_col_to_byte are a pair). */
 
 /* True if b is a UTF-8 continuation byte (0b10xxxxxx). */
 int u8_cont(unsigned char b);
@@ -17,8 +20,14 @@ int u8_cont(unsigned char b);
 /* Number of bytes in the UTF-8 sequence introduced by lead byte b (1..4). */
 int u8_runelen(unsigned char b);
 
-/* Display width, in columns, of the n-byte UTF-8 span s. */
+/* Approximate width, in columns, of the n-byte UTF-8 span s: its codepoint count. */
 int u8_width(const char *s, size_t n);
+
+/* Terminal columns of the n-byte UTF-8 span s, by the usual wcwidth() rules:
+ * East Asian Wide and Fullwidth codepoints (CJK, most emoji) take two, marks
+ * and format characters zero, the rest one (tables in width_table.h); an emoji
+ * sequence (✔️, 👍🏽, 👨‍👩‍👧) counts as the one two-column glyph it draws. */
+int u8_display_width(const char *s, size_t n);
 
 /* Encode codepoint cp as UTF-8 into out (>= 4 bytes); returns bytes written. */
 int u8_encode(uint32_t cp, char *out);
