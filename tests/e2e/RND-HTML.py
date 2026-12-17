@@ -47,6 +47,6 @@ def run(t):
     t.glance("--export", f, t.dir / "chosen.html")
     t.check("RND-HTML-6", (t.dir / "chosen.html").exists() and (t.dir / "chosen.html").read_text() == html)
 
-    missing = t.glance("--export", t.dir / "nope.md", code=1)
+    missing = t.glance("--export", t.dir / "nope.md", code=None)
     t.check("RND-HTML-7", missing.code == 1 and not (t.dir / "nope.html").exists()
-            and t.render("--html", t.dir / "nope.md", code=1).code == 1)
+            and t.render("--html", t.dir / "nope.md", code=None).code == 1)

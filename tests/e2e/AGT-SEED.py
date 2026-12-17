@@ -18,29 +18,29 @@ def run(t):
             and out["facts"]["repo"] == "repo")
 
     status = repo / "memory" / "status.md"
-    status.write_text(status.read_text() + "\nmy own line\n")
-    before = {n: (repo / "memory" / n).read_text() for n in names}
+    status.write_bytes(status.read_bytes() + b"\nmy own line\n")
+    before = {n: (repo / "memory" / n).read_bytes() for n in names}
     r = t.glance("--seed", repo)
     again = r.json()
     t.check("AGT-SEED-3", again["created"] == [] and len(again["skipped"]) == 5
-            and "my own line" in before["status.md"]
-            and all((repo / "memory" / n).read_text() == before[n] for n in names))
+            and b"my own line" in before["status.md"]
+            and all((repo / "memory" / n).read_bytes() == before[n] for n in names))
 
     # The seeded TODO(seed) markers are the fill checklist: the doctor flags them
     # until they are replaced, then exits 0.
     mem = repo / "memory"
-    t.check("AGT-SEED-4", t.glance("--doctor", mem, code=2).code == 2)
+    t.check("AGT-SEED-4", t.glance("--doctor", mem, code=None).code == 2)
     for n in names:
         p = mem / n
         text = p.read_text()
         p.write_text("\n".join(l for l in text.split("\n") if "TODO(seed)" not in l)
                      + "\n")
-    t.check("AGT-SEED-5", t.glance("--doctor", mem).code == 0)
+    t.check("AGT-SEED-5", t.glance("--doctor", mem, code=None).code == 0)
 
     bare = t.dir / "bare"
     bare.mkdir()
     out = t.glance("--seed", bare).json()
-    r = t.glance("--seed", t.dir / "missing-folder", code=1)
+    r = t.glance("--seed", t.dir / "missing-folder", code=None)
     t.check("AGT-SEED-6", out["ok"] is True and out["marker"] is None
             and (bare / "memory" / "MEMORY.md").is_file()
             and r.code == 1 and r.json()["ok"] is False)

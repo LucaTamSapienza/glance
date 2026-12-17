@@ -34,4 +34,4 @@ def run(t):
     sem = t.glance("--context", "kiwi bird", v, "--semantic", "--budget", 200).json()
     t.check("AGT-CONTEXT-5", sem["semantic"] is True and sem["chunks"][0]["note"] == "n3.md")
 
-    t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing", code=1).code == 1)
+    t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing", code=None).code == 1)

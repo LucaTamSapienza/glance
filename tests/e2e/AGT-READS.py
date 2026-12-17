@@ -56,4 +56,4 @@ def run(t):
     t.check("AGT-READS-9", {c["note"] for c in since["changed"]} == {"a.md", "d.md", "sub/c.md"}
             and t.glance("--since", 99_999_999_999, v).json()["changed"] == [])
 
-    t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=1).code == 1)
+    t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=None).code == 1)

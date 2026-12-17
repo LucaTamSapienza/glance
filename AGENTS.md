@@ -218,7 +218,8 @@ quoting the sentence it comes from. A check line is `- ID-n  text`; add `[manual
 (done by hand in a real terminal) or `[ui]` (`make test-ui`) after the ID when
 no scenario can run it.
 
-- A feature with automated checks has `tests/e2e/ID.py` with a `run(t)` that
+- Only the `RND-*` and `AGT-*` features are automated; `RDR-*` are by hand and
+  `PRV-UI` is the WebKit suite. A feature with automated checks has `tests/e2e/ID.py` with a `run(t)` that
   asserts every automated check once: `t.check("ID-n", condition)`. Helpers are
   in `tests/e2e/e2e.py`; `tests/e2e/run.py` runs all scenarios in parallel.
 - `run.py` lints the trace on every `make test`: a map section needs a note, an

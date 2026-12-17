@@ -20,7 +20,7 @@ def run(t):
     t.note("w/lonely.md", "# Lonely\n\nnobody links here\n")
     t.note("w/todo.md", "# Todo\n\nTODO: finish\n\nand [[a]]\n")
     t.note("w/fenced.md", "# Fenced\n\n```\nTODO: not a marker\n[[nowhere]]\n```\n\nlink [[a]]\n")
-    r = t.glance("--doctor", t.dir / "w", code=2)
+    r = t.glance("--doctor", t.dir / "w", code=None)
     rep = r.json()
     t.check("AGT-DOCTOR-2", r.code == 2 and note(rep, "a.md")["dangling"] == ["ghost"]
             and "dangling-links" in note(rep, "a.md")["flags"] and rep["summary"]["dangling"] == 1)
@@ -33,9 +33,10 @@ def run(t):
     old = t.note("x/old.md", "# Old\n\n[[big]]\n")
     stale = time.time() - 60 * 86400
     os.utime(old.path, (stale, stale))
-    rep = t.glance("--doctor", t.dir / "x", code=2).json()
-    t.check("AGT-DOCTOR-5", "oversized" in note(rep, "big.md")["flags"] and "stale" in note(rep, "old.md")["flags"]
+    r = t.glance("--doctor", t.dir / "x", code=None)
+    rep = r.json()
+    t.check("AGT-DOCTOR-5", r.code == 2 and "oversized" in note(rep, "big.md")["flags"] and "stale" in note(rep, "old.md")["flags"]
             and "stale" not in note(rep, "big.md")["flags"])
 
-    r = t.glance("--doctor", t.dir / "missing-folder", code=1)
+    r = t.glance("--doctor", t.dir / "missing-folder", code=None)
     t.check("AGT-DOCTOR-6", r.code == 1 and r.json()["ok"] is False)

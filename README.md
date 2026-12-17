@@ -299,7 +299,7 @@ the reader is what the agent is given.
 
 ```
 src/            the C app: renderer + TUI (user-side) + the agent-memory layer
-tests/e2e/      end-to-end scenarios, one per feature (make test)
+tests/e2e/      end-to-end scenarios for the renderer and agent features (make test)
 feature/ review/  the feature map and how each feature is judged
 testdata/       sample.md showcase + a small example vault/
 memory/         the repo's own agent-curated memory (status · decisions · lessons · history)

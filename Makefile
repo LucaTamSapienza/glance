@@ -103,11 +103,11 @@ SANFLAGS := -g -fno-omit-frame-pointer -fsanitize=$(SANITIZE) -fno-sanitize-reco
 TEST_BINS := $(SANDIR)/glance $(SANDIR)/glance-render
 TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)"
 
-# Rewritten only when the compiler or its flags change, so a different probe
+# Rewritten only when the compiler, its flags or the link libraries change, so a different probe
 # result or CFLAGS rebuilds both sanitizer binaries instead of reusing stale ones.
 $(SANDIR)/flags: FORCE
 	@mkdir -p $(SANDIR)
-	@echo "$(CC) $(CFLAGS) $(SANFLAGS)" | cmp -s - $@ || echo "$(CC) $(CFLAGS) $(SANFLAGS)" > $@
+	@echo "$(CC) $(CFLAGS) $(SANFLAGS) $(MD4C_LIBS) $(NC_LIBS)" | cmp -s - $@ || echo "$(CC) $(CFLAGS) $(SANFLAGS) $(MD4C_LIBS) $(NC_LIBS)" > $@
 
 $(SANDIR)/glance: $(GUI) $(CORE) $(HDRS) $(SANDIR)/flags
 	@mkdir -p $(SANDIR)

@@ -23,12 +23,24 @@ import e2e  # noqa: E402
 ROOT = e2e.ROOT
 SECTION = re.compile(r"^## ([A-Z]+-[A-Z]+)\b", re.M)
 CHECK = re.compile(r"^- ([A-Z]+-[A-Z]+-\d+)(?: \[(manual|ui)\])?", re.M)
-FENCE = re.compile(r"^(```|~~~).*?^\1[ \t]*$", re.M | re.S)
 
 
 def prose(text):
-    """Markdown with fenced code blocks removed, so examples never count as structure."""
-    return FENCE.sub("", text)
+    """Markdown with fenced code blocks removed, so examples never count as
+    structure. A fence closes on the opener's character at least as long as the
+    opener, or at the end of the file."""
+    out, fence = [], None
+    for line in text.split("\n"):
+        m = re.match(r"^ {0,3}(`{3,}|~{3,})", line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+            else:
+                out.append(line)
+        elif m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) \
+                and not line.strip().strip(fence[0]):
+            fence = None
+    return "\n".join(out)
 
 
 def read_map(errors):

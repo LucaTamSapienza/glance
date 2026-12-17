@@ -220,7 +220,7 @@ locked after an on-device latency/heat benchmark.**
   `vault_graph`); the tool bodies are the same `agent.c` exports, captured and
   framed. Native in Claude Desktop / Cursor / the SDK — the distribution channel.
   Wiring + tool reference: `docs/MCP.md`. New modules: `json.c` (a small JSON
-  parser) and `mcp.c` (the server). Unit-tested (`json_test`, `mcp_test`).
+  parser) and `mcp.c` (the server). Covered by `tests/e2e/AGT-MCP.py`.
 - **M3 — semantic search behind a flag. ◑ infrastructure shipped; model pending
   the benchmark.** The full dense pipeline is in place: an `Embedder` interface
   (`embed.c`), cosine similarity, and `--context --semantic` fusing the

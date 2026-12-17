@@ -43,10 +43,10 @@ def run(t):
             and lines.index("## Added") > lines.index("- two"))
 
     fz = t.note("fz.md", FENCED)
-    r = t.glance("--edit", fz, "append", "Fake", "- x", code=1)
+    r = t.glance("--edit", fz, "append", "Fake", "- x", code=None)
     t.check("AGT-EDIT-7", r.code == 1 and fz.read() == FENCED)
 
-    r = t.glance("--edit", fz, "append", "Nope", "- x", code=1)
+    r = t.glance("--edit", fz, "append", "Nope", "- x", code=None)
     t.check("AGT-EDIT-8", r.code == 1 and r.json() == {"ok": False, "error": "heading not found"}
             and fz.read() == FENCED)
 
@@ -64,5 +64,5 @@ def run(t):
             and "status: final" in text and 'title: "a: b"' in text and text.endswith("# No frontmatter\n\nbody\n"))
 
     nl = t.note("nl.md", "# T\n")
-    r = t.glance("--set-frontmatter", nl, "k", "two\nlines", code=1)
+    r = t.glance("--set-frontmatter", nl, "k", "two\nlines", code=None)
     t.check("AGT-EDIT-11", r.code == 1 and nl.read() == "# T\n")
