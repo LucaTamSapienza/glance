@@ -10,7 +10,7 @@ def note(report, name):
 def run(t):
     t.note("v/clean.md", "# Clean\n\nlinks to [[other]]\n")
     t.note("v/other.md", "# Other\n\nback to [[clean]]\n")
-    r = t.glance("--doctor", t.dir / "v")
+    r = t.glance("--doctor", t.dir / "v", code=None)
     rep = r.json()
     t.check("AGT-DOCTOR-1", r.code == 0 and rep["summary"]["clean"] is True
             and rep["summary"]["notes"] == 2 and note(rep, "clean.md")["flags"] == [])
