@@ -23,8 +23,8 @@ def run(t):
     slug = t.glance("--section", "%s#deep-dive" % a).json()
     miss = t.glance("--section", "%s#Nope" % a)
     t.check("AGT-READS-3", s["found"] and "alpha text" in s["text"] and "deep" in s["text"]
-            and "SIBLING-SENTINEL" not in s["text"] and "SIBLING-SENTINEL" not in slug["text"]
-            and slug["found"] and "alpha" not in slug["text"]
+            and "SIBLING-SENTINEL" not in s["text"] and "SIBLING-SENTINEL" not in slug.get("text", "")
+            and slug.get("found") and "alpha" not in slug.get("text", "")
             and set(s["receipt"]) >= {"used_tokens", "raw_tokens", "saved_pct"}
             and s["receipt"]["used_tokens"] < s["receipt"]["raw_tokens"])
     t.check("AGT-READS-4", miss.json() == {"anchor": "Nope", "found": False})
