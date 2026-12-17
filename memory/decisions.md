@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-17 — Tests are end-to-end only, tied to a feature map
+
+Luca judged most of the 30 unit suites useless and the 22 s `make test` too slow (measured: 9 s starting 30 binaries, 7 s compiling them under UBSan, 5 s on the asan probe that times out on macOS 26). They are replaced by scenarios that drive the built binaries and assert only output, exit status and files, one per feature with automated checks (11 of the 20 in `feature/MAP.md`; the eight TUI features are by hand and `PRV-UI` keeps the WebKit suite), each asserting the checks of its `review/ID.md` note, where Luca writes how he judges the feature and the agent writes the checks. The suites went only after each of the 80 automated checks was seen failing on a build with its behaviour broken. Luca chose to keep the eight TUI features by hand (no PTY driver in the repo) and accepted losing the automated guard on saving, live-reload conflicts and cursor sync; the agent drafted all 20 notes, marked `agent-draft` until rewritten. Deliberately dropped: exact sidebar and HUD column arithmetic, BM25 tie order and hashing-embedder norms, which a person sees only as layout or ranking. STRATEGY.md's vision line lost its unit-test half and kept "green under sanitizers". AGENTS.md carries the rule.
+
 ## 2026-12-17 — The vision: STRATEGY.md is the accept/resist test
 
 Written with the /vision skill (kunchenguid/vision): a draft mined from the merged PRs and this vault, stress-tested with 14 hypotheticals Luca answered on a review board, approved 2026-12-17. The Vision section of [STRATEGY.md](../STRATEGY.md) now decides whether a change belongs. Where it moves past earlier entries: reader features answer to an audit test (can a person read, audit and correct what the agents keep), not DESIGN.md §0's agent gate; semantic fusion becomes the default when the model is on disk, and the first query may fetch it in the background while lexical answers; `glance serve` over the network and a plugin hook that pushes a budgeted bundle on every prompt are in scope; the native window may edit one note (the read-only of 2026-09-16 describes what ships, not a limit) but never grows into a vault browser, because Obsidian covers that; the doctor never fixes, since the agent does that with a skill; writes stay inside one note, so there is no vault-wide rename; a condensing model stays opt-in, never the default; no source-code indexing; hosting vaults is out for now (the parked idea is in [[status]]). The board transcript was not kept, by design.
@@ -87,21 +91,11 @@ the default only after field testing on real terminals.
 
 ## 2026-07-01 — Docs reorganized: one source per fact + this memory vault
 
-Six root-level prose docs repeated the module map and status and measurably
-drifted. Now: README = product, AGENTS.md = the one working guide (CLAUDE.md
-just imports it), memory/ = living state, docs/ = DESIGN + MCP + READER + specs +
-archive; STATUS.md, context.md and AGENT_FEATURES.md deleted. Heads-up:
-feat/semantic-minilm still edits the deleted files and will conflict at
-merge — fold its deltas into [[status]].
+Six root-level docs repeated the module map and status and drifted. Now: README = product, AGENTS.md = the one working guide (CLAUDE.md imports it), memory/ = living state, docs/ = DESIGN + MCP + READER + specs + archive. feat/semantic-minilm still edits the deleted files: fold its deltas into [[status]] at merge.
 
 ## 2026-07-01 — spike/ and third_party/ are local-only on main
 
-~620 MB of llama.cpp checkouts + gguf models used by the semantic work, now
-gitignored so `git status` stays honest and a `git clean -fd` can't destroy
-them. feat/semantic-minilm tracks `third_party/llama.cpp` as a submodule —
-ignoring the path on main is harmless because gitignore never affects
-tracked paths. (Heads-up: `feature/claim-store` commits its own `spike/`
-files — revisit the ignore line if it merges.)
+~620 MB of llama.cpp checkouts and gguf models are gitignored so `git status` stays honest and `git clean -fd` can't destroy them; feat/semantic-minilm tracks `third_party/llama.cpp` as a submodule, which the ignore doesn't affect. Revisit the line if `feature/claim-store` (which commits its own `spike/`) merges.
 
 ## 2026-06-25 — Paper direction: the contribution is accuracy-per-token
 

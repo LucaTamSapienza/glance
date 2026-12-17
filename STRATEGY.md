@@ -67,7 +67,7 @@ It is not a claim store or knowledge graph that replaces documents; it reads eac
 It reads Markdown only; it does not index source code, even in a repo whose `memory/` it serves.
 It is one C binary with no runtime to install, macOS-first and built for Linux.
 The repo holds itself to its own standard: it keeps its brain in `memory/`, queries it with glance, and gates it with the doctor.
-New behaviour ships with a unit test, and the suite stays green under sanitizers.
+New behaviour ships with an end-to-end check traced to its feature review, and the suite stays green under sanitizers.
 
 A change aligns when an agent gets the same answer for fewer tokens or a better answer for the same tokens, when a person can read, audit, or correct the vault more easily, and when reads stay setup-free, local by default, and receipted.
 A change should be resisted when it lets glance change what a note says on its own judgment, makes reading wait on a server, an index, or a download, reports a number nobody measured, reaches beyond the vault it was given without the person's opt-in, or lets one surface drift from the others.

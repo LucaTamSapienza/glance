@@ -220,7 +220,7 @@ locked after an on-device latency/heat benchmark.**
   `vault_graph`); the tool bodies are the same `agent.c` exports, captured and
   framed. Native in Claude Desktop / Cursor / the SDK — the distribution channel.
   Wiring + tool reference: `docs/MCP.md`. New modules: `json.c` (a small JSON
-  parser) and `mcp.c` (the server). Unit-tested (`json_test`, `mcp_test`).
+  parser) and `mcp.c` (the server). Covered by `tests/e2e/AGT-MCP.py`.
 - **M3 — semantic search behind a flag. ◑ infrastructure shipped; model pending
   the benchmark.** The full dense pipeline is in place: an `Embedder` interface
   (`embed.c`), cosine similarity, and `--context --semantic` fusing the
@@ -238,7 +238,7 @@ locked after an on-device latency/heat benchmark.**
   intent + location; glance does the surgery (finds the section by anchor,
   ignores headings inside fenced code, splices cleanly, writes via
   `atomic_write`) and echoes the updated section back. New module: `edit.c`
-  (pure, unit-tested). Closes the loop; the moat.
+  (pure; covered by `tests/e2e/AGT-EDIT.py`). Closes the loop; the moat.
 - **M5 — the protocol, mechanized: `--doctor` + `--seed`. ✅ shipped.** The
   memory protocol stopped being prose. `--doctor DIR` (`vault_doctor`) measures
   every note — size, age, distinct link degree, dangling links (wikilinks,
@@ -252,7 +252,7 @@ locked after an on-device latency/heat benchmark.**
   writes structure, the calling agent writes knowledge, and doctor exiting 0
   (`summary.clean`) means "brain ready" — the one-shot instantiation of the
   LLM-wiki pattern (raw sources → wiki → schema; ingest/query/lint). New
-  modules: `doctor.c`, `seed.c` (pure, unit-tested); `--edit` gained the
+  modules: `doctor.c`, `seed.c` (pure; covered by `tests/e2e/AGT-DOCTOR.py` and `AGT-SEED.py`); `--edit` gained the
   `before` op so the plan's dated-log backfills stay surgical.
 
 ### M1 — shipped command surface
@@ -267,7 +267,7 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
 | `glance --since TS DIR` | notes modified after Unix time TS |
 
-Modules (all pure, unit-tested under ASan/UBSan): `section.c` (anchor →
+Modules (all pure; exercised end to end through the binaries under UBSan, see `feature/MAP.md`): `section.c` (anchor →
 subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
 (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
 diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,

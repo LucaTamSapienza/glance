@@ -1,0 +1,41 @@
+"""RND-CODE: fenced code blocks and their syntax colours."""
+from e2e import plain, spans, style_of
+
+DOC = """```c
+int main(void) { return 0; } // hi
+```
+
+```py
+def f(): return "s"  # note
+```
+
+```zzz
+int main = 1; // not highlighted
+```
+
+Prose `inline` after.
+"""
+
+
+def run(t):
+    f = t.note("c.md", DOC)
+    out = t.render("-w", 60, f).out
+    lines = [l for l in plain(out).split("\n")]
+    body = [l.strip() for l in lines if l.strip()]
+    t.check("RND-CODE-1", "int main(void) { return 0; } // hi" in body and 'def f(): return "s"  # note' in body
+            and not any("```" in l for l in lines))
+
+    kw, name, num, com = (style_of(out, w) for w in ("int", "main", "0", "// hi"))
+    t.check("RND-CODE-2", kw and name and num and com and len({kw, name, num, com}) == 4)
+
+    py_kw, py_str, py_com = style_of(out, "def"), style_of(out, '"s"'), style_of(out, "# note")
+    t.check("RND-CODE-3", py_kw == kw and py_str not in (None, py_kw) and py_com not in (None, py_kw, py_str))
+
+    unknown = [s for s in spans(out) if "not highlighted" in s[1] or s[1].startswith("int main = 1")]
+    t.check("RND-CODE-4", len(unknown) == 1 and "int main = 1; // not highlighted" in unknown[0][1])
+
+    inline, prose = style_of(out, "inline"), style_of(out, "Prose")
+    t.check("RND-CODE-5", inline and "48" in inline.split(";") and prose == "0")
+
+    light = t.render("-w", 60, "-l", f).out
+    t.check("RND-CODE-6", plain(light) == plain(out) and style_of(light, "int") != kw)

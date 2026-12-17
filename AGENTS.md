@@ -61,7 +61,9 @@ projections. No glamour, no black box.
 
 ```sh
 make                 # build ./glance (TUI) and ./glance-render (CLI)
-make test            # every unit suite under UBSan (+ ASan where it can start)
+make test            # every end-to-end scenario (tests/e2e) on the built binaries, ~1 s
+make test SAN=1      # the same scenarios on UBSan (+ ASan where it can start) builds
+make test-ui         # native-preview WebKit suite (macOS GUI session, not in CI)
 make install         # copy both binaries to $(PREFIX)/bin (default /usr/local)
 make clean           # remove binaries and build artifacts
 
@@ -79,15 +81,27 @@ cat note.md | ./glance                  # piped stdin: render to stdout
 ./glance mcp                            # MCP server over stdio (Claude Desktop, etc.)
 ```
 
-Requires `md4c`, `notcurses`, `pkg-config` (`brew install md4c notcurses pkg-config`).
+Requires `md4c`, `notcurses`, `pkg-config` (`brew install md4c notcurses pkg-config`),
+and Python 3.9+ (standard library only) for `make test`.
 
-- `make test` probes whether an AddressSanitizer binary can start and falls
-  back to UBSan alone when it can't — asan's runtime deadlocks at init on
-  macOS 26 (the story: [`memory/lessons.md`](memory/lessons.md)). CI
-  (macos-latest) runs the same recipe.
-- The TUI needs a real terminal, so verify TUI changes by hand. Everything
-  pure has a unit test; **new behaviour ships with one**, and `make test`
-  stays green and sanitizer-clean.
+- `make test SAN=1` builds both binaries under `build/san/` with
+  `-fsanitize=address,undefined` — or `undefined` alone when
+  `tests/e2e/sanitizers.sh` finds that an AddressSanitizer binary can't start
+  (asan's runtime deadlocks at init on macOS 26; the story:
+  [`memory/lessons.md`](memory/lessons.md)) — and runs the same scenarios
+  with `-fno-sanitize-recover`, so undefined behaviour aborts. CI
+  (macos-latest) runs `make test SAN=1`.
+- **Tests are end-to-end only: do not write unit tests.** Every test drives a
+  built binary (`glance-render`, the `glance` CLI, `glance mcp`) and checks
+  only what a person or agent can observe: output, exit status and files on
+  disk. Features with automated checks (11 today: the `RND-*` renderer and
+  `AGT-*` agent features) have one scenario file each, `tests/e2e/<ID>.py`,
+  asserting the automated checks of its `review/` note by ID; the eight
+  `RDR-*` TUI features are by hand, and `PRV-UI` is the WebKit suite. `make test` stays green, and CI runs it
+  under sanitizers.
+- The TUI is not driven by tests: verify TUI changes by hand in a real
+  terminal, against the `[manual]` checks in the `review/RDR-*.md` notes. The
+  native preview keeps its WebKit suite (`make test-ui`, `PRV-UI`).
 
 > **Gotcha:** never run `./glance …` as a background command or with `&` — a
 > backgrounded glance spins at 100% CPU (no controlling tty). Run agent CLIs
@@ -132,7 +146,10 @@ src/
   util.c         shared UTF-8 + whole-file helpers
   tui.c          notcurses front-end: modes, input, drawing, event loop
   main.c         glance entry (TUI)    ·   main_render.c   glance-render entry (CLI)
-tests/           one unit test per pure module (make test)
+tests/e2e/       end-to-end scenarios (one per automated feature) + run.py, e2e.py (make test)
+tests/preview_ui_test.m   native-preview WebKit suite (make test-ui)
+feature/         MAP.md — every feature, one `## ID` section each
+review/          one review note per feature: how it is judged + its checks
 testdata/        sample.md showcase + an example vault/
 ```
 
@@ -190,6 +207,31 @@ testdata/        sample.md showcase + an example vault/
 - **Commits credit the author only** — never add a `Co-Authored-By` or any
   assistant trailer in this repo.
 
+## Features and reviews
+
+`feature/MAP.md` lists every feature as a `## ID — name` section (IDs like
+`AGT-EDIT`); the **owner writes** what it is for and how it is reached.
+`review/ID.md` holds the owner's *How I judge it* — their thought process for
+deciding the feature behaves correctly — and, below it, a `## Checks` list the
+agent derives: stable IDs `ID-1`, `ID-2`…, each observable from outside and
+quoting the sentence it comes from. A check line is `- ID-n  text`; add `[manual]`
+(done by hand in a real terminal) or `[ui]` (`make test-ui`) after the ID when
+no scenario can run it.
+
+- Only the `RND-*` and `AGT-*` features are automated; `RDR-*` are by hand and
+  `PRV-UI` is the WebKit suite. A feature with automated checks has `tests/e2e/ID.py` with a `run(t)` that
+  asserts every automated check once: `t.check("ID-n", condition)`. Helpers are
+  in `tests/e2e/e2e.py`; `tests/e2e/run.py` runs all scenarios in parallel.
+- `run.py` lints the trace on every `make test`: a map section needs a note, an
+  automated check needs an assertion and the reverse, a scenario needs a
+  section. Notes with `intent: agent-draft` are listed as a warning.
+- **The agent never edits the owner's sections** (the map entries and *How I
+  judge it*). When the owner changes them, update `Checks` and the scenario in
+  the same change. Before a scenario counts, show each of its checks failing
+  once on a build with that behaviour broken, then passing.
+- Adding a feature: a map section, a review note, a scenario. Changing behaviour:
+  change the note's checks and the scenario with it.
+
 ## Memory protocol
 
 The living state lives in `memory/` — a glance vault of small notes
@@ -225,6 +267,8 @@ The living state lives in `memory/` — a glance vault of small notes
 - [`docs/READER.md`](docs/READER.md) — the user-side reference: reader/editor,
   macOS preview, every key binding, themes, export.
 - [`memory/`](memory/MEMORY.md) — living state: status · decisions · lessons.
+- [`feature/MAP.md`](feature/MAP.md) and [`review/`](review/) — the feature map and
+  how each feature is judged; the tests trace to them.
 - [`docs/DESIGN.md`](docs/DESIGN.md) — the agent-memory north-star, milestones,
   open questions.
 - [`docs/MCP.md`](docs/MCP.md) — wiring the MCP server + the tool reference.

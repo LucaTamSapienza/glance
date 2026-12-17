@@ -252,7 +252,7 @@ binding are in
 
 ## Install
 
-Requires a C11 compiler, [md4c](https://github.com/mity/md4c),
+Requires a C11 compiler, Python 3.9+ (only for `make test`), [md4c](https://github.com/mity/md4c),
 [notcurses](https://github.com/dankamongmen/notcurses), and `pkg-config`:
 
 ```sh
@@ -260,7 +260,8 @@ brew install md4c notcurses pkg-config
 git clone https://github.com/LucaTamSapienza/glance
 cd glance
 make                 # builds both CLIs and build/Glance.app on macOS
-make test            # unit tests (UBSan + AddressSanitizer where it can start)
+make test            # end-to-end scenarios against the built binaries (~1 s)
+make test SAN=1      # the same on sanitizer builds (UBSan, + ASan where it can start)
 make test-ui         # native preview integration test (macOS graphical session)
 make install         # copy onto your PATH (/usr/local/bin; honours PREFIX/DESTDIR)
 ```
@@ -298,7 +299,8 @@ the reader is what the agent is given.
 
 ```
 src/            the C app: renderer + TUI (user-side) + the agent-memory layer
-tests/          unit tests, one per pure module (make test)
+tests/e2e/      end-to-end scenarios for the renderer and agent features (make test)
+feature/ review/  the feature map and how each feature is judged
 testdata/       sample.md showcase + a small example vault/
 memory/         the repo's own agent-curated memory (status · decisions · lessons · history)
 docs/           DESIGN.md (agent-memory design) · MCP.md · READER.md · specs/ · archive/

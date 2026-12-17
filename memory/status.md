@@ -8,6 +8,8 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
+Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. All 20 review notes are `intent: agent-draft`, awaiting the owner's own words. Why: [[decisions]].
+
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
 **User-side** is a complete reader/editor: Reader / Insert / Split modes;
@@ -52,7 +54,7 @@ the one-command brain scaffold (additive `memory/` skeleton, repo facts +
 fill plan + `wire_snippet` as JSON, doctor exit 0 as the done-check), plus
 `--edit before` for surgical dated-log backfills.
 
-**Verified 2026-09-16:** 30 unit suites green locally under UBSan (ASan still
+**Verified 2026-09-16** (then 30 unit suites, since replaced by the end-to-end scenarios): green locally under UBSan (ASan still
 cannot initialize; [[lessons]]) and in CI (macos-latest, PR #27).
 `make test-ui` passes locally against real WebKit: rendering, local images,
 Unicode filenames, system appearance, explicit themes and unchanged source.
@@ -90,6 +92,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **`--context` without `--budget` is unbounded (found 2026-11-18, PR #32 review):** the default is 0 = no cap on both the CLI and `vault_context`, and nested heading subtrees are emitted twice, so a query on `memory/` returned 16,177 tokens against 8,043 raw. The docs now say to always pass a budget; the fix is a non-zero default or de-duplicating nested sections.
+- **Ctrl-S does not save in Insert under a default macOS pty (MDR-5):** notcurses 3.0.17 leaves IXON on; `:w` works.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent
   planes are the right fix); flip enhanced keyboard on by default only after
