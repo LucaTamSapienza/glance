@@ -17,3 +17,4 @@ I render a small table with a left, a right and a centred column, and a followin
 - RND-TABLE-3  The cell texts of header and body rows are exactly those in the source. ("all be there unchanged")
 - RND-TABLE-4  Left, right and centre alignment follow the separator row markers.
 - RND-TABLE-5  The header cell is bold and a body cell is plain. ("header is bold")
+- RND-TABLE-6  A table whose cells hold CJK text and emoji keeps its box aligned in a terminal: counting a wide character or emoji as two columns, every row spans the same columns and each `│` sits under a junction of the border above. ("every row exactly as wide as the others")

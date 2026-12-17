@@ -9,6 +9,32 @@ DOC = """| Name | Qty | Note |
 after
 """
 
+CHECK_MARK = "\u2714\ufe0f"
+THUMBS_UP = "\U0001F44D\U0001F3FD"
+
+WIDE_DOC = """| City | Name | Visited |
+|:-----|:----:|--------:|
+| Tokyo | 東京 | 🗼 |
+| Kyoto | 京都市 | %s |
+| Osaka | 大阪 | %s |
+| Paris | Paris | 🥐 |
+
+after
+""" % (CHECK_MARK, THUMBS_UP)
+
+# Terminal columns of each wide cell text. An emoji followed by variation
+# selector 16 or a skin-tone modifier draws as one two-column glyph.
+WIDE_COLUMNS = {"京都市": 6, "東京": 4, "大阪": 4, "🗼": 2, CHECK_MARK: 2, THUMBS_UP: 2, "🥐": 2}
+JUNCTIONS = set("┌┬┐├┼┤└┴┘│")
+
+
+def narrow(line):
+    """The line with each wide cell text replaced by '#' per column it takes,
+    so string positions become terminal columns."""
+    for text, cols in WIDE_COLUMNS.items():
+        line = line.replace(text, "#" * cols)
+    return line
+
 
 def run(t):
     f = t.note("t.md", DOC)
@@ -31,3 +57,10 @@ def run(t):
             and note.startswith("  ") and note.endswith("  ") and abs(len(note) - len(note.lstrip()) - (len(note) - len(note.rstrip()))) <= 1)
 
     t.check("RND-TABLE-5", "1" in style_of(out, "Name").split(";") and style_of(out, "apple") == "0")
+
+    wide = t.render("-w", 80, t.note("wide.md", WIDE_DOC)).out
+    box = [narrow(l) for l in plain(wide).split("\n") if l][:-1]
+    single_column = all(c.isascii() or "\u2500" <= c <= "\u257f" for l in box for c in l)
+    stops = [[i for i, c in enumerate(l) if c in JUNCTIONS] for l in box]
+    t.check("RND-TABLE-6", len(box) == 8 and single_column and len({len(l) for l in box}) == 1
+            and all(row == stops[0] for row in stops) and len(stops[0]) == 4)
