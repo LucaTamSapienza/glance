@@ -267,7 +267,7 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
 | `glance --since TS DIR` | notes modified after Unix time TS |
 
-Modules (all pure, unit-tested under ASan/UBSan): `section.c` (anchor →
+Modules (all pure; exercised end to end through the binaries under UBSan, see `feature/MAP.md`): `section.c` (anchor →
 subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
 (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
 diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,

@@ -126,3 +126,7 @@ PRs #30 and #31 bring glance to Linux: an inotify watcher and notcurses 3.0.7 co
 ## 2026-11-18 — The README turns to the agent
 
 PR #32 rewrites the front page around the memory layer and its token receipt, moves the reader reference to `docs/READER.md`, and through its review surfaces the unbounded `--context` default. Details: [[decisions]] and [[status]].
+
+## 2026-12-17 — Unit tests give way to end-to-end scenarios
+
+The 30 C suites are replaced by 11 end-to-end scenarios traced to a feature map and per-feature review notes; `make test` drops from 22 s to about 1 s. Details: [[decisions]] and [[status]].

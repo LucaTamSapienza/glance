@@ -1,0 +1,156 @@
+"""Helpers for glance's end-to-end scenarios.
+
+A scenario drives a built binary as a subprocess and asserts only what a person
+or agent can observe: stdout, exit status and files on disk. Each assertion is
+tied to a check ID written in review/<FEATURE>.md.
+"""
+import json
+import os
+import re
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def bin_dir():
+    """Directory holding the glance binaries under test (build/san/ for SAN=1)."""
+    return Path(os.environ.get("GLANCE_BIN_DIR", ROOT))
+
+
+def plain(text):
+    """Strip SGR colour codes so a test can read what a terminal would show."""
+    return ANSI.sub("", text)
+
+
+class Result:
+    def __init__(self, proc):
+        self.code = proc.returncode
+        self.out = proc.stdout
+        self.err = proc.stderr
+
+    def json(self):
+        return json.loads(self.out)
+
+
+class File:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def __str__(self):
+        return str(self.path)
+
+    def read(self):
+        return self.path.read_text(encoding="utf-8")
+
+    @property
+    def mode(self):
+        return self.path.stat().st_mode & 0o777
+
+
+class Scenario:
+    """One scenario's workspace and its recorded check results."""
+
+    def __init__(self, feature):
+        self.feature = feature
+        self._tmp = tempfile.TemporaryDirectory(prefix="glance-e2e-%s-" % feature)
+        self.dir = Path(self._tmp.name).resolve()
+        self.home = self.dir / "home"
+        self.home.mkdir()
+        self.checks = {}
+        self.notes = {}
+
+    def close(self):
+        self._tmp.cleanup()
+
+    def env(self):
+        env = dict(os.environ)
+        env.update(HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                   NO_COLOR="", TERM="xterm-256color")
+        return env
+
+    def note(self, name, text, mode=None):
+        """Write a Markdown file under the scenario folder and return it."""
+        path = self.dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        if mode is not None:
+            path.chmod(mode)
+        return File(path)
+
+    def run(self, binary, *args, stdin=None, timeout=20):
+        proc = subprocess.run([str(bin_dir() / binary), *map(str, args)], input=stdin,
+                              capture_output=True, text=True, timeout=timeout,
+                              cwd=str(self.dir), env=self.env())
+        return Result(proc)
+
+    def glance(self, *args, stdin=None):
+        return self.run("glance", *args, stdin=stdin)
+
+    def render(self, *args, stdin=None):
+        return self.run("glance-render", *args, stdin=stdin)
+
+    def mcp(self, *requests):
+        """Send raw lines (dicts are JSON-encoded) to `glance mcp`; return the
+        parsed response lines and the process result."""
+        lines = [r if isinstance(r, str) else json.dumps(r) for r in requests]
+        res = self.glance("mcp", stdin="\n".join(lines) + "\n")
+        replies = []
+        for line in res.out.splitlines():
+            replies.append(json.loads(line))
+        return replies, res
+
+    def tool(self, name, **arguments):
+        """Call one MCP tool and return its decoded JSON payload."""
+        replies, _ = self.mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": name, "arguments": arguments}})
+        result = replies[0]["result"]
+        return json.loads(result["content"][0]["text"]), result
+
+    def check(self, check_id, condition, detail=""):
+        """Record the outcome of one review check; the first report wins."""
+        if check_id in self.checks:
+            raise RuntimeError("check %s reported twice" % check_id)
+        self.checks[check_id] = (bool(condition), detail)
+
+
+SGR_SPAN = re.compile(r"\x1b\[([0-9;]*)m([^\x1b]*)")
+
+
+def spans(text):
+    """Split ANSI output into (sgr parameters, text) pairs, dropping empty text."""
+    return [(p, s) for p, s in SGR_SPAN.findall(text) if s]
+
+
+def style_of(text, word):
+    """SGR parameters of the first span whose text is exactly `word`, else None."""
+    for params, s in spans(text):
+        if s == word:
+            return params
+    return None
+
+
+def png(width, height):
+    """A valid all-black RGB PNG of the given pixel size."""
+    import struct
+    import zlib
+    raw = b"".join(b"\0" + b"\0\0\0" * width for _ in range(height))
+
+    def chunk(kind, data):
+        body = kind + data
+        return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+def columns(text):
+    """Terminal column of each character of `text` (wide CJK and emoji take two)."""
+    import unicodedata
+    cols, at = [], 0
+    for ch in text:
+        cols.append(at)
+        at += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
+    return cols

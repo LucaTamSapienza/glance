@@ -14,5 +14,5 @@ jobs:
         run: brew install md4c notcurses
       - name: Build
         run: make
-      - name: Test (ASan/UBSan)
-        run: make test
+      - name: Test (end-to-end, sanitizer builds)
+        run: make test SAN=1

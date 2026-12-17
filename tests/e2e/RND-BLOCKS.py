@@ -1,0 +1,59 @@
+"""RND-BLOCKS: how glance-render draws prose, lists, quotes and rules."""
+from e2e import plain, style_of
+
+DOC = """# Title
+
+Some **bold** and *ital* and `code` and ~~gone~~ [link](http://x.io).
+
+> quote here
+
+- one
+- two
+  1. nested
+
+1. first
+2. second
+
+---
+
+A paragraph long enough that it has to wrap when the terminal is only forty columns wide, so a reader sees several lines.
+"""
+
+
+def run(t):
+    f = t.note("a.md", DOC)
+    out = t.render("-w", 40, f).out
+    lines = plain(out).split("\n")
+    t.check("RND-BLOCKS-1", "Title" in lines[0] and "# " not in lines[0]
+            and style_of(out, "Title") is not None and "1" in style_of(out, "Title").split(";"))
+
+    t.check("RND-BLOCKS-2", "1" in style_of(out, "bold").split(";") and "3" in style_of(out, "ital").split(";")
+            and "9" in style_of(out, "gone").split(";")
+            and "**" not in plain(out) and "~~" not in plain(out))
+
+    link = [l for l in lines if "link" in l][0]
+    t.check("RND-BLOCKS-3", "x.io" not in plain(out) and "link." in link
+            and "4" in style_of(out, "link").split(";"))
+
+    t.check("RND-BLOCKS-4", any(l.strip() == "• one" for l in lines) and any(l.strip() == "1. first" for l in lines)
+            and any(l.strip() == "│ quote here" for l in lines))
+    nest = [l for l in lines if "nested" in l][0]
+    t.check("RND-BLOCKS-5", len(nest) - len(nest.lstrip()) > len([l for l in lines if "• two" in l][0])
+            - len([l for l in lines if "• two" in l][0].lstrip()))
+
+    t.check("RND-BLOCKS-6", any(set(l) == {"─"} and len(l) == 40 for l in lines))
+    para = [l for l in lines if "paragraph" in l or "wrap" in l or "several" in l]
+    t.check("RND-BLOCKS-7", len(para) >= 2 and all(len(l) <= 40 for l in lines))
+
+    loose = t.render("-w", 40, stdin="a **bold **x and\n\nStray\n---\n").out
+    ll = plain(loose).split("\n")
+    t.check("RND-BLOCKS-8", ll[0] == "a boldx and" and "1" in style_of(loose, "bold").split(";")
+            and "Stray" in ll and any(set(l) == {"─"} for l in ll) and style_of(loose, "Stray") == "0")
+
+    piped = t.render("-w", 40, stdin=DOC).out
+    t.check("RND-BLOCKS-9", piped == out and t.glance(stdin=DOC).out == t.render(stdin=DOC).out)
+
+    dark = t.render("-w", 40, f).out
+    light = t.render("-w", 40, "-l", f).out
+    nord = t.render("-w", 40, "--theme", "nord", f).out
+    t.check("RND-BLOCKS-10", plain(light) == plain(dark) == plain(nord) and len({dark, light, nord}) == 3)
