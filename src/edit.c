@@ -1,6 +1,8 @@
 /* edit.c — surgical edits on raw Markdown source (see edit.h). */
 #include "edit.h"
+#include "render.h"
 #include "section.h"   /* section_title_matches */
+#include "toc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +25,7 @@ static int buf_add(Buf *b, const char *s, size_t n) {
     b->p[b->len] = '\0';
     return 0;
 }
+/* Append a NUL-terminated string; same result as buf_add. */
 static int buf_str(Buf *b, const char *s) { return buf_add(b, s, strlen(s)); }
 
 /* Emit `text` as its own block: collapse any trailing newlines already in the
@@ -39,7 +42,7 @@ static int emit_block(Buf *b, const char *text) {
 
 /* ---- line model ----------------------------------------------------------- */
 
-typedef struct { size_t off, full, clen; } Ln;   /* full includes the '\n'; clen excludes it */
+typedef struct { size_t off, full, clen; } Ln;   /* full includes the line ending; clen excludes it */
 
 /* Split src into lines (each carrying its trailing newline if present). Returns
  * NULL only on OOM (an empty document yields a valid pointer with *nout == 0). */
@@ -52,6 +55,7 @@ static Ln *split_lines(const char *src, size_t len, int *nout) {
         size_t start = i;
         while (i < len && src[i] != '\n') i++;
         size_t clen = i - start;
+        if (i < len && clen > 0 && src[i-1] == '\r') clen--;   /* CRLF ends a line too */
         if (i < len) i++;                 /* consume the newline */
         if (n == cap) {
             int nc = cap * 2;
@@ -145,19 +149,16 @@ static void trim_copy(const char *s, size_t n, char *out, size_t cap) {
     memcpy(out, s + i, tl); out[tl] = '\0';
 }
 
-/* A heading of the source: its first line, its level, how many lines it spans
- * (2 for setext), and whether it matches the anchor looked for. */
-typedef struct { int line, level, span, match; } Head;
+/* A line where a section may start or end: its heading level (0: none), and the
+ * lines the heading spans (2 for setext). */
+typedef struct { int level, span; } Head;
 
-/* List the headings of the split source, ignoring those inside fenced code
- * blocks. Both ATX (# ...) and setext (text + ===/--- underline) headings count.
- * Returns a malloc'd array and its length in *n, or NULL on OOM. */
-static Head *scan_heads(const char *src, const Ln *L, int nline, const char *anchor, int *n) {
-    Head *v = malloc((size_t)(nline ? nline : 1) * sizeof *v);
-    if (!v) return NULL;
+/* Mark the lines of the split source that look like headings outside a fenced code
+ * block, ATX (# ...) or setext (text + ===/--- underline). A setext heading that
+ * matches the anchor is recorded in m, because the renderer shows it as text. */
+static void scan_heads(const char *src, const Ln *L, int nline, const char *anchor, Head *h, EditMatch *m) {
     int fence = 0, flen = 0; char fch = 0;
     char title[512];
-    *n = 0;
     for (int i = 0; i < nline; i++) {
         const char *s = src + L[i].off; size_t cl = L[i].clen;
         char fc; int frl, finfo;
@@ -167,45 +168,63 @@ static Head *scan_heads(const char *src, const Ln *L, int nline, const char *anc
             continue;                                  /* a fence line is never a heading */
         }
         if (fence) continue;                           /* inside a code block */
-
-        int lv = atx_level(s, cl, title, sizeof title), span = 1;
-        if (!lv && i + 1 < nline && !blank_src(s, cl) &&
-            !is_list_start(s, cl) && !setext_underline(s, cl)) {
-            int sl = setext_underline(src + L[i+1].off, L[i+1].clen);
-            if (sl) { lv = sl; span = 2; trim_copy(s, cl, title, sizeof title); }
-        }
+        int lv = atx_level(s, cl, title, sizeof title);
+        if (lv) { h[i] = (Head){ lv, 1 }; continue; }
+        if (i + 1 >= nline || blank_src(s, cl) || is_list_start(s, cl) || setext_underline(s, cl)) continue;
+        lv = setext_underline(src + L[i+1].off, L[i+1].clen);
         if (!lv) continue;
-        v[(*n)++] = (Head){ i, lv, span, section_title_matches(title, anchor) };
-        i += span - 1;                                 /* consume a setext underline */
+        h[i] = (Head){ lv, 2 };
+        trim_copy(s, cl, title, sizeof title);
+        if (section_title_matches(title, anchor)) {
+            if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = i + 1;
+            m->n++;
+        }
+        i++;                                           /* consume the underline */
     }
-    return v;
 }
 
-int edit_matches(const char *src, size_t len, const char *anchor, int *lines, int max) {
-    int nline, nh = 0, found = 0;
-    if (!anchor) return 0;
-    Ln *L = split_lines(src, len, &nline);
-    Head *h = L ? scan_heads(src, L, nline, anchor, &nh) : NULL;
-    for (int i = 0; h && i < nh; i++)
-        if (h[i].match && found++ < max) lines[found - 1] = h[i].line + 1;
-    free(h); free(L);
-    return found;
+/* Add the matching headings of the rendered document to m, and mark the lines of
+ * the ATX ones in h. Returns 0, or -1 on OOM. */
+static int match_heads(const char *src, size_t len, const Ln *L, int nline, const char *anchor,
+                       Head *h, EditMatch *m) {
+    Doc *d = render_doc(src, len, 100000, 1);          /* huge width: no wrapping */
+    if (!d) return -1;
+    TOC t = {0};
+    toc_build(d, &t);
+    char title[512];
+    for (int i = 0; i < t.n; i++) {
+        int line = d->lines[t.v[i].line].source_line - 1;
+        if (line < 0 || line >= nline) continue;
+        int lv = atx_level(src + L[line].off, L[line].clen, title, sizeof title);
+        if (lv) h[line] = (Head){ lv, 1 };
+        if (!section_title_matches(t.v[i].title, anchor)) continue;
+        if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = line + 1;
+        m->n++;
+    }
+    toc_free(&t);
+    doc_free(d);
+    return 0;
 }
 
-char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text) {
-    int nline, nh = 0;
+char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
+                   EditMatch *m) {
+    int nline;
+    *m = (EditMatch){0};
+    if (!anchor || !*anchor) return NULL;
     Ln *L = split_lines(src, len, &nline);
-    if (!L) return NULL;
-    Head *h = scan_heads(src, L, nline, anchor, &nh);
+    Head *h = L ? calloc((size_t)nline + 1, sizeof *h) : NULL;
+    if (h) scan_heads(src, L, nline, anchor, h, m);
+    if (!h || match_heads(src, len, L, nline, anchor, h, m)) m->n = -1;
 
-    /* The target heading, and the section end: the next heading of level <= it. */
-    int target = -1, level = 0, tspan = 1, end = nline;
-    for (int i = 0; h && i < nh; i++) {
-        if (target < 0 && h[i].match) { target = h[i].line; level = h[i].level; tspan = h[i].span; }
-        else if (target >= 0 && h[i].level <= level) { end = h[i].line; break; }
-    }
+    /* One match, on a line of its own (not in a quote or a list item). */
+    int target = m->n == 1 ? m->lines[0] - 1 : -1;
+    if (m->n == 1 && !h[target].level) m->n = 0;
+    if (m->n != 1) { free(h); free(L); return NULL; }
+
+    /* The section ends at the next heading of its level or above. */
+    int level = h[target].level, tspan = h[target].span, end = target + tspan;
+    while (end < nline && !(h[end].level && h[end].level <= level)) end++;
     free(h);
-    if (target < 0) { free(L); return NULL; }   /* heading not found */
 
     /* The line index before which the payload is inserted, and the body range
      * that REPLACE drops. A setext heading occupies tspan (2) lines. */

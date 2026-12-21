@@ -26,6 +26,7 @@ static void sb_putn(SB *sb, const char *s, size_t n) {
     memcpy(sb->data + sb->len, s, n);
     sb->len += n; sb->data[sb->len] = '\0';
 }
+/* Append one character. */
 static void sb_putc(SB *sb, char c) { sb_putn(sb, &c, 1); }
 
 /* ---- line classification -------------------------------------------------- */

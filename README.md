@@ -41,26 +41,28 @@ glance --context "why is the default keyboard mode legacy?" memory/ --budget 800
   "chunks": [
     { "note": "lessons.md",
       "anchor": "The kitty keyboard stack can outlive the app (iTerm2)",
-      "granularity": "section", "score": 17.322, "text": "…", "tokens": 156 },
+      "granularity": "section", "score": 17.342, "text": "…", "tokens": 156 },
     { "note": "decisions.md",
       "anchor": "2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default",
-      "granularity": "section", "score": 14.824, "text": "…", "tokens": 106 },
+      "granularity": "section", "score": 14.836, "text": "…", "tokens": 106 },
     { "note": "status.md", "anchor": "Open",
-      "granularity": "abstract", "score": 8.024, "text": "…", "tokens": 88 },
+      "granularity": "abstract", "score": 8.042, "text": "…", "tokens": 88 },
     { "note": "history.md", "anchor": "History",
-      "granularity": "abstract", "score": 7.347, "text": "…", "tokens": 52 }
+      "granularity": "abstract", "score": 7.365, "text": "…", "tokens": 52 },
+    { "note": "status.md", "anchor": "On main",
+      "granularity": "abstract", "score": 7.08, "text": "…", "tokens": 37 }
   ],
   "truncated": [
     { "note": "lessons.md", "anchor": "Terminals encode Ctrl-chords three different ways",
-      "score": 11.341, "tokens": 268 }
-    // … 6 more sections, best first, each with its anchor, score and token cost
+      "score": 11.358, "tokens": 268 }
+    // … 5 more sections, best first, each with its anchor, score and token cost
   ],
   "truncated_more": 54,
-  "receipt": { "used_tokens": 725, "raw_tokens": 11453, "saved_pct": 93 }
+  "receipt": { "used_tokens": 771, "raw_tokens": 11517, "saved_pct": 93 }
 }
 ```
 
-The agent gets the decision and the lesson behind it for **725 tokens
+The agent gets the decision and the lesson behind it for **771 tokens
 instead of about 11,500, a 93% saving**. Three things in that output matter:
 
 - **`chunks`** are whole sections, not arbitrary text windows, and each one is
@@ -68,13 +70,13 @@ instead of about 11,500, a 93% saving**. Three things in that output matter:
   matching note: the two that answer the question come back in full, and the
   status and history notes fit only as one-paragraph abstracts.
 - **`truncated`** names the best of what did not fit, in at most a fifth of the
-  budget, and **`truncated_more`** counts the rest, so nothing is dropped
+  budget (more only when no section fits), and **`truncated_more`** counts the rest, so nothing is dropped
   silently: a second `lessons.md` section matched but did not fit, and the
   agent can fetch it with
   `glance --section "memory/lessons.md#Terminals encode Ctrl-chords three different ways"`.
 - **`receipt`** compares the cost of this whole output, JSON included, with the
   cost of reading every note in the folder you passed. The budget caps that same
-  figure. Token counts are estimates from a byte and word heuristic, not a
+  figure, down to the answer without sections: about 60 tokens plus your question. Token counts are estimates from a byte and word heuristic, not a
   tokenizer.
 
 When nothing comes back, `message` says why: `no results`, or a budget too small

@@ -31,7 +31,10 @@ def run(t):
     everything = t.glance("--context", "filler words", v, "--budget", 0).json()
     kept = [(c["note"], c["anchor"]) for c in small["chunks"]]
     named = [(x["note"], x["anchor"]) for x in small["truncated"]]
-    t.check("AGT-CONTEXT-3", kept and all(c["granularity"] == "abstract" for c in small["chunks"])
+    best_first = sorted((c for c in everything["chunks"] if (c["note"], c["anchor"]) not in kept),
+                        key=lambda c: -c["score"])
+    t.check("AGT-CONTEXT-3", kept and [x["score"] for x in small["truncated"]]
+            == [c["score"] for c in best_first[:len(named)]] and all(c["granularity"] == "abstract" for c in small["chunks"])
             and named and not set(kept) & set(named)
             and all({"note", "anchor", "tokens"} <= set(x) for x in small["truncated"])
             and small.get("truncated_more", 0) > 0
@@ -50,16 +53,31 @@ def run(t):
     # Together the sections of `v` hold well over 4000 tokens of matches.
     default = t.glance("--context", "filler words", v).json()
     mcp, _ = t.tool("vault_context", dir=str(v), query="filler words")
+    mcp_uncapped, _ = t.tool("vault_context", dir=str(v), query="filler words", budget=0)
     t.check("AGT-CONTEXT-7", all(d["budget_tokens"] == 4000 and 0 < d["receipt"]["used_tokens"] <= 4000
                                  and d["truncated"] for d in (default, mcp))
-            and everything["receipt"]["used_tokens"] > 4000 and everything["truncated"] == [])
+            and everything["receipt"]["used_tokens"] > 4000 and everything["truncated"] == []
+            and mcp_uncapped == everything)
 
     # The receipt is checked against the bytes printed, at budgets small and large.
     bills = [(b, t.glance("--context", q, v, "--budget", b)) for q in ("filler words", "kiwi bird")
              for b in (0, 150, 400, 1000, 4000)]
+    # Here 67 tokens would be 10% saved, one digit longer, and so 68; 68 would be 9%.
+    edge = t.dir / "edge"
+    t.note("edge/n.md", "# Kiwi\n\nkiwi\n")
+    for size in range(268, 300, 4):
+        t.note("edge/other.md", "x" * size)
+        bills.append((0, t.glance("--context", "kiwi   ", edge, "--budget", 0)))
+    # An answer without sections is the least glance can print; it still bills itself.
+    bills.append((0, t.glance("--context", "kiwi " + "z" * 400, edge, "--budget", 50)))
     t.check("AGT-CONTEXT-8", all(r.json()["receipt"]["used_tokens"] == cost(r.out)
                                  and (b == 0 or cost(r.out) <= b) for b, r in bills))
 
-    tight = t.glance("--context", "filler words", v, "--budget", 100).json()
+    # A section that fits is returned at every budget from the cost of its answer up.
+    full = t.glance("--context", "kiwi", edge, "--budget", 0)
+    fits = [t.glance("--context", "kiwi", edge, "--budget", b).json() for b in range(cost(full.out) + 1, 110, 6)]
+    t.check("AGT-CONTEXT-10", fits and all(d["chunks"] and d["chunks"][0]["granularity"] == "section" for d in fits))
+
+    tight = t.glance("--context", "filler words", v, "--budget", 60).json()
     t.check("AGT-CONTEXT-9", tight["chunks"] == [] and "no result fits this budget" in tight.get("message", "")
             and len(tight["truncated"]) + tight.get("truncated_more", 0) == len(everything["chunks"]))

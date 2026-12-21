@@ -25,5 +25,6 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-9  A dash-underlined heading ends the section above it: appended text lands before it.
 - AGT-EDIT-10  `--set-frontmatter` creates a block when none exists, updates a key in place without duplicating it, and quotes a value containing a colon.
 - AGT-EDIT-11  `--set-frontmatter` with a newline in the value exits 1 and leaves the file byte-identical.
-- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears and leaves the file byte-identical. ("picks for me when my request was ambiguous")
+- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears (also with CRLF line endings, as a link, dash-underlined or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
 - AGT-EDIT-13  An unknown operation exits non-zero and leaves the file byte-identical. ("an operation it doesn't know")
+- AGT-EDIT-14  A heading inside an HTML comment, which no reader sees, neither matches nor makes the visible one ambiguous.

@@ -161,9 +161,11 @@ A hard top-*k* cut at the token ceiling risks dropping the one span the agent
 needed (the "it was at token 4001" problem). The budget therefore:
 
 - covers **everything printed**, JSON and manifest included, and the receipt reports
-  that same figure.
+  that same figure. The least it prints is an answer without sections (about 60
+  tokens plus the query), which a smaller budget cannot shrink.
 - returns what fits **plus a truncation manifest** — the best of what was left out
-  (anchors + relevance scores, at most a fifth of the budget) and a count of the rest — so the agent *knows* there is more and can
+  (anchors + relevance scores, at most a fifth of the budget unless no section fits)
+  and a count of the rest — so the agent *knows* there is more and can
   follow up (`read_section` on a dropped item) or raise the budget. **Never a
   silent drop.**
 - falls back **coarse-to-fine**: a highly relevant note that does not fit at
@@ -172,8 +174,9 @@ needed (the "it was at token 4001" problem). The budget therefore:
 - selects **diversity-aware**, not pure top-score: cover several relevant
   notes/sections instead of over-spending on one, lowering the chance the needed
   span is starved.
-- has a **default** of 4,000 tokens, so a forgotten budget never costs more than
-  reading the files; an explicit 0 lifts the cap. It is designed for an **iterative loop**
+- has a **default** of 4,000 tokens, so a forgotten budget is bounded instead of
+  growing with the vault (on a vault smaller than that, reading the files can cost
+  less); an explicit 0 lifts the cap. It is designed for an **iterative loop**
   (get the manifest → drill into the one that matters) — cheaper than reading
   everything and safer than a cutoff.
 

@@ -13,6 +13,11 @@
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 
+/* Where an anchor resolved: how many headings match it (-1 when memory ran out
+ * before that was known) and the 1-based source lines of the first of them. */
+#define EDIT_MATCH_LINES 8
+typedef struct { int n; int lines[EDIT_MATCH_LINES]; } EditMatch;
+
 /* Apply `op` to the section under heading `anchor` (matched by text or slug) in
  * the `len`-byte Markdown `src`, with `text` as the payload:
  *   EDIT_APPEND  — add `text` at the end of the section (before the next heading)
@@ -20,15 +25,12 @@ typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
  *   EDIT_REPLACE — replace the section body (keeping the heading) with `text`
  *   EDIT_BEFORE  — add `text` immediately above the heading line (the way to
  *                  insert a new sibling section into a dated, ordered log)
- * ATX headings only; lines inside fenced code blocks are not treated as
- * headings. Returns a malloc'd new document (caller frees), or NULL if the
- * heading is not found or on OOM. */
-char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text);
-
-/* Count the headings `anchor` matches, by the same rules as edit_section, and
- * store the 1-based source lines of the first `max` in `lines`. More than one means
- * an edit would have to guess, so the caller refuses it. */
-int edit_matches(const char *src, size_t len, const char *anchor, int *lines, int max);
+ * The anchor matches the headings glance shows (`--outline`), plus dash- or
+ * equals-underlined ones, so a `#` line inside a code block or an HTML comment is
+ * not a heading. Returns a malloc'd new document (caller frees) only when exactly
+ * one heading matches; NULL otherwise and on OOM, with the reason in *m. */
+char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
+                   EditMatch *m);
 
 /* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
