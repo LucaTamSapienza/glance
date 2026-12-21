@@ -222,6 +222,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TR:    sb_puts(o, "<tr>"); break;
         case MD_BLOCK_TH: { MD_BLOCK_TD_DETAIL *d = detail; sb_puts(o, "<th"); sb_puts(o, align_style(d->align)); sb_puts(o, ">"); break; }
         case MD_BLOCK_TD: { MD_BLOCK_TD_DETAIL *d = detail; sb_puts(o, "<td"); sb_puts(o, align_style(d->align)); sb_puts(o, ">"); break; }
+        default: break;                /* block types of newer md4c, behind flags we leave off */
     }
     return 0;
 }
@@ -249,6 +250,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TR:    sb_puts(o, "</tr>\n"); break;
         case MD_BLOCK_TH:    sb_puts(o, "</th>"); break;
         case MD_BLOCK_TD:    sb_puts(o, "</td>"); break;
+        default: break;                /* block types of newer md4c, behind flags we leave off */
     }
     return 0;
 }

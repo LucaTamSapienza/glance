@@ -58,8 +58,18 @@ def sources():
 
 def check_build():
     ok, out = run("make")
-    warnings = [line for line in out.split("\n") if "warning:" in line]
-    return warnings if ok else tail(out)
+    return [] if ok else tail(out)
+
+
+def check_warnings():
+    """No compiler warnings, checked apart from the build, which skips files it has already compiled."""
+    ok, flags = run("pkg-config", "--cflags", "md4c", "notcurses")
+    if not ok:
+        return tail(flags)
+    files = [str(p.relative_to(ROOT)) for p in sources() if p.suffix == ".c" and p.name != "preview_linux.c"]
+    ok, out = run("cc", "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-fsyntax-only",
+                  *flags.split(), *files)
+    return [line for line in out.split("\n") if "warning:" in line] or ([] if ok else tail(out))
 
 
 def check_tests():
@@ -183,8 +193,8 @@ def check_commits():
 
 
 FIRST = {"build": check_build}      # the others need its binaries
-CHECKS = {"tests": check_tests, "sanitizers": check_sanitizers, "tui": check_tui, "memory": check_memory,
-          "guide": check_guide, "fences": check_fences, "sizes": check_sizes, "comments": check_comments,
+CHECKS = {"warnings": check_warnings, "tests": check_tests, "sanitizers": check_sanitizers, "tui": check_tui,
+          "memory": check_memory, "guide": check_guide, "fences": check_fences, "sizes": check_sizes, "comments": check_comments,
           "commits": check_commits}
 
 
