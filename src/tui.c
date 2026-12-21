@@ -300,12 +300,45 @@ static void clamp_top(App *a) {
     if (a->top < 0) a->top = 0;
 }
 
+/* Characters on a rendered line. Reader columns (cursor, selection, search hits)
+ * count codepoints; line_screen_col maps them to the screen. */
+static int line_chars(const Line *L) {
+    int n = 0;
+    for (size_t j = 0; j < L->nrun; j++) n += u8_width(L->runs[j].text, L->runs[j].len);
+    return n;
+}
+
+/* Screen column where codepoint `col` of the line is drawn, measured as
+ * draw_doc_line lays runs out. A codepoint that takes no column of its own (a
+ * mark, the rest of an emoji sequence) maps onto the glyph it belongs to; a
+ * column past the end continues one cell per step. */
+static int line_screen_col(const Line *L, int col) {
+    int x = 0;
+    for (size_t j = 0; j < L->nrun; j++) {
+        const char *t = L->runs[j].text;
+        size_t len = L->runs[j].len;
+        int n = u8_width(t, len);
+        if (col >= n) { col -= n; x += u8_display_width(t, len); continue; }
+        size_t b = 0;
+        int at = 0;                     /* start of the glyph holding `col` */
+        for (int k = 0; b < len; k++) {
+            int before = u8_display_width(t, b);
+            b += (size_t)u8_runelen((unsigned char)t[b]);
+            if (b > len) b = len;
+            if (u8_display_width(t, b) > before) at = before;
+            if (k == col) break;
+        }
+        return x + at;
+    }
+    return x + col;
+}
+
 /* keep the Reader cursor in range of the document and its line width */
 static void reader_clamp_cursor(App *a) {
     if (a->doc->nline == 0) { a->rcur_line = a->rcur_col = 0; return; }
     if (a->rcur_line < 0) a->rcur_line = 0;
     if (a->rcur_line >= (int)a->doc->nline) a->rcur_line = (int)a->doc->nline - 1;
-    int w = a->doc->lines[a->rcur_line].cols;
+    int w = line_chars(&a->doc->lines[a->rcur_line]);
     if (a->rcur_col < 0) a->rcur_col = 0;
     if (a->rcur_col > w) a->rcur_col = w;
 }
@@ -313,8 +346,8 @@ static void reader_clamp_cursor(App *a) {
 /* Move the Reader's block cursor to the end of the next word (dir > 0) or the
  * start of the previous one (dir < 0) on the current visual line — the same
  * word/separator classes as the editor's word motion (alnum, '_', and any
- * non-ASCII byte are word characters). Columns count codepoints, matching the
- * display. At a line edge the cursor steps to the neighbouring line. */
+ * non-ASCII byte are word characters). Columns count codepoints. At a line edge
+ * the cursor steps to the neighbouring line. */
 static void reader_word_jump(App *a, int dir) {
     Doc *d = a->doc;
     if (!d || d->nline == 0) return;
@@ -347,7 +380,7 @@ static void reader_word_jump(App *a, int dir) {
         if (c <= 0) {                   /* at the start: wrap to the previous line end */
             if (a->rcur_line > 0) {
                 a->rcur_line--;
-                a->rcur_col = a->doc->lines[a->rcur_line].cols;
+                a->rcur_col = line_chars(&a->doc->lines[a->rcur_line]);
             }
         } else {
             while (c > 0 && !cls[c - 1]) c--;
@@ -369,8 +402,12 @@ static void reader_scroll(App *a) {
 }
 
 /* Recolour the cell at screen (y,x) to fg-on-bg, preserving its glyph. Used to
- * overlay the block cursor and search highlights on top of rendered content. */
+ * overlay the block cursor and search highlights on top of rendered content.
+ * The right half of a wide glyph recolours the whole glyph. */
 static void overlay_cell(struct ncplane *p, int y, int x, RGB fg, RGB bg) {
+    nccell cell = NCCELL_TRIVIAL_INITIALIZER;
+    if (x > 0 && ncplane_at_yx_cell(p, y, x, &cell) >= 0 && nccell_wide_right_p(&cell)) x--;
+    nccell_release(p, &cell);
     uint16_t sm; uint64_t ch;
     char *egc = ncplane_at_yx(p, y, x, &sm, &ch);
     ncplane_set_styles(p, NCSTYLE_NONE);
@@ -408,9 +445,10 @@ static void draw_selection(App *a) {
     }
     for (int li = lol; li <= hil; li++) {
         int y = li - a->top;
-        if (y < 0 || y >= body) continue;
-        int xs = (li == lol) ? loc : 0;
-        int xe = (li == hil) ? hic : content_cols(a) - 1;   /* inclusive of the cursor cell */
+        if (y < 0 || y >= body || li >= (int)a->doc->nline) continue;
+        const Line *L = &a->doc->lines[li];
+        int xs = (li == lol) ? line_screen_col(L, loc) : 0;
+        int xe = (li == hil) ? line_screen_col(L, hic) : content_cols(a) - 1;   /* inclusive */
         for (int x = xs; x <= xe && x < content_cols(a); x++) overlay_cell(a->plane, y, x, selfg, selbg);
     }
 }
@@ -422,10 +460,12 @@ static void draw_hits(App *a) {
     for (int i = 0; i < a->hits.n; i++) {
         Hit *h = &a->hits.v[i];
         int y = h->line - a->top;
-        if (y < 0 || y >= body) continue;
+        if (y < 0 || y >= body || h->line >= (int)a->doc->nline) continue;
         RGB bg = (i == a->cur_hit) ? amber : yellow;
-        for (int c = 0; c < h->width && h->col + c < content_cols(a); c++)
-            overlay_cell(a->plane, y, h->col + c, black, bg);
+        const Line *L = &a->doc->lines[h->line];
+        int end = line_screen_col(L, h->col + h->width);
+        for (int x = line_screen_col(L, h->col); x < end && x < content_cols(a); x++)
+            overlay_cell(a->plane, y, x, black, bg);
     }
 }
 
@@ -525,18 +565,18 @@ static void draw_doc_line(struct ncplane *p, const Line *L, int row, int x0, int
     int x = 0;
     for (size_t j = 0; j < L->nrun && x < width; j++) {
         apply_style(p, &L->runs[j].st);
-        int rw = u8_width(L->runs[j].text, L->runs[j].len);
+        int rw = u8_display_width(L->runs[j].text, L->runs[j].len);
         if (x + rw <= width) {                         /* whole run fits */
             ncplane_putstr_yx(p, row, x0 + x, L->runs[j].text);
             x += rw;
         } else {                                       /* clip to the pane edge */
             int remaining = width - x;
             const char *t = L->runs[j].text;
-            size_t b = 0; int c = 0;
-            while (t[b] && c < remaining) {
-                int rl = u8_runelen((unsigned char)t[b]);
-                c += u8_width(t + b, (size_t)rl);
-                b += (size_t)rl;
+            size_t b = 0, len = L->runs[j].len;
+            while (b < len) {
+                size_t next = b + (size_t)u8_runelen((unsigned char)t[b]);
+                if (next > len || u8_display_width(t, next) > remaining) break;
+                b = next;
             }
             ncplane_putnstr_yx(p, row, x0 + x, b, t);  /* at most b bytes */
             x = width;
@@ -926,8 +966,10 @@ static void draw_reader(App *a) {
     if (!a->cmdmode && !a->searchmode && !a->tocmode && !a->blmode && !a->themepick && !a->fuzzymode) {
         int cy = a->rcur_line - a->top;
         RGB cfg = a->theme->cursor_fg, cbg = a->theme->cursor_bg;
-        if (cy >= 0 && cy < body && a->rcur_col < content_cols(a))
-            overlay_cell(a->plane, cy, a->rcur_col, cfg, cbg);
+        if (cy >= 0 && cy < body && a->rcur_line < (int)a->doc->nline) {
+            int cx = line_screen_col(&a->doc->lines[a->rcur_line], a->rcur_col);
+            if (cx < content_cols(a)) overlay_cell(a->plane, cy, cx, cfg, cbg);
+        }
     }
 
     /* Blit any visible images over their reserved rows (not while a panel or
@@ -1872,7 +1914,7 @@ static int handle_reader(App *a, uint32_t id, const ncinput *ni) {
         { a->rcur_col = 0; a->rcur_goal = 0; }             /* Cmd+Left / Ctrl-A: line start */
     else if (ctrl_is(id, ni, 'e') || (id == NCKEY_RIGHT && ncinput_super_p(ni))) {
         if (a->doc->nline) {                               /* Cmd+Right / Ctrl-E: line end */
-            a->rcur_col = a->doc->lines[a->rcur_line < (int)a->doc->nline ? a->rcur_line : 0].cols;
+            a->rcur_col = line_chars(&a->doc->lines[a->rcur_line < (int)a->doc->nline ? a->rcur_line : 0]);
             a->rcur_goal = a->rcur_col;
         }
     }
