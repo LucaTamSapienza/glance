@@ -87,9 +87,11 @@ def read_notes(features, errors):
             if not cid.startswith(fid + "-"):
                 errors.append("%s: check %s does not belong to this feature" % (fid, cid))
             checks[cid] = kind or "auto"
-        for line in checks_section(text).split("\n"):
-            if re.match(r"\s+\S", line):
-                errors.append("%s: the check line before \"%s\" is wrapped; keep each check on one line, "
+        listing = checks_section(text)
+        first = CHECK.search(listing)
+        for line in listing[first.start():].split("\n") if first else []:
+            if line.strip() and not CHECK.match(line):
+                errors.append("%s: \"%s\" follows a check but is not one; keep each check on one line, "
                               "or its quote is not verified" % (fid, line.strip()[:40]))
         for cid, quote in QUOTE.findall(checks_section(text)):
             if flat(quote) not in flat(judgment(text)):
