@@ -80,6 +80,7 @@ disabled) and says so on stderr; to keep it on, install the profile once:
 | `-` / `Ctrl-O` | back to previous file | `b` | backlinks panel |
 | `?` | key legend (sidebar) | `Ctrl-G` | graph explorer |
 | `Ctrl-P` | fuzzy file switcher | `T` | theme picker (live) |
+| `Ctrl-C` | quit; refuses with unsaved edits | | |
 | `Ctrl-S` | save | `:w` `:wq` `:x` `:q` `:q!` | write / quit (vi-style) |
 
 **Fuzzy file switcher** (`Ctrl-P`): type to filter every file in the vault by a

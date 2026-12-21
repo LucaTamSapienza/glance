@@ -18,6 +18,7 @@ src/
   render.h/.c    md4c -> structured Doc (lines of styled runs); headings/links tagged
   doc_ansi.c     Doc -> ANSI string (render CLI + tests)
   doc_html.c     Markdown -> self-contained themed HTML (md4c SAX sink; reuses highlight.c)
+  doc_cols.c     character column <-> screen column of a Doc line (the Reader)
   export.c       export a file to HTML, or PDF via a detected external converter
   preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, setext)
   search.c       case-insensitive full-text search over a Doc

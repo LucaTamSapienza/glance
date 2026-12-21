@@ -60,7 +60,7 @@ section.
 
 | Tool | Arguments | Returns |
 |------|-----------|---------|
-| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest, and a receipt |
+| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says when there are no results |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt |
 | `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
 | `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
@@ -70,7 +70,7 @@ section.
 | `vault_graph`     | `dir`                     | the whole vault's link graph |
 | `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
 | `vault_seed`      | `dir`                     | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
-| `vault_edit`      | `file`, `heading`, `op`, `text` | surgically edit a section (`op` = append/insert/replace/before), saved atomically; echoes the new section |
+| `vault_edit`      | `file`, `heading`, `op`, `text` | surgically edit a section (`op` = append/insert/replace/before), saved atomically; echoes the new section; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value` | set a YAML frontmatter key, saved atomically |
 
 Each tool's result is a text content block whose text is the same JSON the

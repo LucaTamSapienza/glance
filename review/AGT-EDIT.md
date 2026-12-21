@@ -14,8 +14,6 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 
 ## Checks
 
-[gap] marks behaviour the judgment asks for and glance does not have yet; no scenario asserts it.
-
 - AGT-EDIT-1  `append` puts the new line last in the section body, after the existing items.
 - AGT-EDIT-2  After an append, the file is byte-identical outside that section, blank lines included. ("everything else untouched")
 - AGT-EDIT-3  A file with mode 600 is still 600 after an edit.
@@ -27,5 +25,5 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-9  A dash-underlined heading ends the section above it: appended text lands before it.
 - AGT-EDIT-10  `--set-frontmatter` creates a block when none exists, updates a key in place without duplicating it, and quotes a value containing a colon.
 - AGT-EDIT-11  `--set-frontmatter` with a newline in the value exits 1 and leaves the file byte-identical.
-- AGT-EDIT-12 [gap]  An edit naming a heading that appears twice is refused and leaves the file byte-identical. ("picks for me when my request was ambiguous")
+- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears and leaves the file byte-identical. ("picks for me when my request was ambiguous")
 - AGT-EDIT-13  An unknown operation exits non-zero and leaves the file byte-identical. ("an operation it doesn't know")

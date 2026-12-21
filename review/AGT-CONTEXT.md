@@ -14,13 +14,12 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 
 ## Checks
 
-[gap] marks behaviour the judgment asks for and glance does not have yet; no scenario asserts it.
-
 - AGT-CONTEXT-1  The question "kiwi bird" returns the matching section of the right note first, as a `section`, and no other note.
-- AGT-CONTEXT-2  The receipt's `used_tokens` equals the sum of the chunk tokens, fits the budget, and the vault's `raw_tokens` is more than ten times larger with `saved_pct` at least 90.
-- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `abstract`, the receipt stays within budget, and `truncated` lists exactly the sections left out, each with note, anchor and tokens. ("dropped without being listed")
-- AGT-CONTEXT-4  A query with no match exits 0 with no chunks and an empty manifest.
+- AGT-CONTEXT-2  The receipt's `used_tokens` fits the budget, and the vault's `raw_tokens` is more than ten times larger with `saved_pct` at least 90.
+- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `abstract`, `truncated` names the best sections left out, each with note, anchor and tokens, and `truncated_more` counts the rest, so the three add up to every match. ("dropped without being listed")
+- AGT-CONTEXT-4  A query with no match exits 0, says `no results` and lists nothing. ("A question with no answer should say so cheaply")
 - AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.
 - AGT-CONTEXT-7  With no budget given, the CLI and MCP `vault_context` both report and respect a budget of 4000 on a vault whose matches exceed it; an explicit 0 returns them all. ("asking costs more than reading the files")
-- AGT-CONTEXT-8 [gap]  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget. ("the receipt has to match it")
+- AGT-CONTEXT-8  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget. ("the receipt has to match it")
+- AGT-CONTEXT-9  A budget too small for any match says so instead of `no results`, and still accounts for every match. ("dropped without being listed")

@@ -14,7 +14,7 @@ Basis: feedback note on fence completion (asked twice); commits `565aadb`, `d026
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest). [gap] marks behaviour the judgment asks for and glance does not have yet.
+Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest).
 
 - RDR-EDIT-1 [manual]  Typed text appears at the cursor in Insert and long lines soft-wrap to the pane width.
 - RDR-EDIT-2 [manual]  Typing `[`, `(` or `{` inserts the pair; typing the closing character steps over it. Typing a backtick or fence inserts a single character. ("nothing must be added")
@@ -23,4 +23,4 @@ Not in `make test`: run the ones a change could affect with the `verify-glance` 
 - RDR-EDIT-5 [manual]  `:q` with unsaved edits refuses and stays open. ("drops my changes without refusing")
 - RDR-EDIT-6 [manual]  After a save the file keeps its original permissions and no temporary file is left in the folder.
 - RDR-EDIT-7 [manual]  `Alt`/`Ctrl` + arrows jump by word and stop at punctuation; `Ctrl-A` and `Ctrl-E` go to line start and end.
-- RDR-EDIT-8 [gap]  `Ctrl-S` saves in Insert and Split on a default macOS terminal, as the status bar promises (MDR-5). ("a key promised on screen does nothing")
+- RDR-EDIT-8 [manual]  `Ctrl-S` saves in Insert and Split on a default macOS terminal, as the status bar promises; then `Esc` and `:q` quit without a warning. ("a key promised on screen does nothing")

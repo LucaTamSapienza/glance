@@ -67,6 +67,16 @@ def run(t):
     r = t.glance("--set-frontmatter", nl, "k", "two\nlines", code=None)
     t.check("AGT-EDIT-11", r.code == 1 and nl.read() == "# T\n")
 
+    twice = "# T\n\n## Tasks\n\n- a\n\n## Notes\n\nn\n\n## Tasks\n\n- b\n"
+    dup = t.note("dup.md", twice)
+    ok = True
+    for op in ("append", "insert", "replace", "before"):
+        r = t.glance("--edit", dup, op, "Tasks", "- x", code=None)
+        ok = ok and r.code == 1 and dup.read() == twice and r.json() == {
+            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11]}
+    r = t.glance("--edit", dup, "append", "Notes", "more")
+    t.check("AGT-EDIT-12", ok and r.code == 0 and "n\n\nmore\n" in dup.read())
+
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code != 0 and op.read() == DOC)

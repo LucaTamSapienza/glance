@@ -25,6 +25,11 @@ typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
  * heading is not found or on OOM. */
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text);
 
+/* Count the headings `anchor` matches, by the same rules as edit_section, and
+ * store the 1-based source lines of the first `max` in `lines`. More than one means
+ * an edit would have to guess, so the caller refuses it. */
+int edit_matches(const char *src, size_t len, const char *anchor, int *lines, int max);
+
 /* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
  * at the top. Returns a malloc'd new document (caller frees), or NULL on OOM. */

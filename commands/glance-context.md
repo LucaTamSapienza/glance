@@ -14,15 +14,18 @@ command -v glance >/dev/null || { echo "glance not found — install it: clone h
 glance --context "$ARGUMENTS" . --budget 4000
 ```
 
-The output is JSON: `{ query, budget_tokens, chunks, truncated, receipt }`.
+The output is JSON: `{ query, budget_tokens, chunks, truncated, truncated_more, receipt }`.
 
 - **`chunks`** is the retrieved context — note sections ranked by relevance (BM25 +
   a link-graph prior), some as full sections, some as cheaper abstracts. Answer the
   user's question **from these**, and cite sources as `note#heading`.
-- **`truncated`** lists what didn't fit (with scores). If the answer needs one of
+- **`truncated`** names the best sections that didn't fit (with scores);
+  `truncated_more` counts the rest. If the answer needs one of
   those, pull it with `glance --section "FILE#Heading"` rather than re-running with
   a bigger budget.
-- **`receipt`** shows how many tokens this used versus reading the whole vault —
+- **`message`** appears when `chunks` is empty: `no results` means the vault does not
+  cover it, so say so; otherwise the budget was too small, so raise it.
+- **`receipt`** shows how many tokens this whole output used versus reading the whole vault —
   mention the saving; it's the point.
 
 Adjust `--budget` to the answer's size, add `--semantic` for fuzzy/conceptual

@@ -101,7 +101,8 @@ On 2026-09-18, copying the new icon and Info.plist left the outer Glance.app dir
 On 2026-11-05, porting to Ubuntu 24.04: notcurses 3.0.7 has no `eff_text`
 (added in 3.0.8; `tui.c` falls back to `id`/`utf8`), and it leaves the tty's
 IXON and ISIG on — Ctrl-S froze output (XOFF) and Ctrl-C killed the process
-instead of arriving as keys; `tty_keys_raw` clears both on old notcurses. It
+instead of arriving as keys. notcurses 3.0.17 on macOS does the same (seen
+2026-12-21), so `tty_keys_raw` clears both on every version. 3.0.7
 also holds a lone Esc until the next byte and then drops it (Esc Esc yields
 one Esc) — a library bug, not patched. Found with the PTY harness (`glance
 --keys` under `pty.fork`), which also showed asan's leak checker works on

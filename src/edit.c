@@ -145,17 +145,19 @@ static void trim_copy(const char *s, size_t n, char *out, size_t cap) {
     memcpy(out, s + i, tl); out[tl] = '\0';
 }
 
-char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text) {
-    int nline;
-    Ln *L = split_lines(src, len, &nline);
-    if (!L) return NULL;
+/* A heading of the source: its first line, its level, how many lines it spans
+ * (2 for setext), and whether it matches the anchor looked for. */
+typedef struct { int line, level, span, match; } Head;
 
-    /* Find the target heading and the section end (next heading of level <= it),
-     * ignoring headings inside fenced code blocks. Both ATX (# ...) and setext
-     * (text + ===/--- underline) headings count; a setext heading spans 2 lines. */
-    int target = -1, level = 0, tspan = 1, end = nline;
+/* List the headings of the split source, ignoring those inside fenced code
+ * blocks. Both ATX (# ...) and setext (text + ===/--- underline) headings count.
+ * Returns a malloc'd array and its length in *n, or NULL on OOM. */
+static Head *scan_heads(const char *src, const Ln *L, int nline, const char *anchor, int *n) {
+    Head *v = malloc((size_t)(nline ? nline : 1) * sizeof *v);
+    if (!v) return NULL;
     int fence = 0, flen = 0; char fch = 0;
     char title[512];
+    *n = 0;
     for (int i = 0; i < nline; i++) {
         const char *s = src + L[i].off; size_t cl = L[i].clen;
         char fc; int frl, finfo;
@@ -173,15 +175,36 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
             if (sl) { lv = sl; span = 2; trim_copy(s, cl, title, sizeof title); }
         }
         if (!lv) continue;
-
-        if (target < 0 && section_title_matches(title, anchor)) {
-            target = i; level = lv; tspan = span;
-            if (span == 2) i++;                        /* consume the underline */
-            continue;
-        }
-        if (target >= 0 && lv <= level) { end = i; break; }
-        if (span == 2) i++;                            /* skip a non-target underline */
+        v[(*n)++] = (Head){ i, lv, span, section_title_matches(title, anchor) };
+        i += span - 1;                                 /* consume a setext underline */
     }
+    return v;
+}
+
+int edit_matches(const char *src, size_t len, const char *anchor, int *lines, int max) {
+    int nline, nh = 0, found = 0;
+    if (!anchor) return 0;
+    Ln *L = split_lines(src, len, &nline);
+    Head *h = L ? scan_heads(src, L, nline, anchor, &nh) : NULL;
+    for (int i = 0; h && i < nh; i++)
+        if (h[i].match && found++ < max) lines[found - 1] = h[i].line + 1;
+    free(h); free(L);
+    return found;
+}
+
+char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text) {
+    int nline, nh = 0;
+    Ln *L = split_lines(src, len, &nline);
+    if (!L) return NULL;
+    Head *h = scan_heads(src, L, nline, anchor, &nh);
+
+    /* The target heading, and the section end: the next heading of level <= it. */
+    int target = -1, level = 0, tspan = 1, end = nline;
+    for (int i = 0; h && i < nh; i++) {
+        if (target < 0 && h[i].match) { target = h[i].line; level = h[i].level; tspan = h[i].span; }
+        else if (target >= 0 && h[i].level <= level) { end = h[i].line; break; }
+    }
+    free(h);
     if (target < 0) { free(L); return NULL; }   /* heading not found */
 
     /* The line index before which the payload is inserted, and the body range

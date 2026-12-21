@@ -80,8 +80,10 @@ int agent_graph(const char *dir);
  * rank note sections (BM25 + a graph prior; with `semantic`, fused with an
  * embedding cosine), select under `budget` tokens (0 = no cap), and print
  * {query,budget_tokens,semantic,chunks,truncated,receipt} as JSON. `chunks` are
- * the included sections (full or, coarse-to-fine, abstract); `truncated` is the
- * manifest of what was left out. Returns 0 on success, non-zero if the directory
+ * the included sections (full or, coarse-to-fine, abstract); `truncated` names the
+ * best sections left out and `truncated_more` counts the others. The budget and the
+ * receipt cover the whole printed line; one too small for the bare frame yields no
+ * chunks and a receipt above it. With no chunks, `message` says why. Returns 0 on success, non-zero if the directory
  * can't be read. */
 int agent_context(const char *dir, const char *query, size_t budget, int semantic);
 
