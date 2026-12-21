@@ -6,7 +6,8 @@
 FILE is copied to a scratch folder (with --vault DIR, DIR is copied and FILE is
 relative to it), HOME is empty, and pbcopy, open and osascript are stand-ins that
 only record their input: a run never touches the real note, config, clipboard or
-browser. Python standard library only.
+browser, unless it follows a link that leads out of the scratch folder and saves
+there. Python standard library only.
 
 Each STEP is sent, then the driver waits for the screen to go quiet:
   text            typed as is: j  /kiwi  ':w'
@@ -484,13 +485,15 @@ def main():
                 return 1
             for kind, arg in plan:
                 if kind == "keys":
-                    if session.status is not None:
-                        print("drive.py: glance quit before step %r" % arg[0], file=sys.stderr)
-                        skipped = True
-                        break
                     for data in arg[1]:
+                        if session.status is not None:
+                            print("drive.py: glance quit before the end of step %r" % arg[0], file=sys.stderr)
+                            skipped = True
+                            break
                         session.send(data)
                         session.settle()
+                    if skipped:
+                        break
                 elif kind == "@screen":
                     print_screen(session, "screen")
                 elif kind == "@styles":
