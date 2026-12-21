@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""The one gate: run every check, never stop at the first failure, list them all.
+
+Usage: python3 scripts/check.py [NAME ...]     (`make check`; no name: every check)
+
+Each lint message names the fix. Known debt is in the ledgers below and may only
+shrink: fixing an entry means deleting it, and adding one needs the owner's yes.
+Python 3.9+, standard library only. The WebKit suite (`make test-ui`) needs a
+graphical session and is not part of the gate.
+"""
+import json
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+MAX_LINES = 1000            # of one source file
+GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
+
+# Files over MAX_LINES, with the length they may not exceed.
+OVERSIZED = {"tui.c": 2391}
+# Static functions without the comment the conventions ask for.
+UNCOMMENTED = {
+    "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},
+    "image_size.c": {"be32", "le32"},
+    "json.c": {"node", "parse_array", "parse_number", "parse_object", "parse_string", "parse_value"},
+    "mcp.c": {"handle_initialize", "handle_tools_call", "handle_tools_list", "respond_error"},
+    "seed.c": {"name_cmp"}, "theme.c": {"hexval", "theme_init"},
+    "vault.c": {"ignore_text", "vfiles_push"},
+}
+# Libraries only these files may include, and where the work belongs instead.
+FENCES = {
+    "notcurses/": ({"tui.c"}, "draw in tui.c; the renderer and the agent layer never touch the terminal"),
+    "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
+               "read the Doc that render.c builds; add rendering features in render.c"),
+}
+FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;]*$")
+
+
+def run(*cmd):
+    """Run a command in the repository; returns (ok, its combined output)."""
+    p = subprocess.run(cmd, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors="replace")
+    return p.returncode == 0, p.stdout
+
+
+def tail(output, lines=40):
+    return ["(last %d lines)" % lines] * (output.count("\n") > lines) + output.strip().split("\n")[-lines:]
+
+
+def sources():
+    return sorted(p for p in SRC.iterdir() if p.suffix in (".c", ".h", ".m"))
+
+
+def check_build():
+    ok, out = run("make")
+    warnings = [line for line in out.split("\n") if "warning:" in line]
+    return warnings if ok else tail(out)
+
+
+def check_tests():
+    ok, out = run("make", "test")
+    return [] if ok else tail(out)
+
+
+def check_sanitizers():
+    ok, out = run("make", "test", "SAN=1")
+    return [] if ok else tail(out)
+
+
+def check_tui():
+    """The driver agents verify with still opens a note, moves, and quits cleanly."""
+    ok, out = run(sys.executable, ".agents/skills/verify-glance/drive.py", "--size", "80x24",
+                  "--vault", "testdata/vault", "index.md", "j", "@screen", ":q<enter>")
+    good = ok and "READER  index.md" in out and "Ln 2/" in out and "terminal left clean" in out
+    return [] if good else ["the TUI driver did not see a working Reader:"] + tail(out)
+
+
+def check_memory():
+    """memory/ passes glance's own doctor."""
+    ok, out = run("./glance", "--doctor", "memory/")
+    try:
+        report = json.loads(out)
+    except ValueError:
+        return tail(out)
+    if ok and report["summary"]["clean"]:
+        return []
+    return ["memory/%s: %s; distill or rewrite it (protocol: memory/MEMORY.md)"
+            % (n["note"], ", ".join(n["flags"] + ["dangling [[%s]]" % d for d in n["dangling"]]))
+            for n in report["notes"] if n["flags"] or n["dangling"]] or tail(out)
+
+
+def check_guide():
+    """AGENTS.md stays short, and what it and the architecture page name exists."""
+    bad = []
+    text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    words = len(text.split())
+    if words > GUIDE_WORDS:
+        bad.append("AGENTS.md has %d words, over %d: every session pays for them. Move detail to docs/ "
+                   "and leave a pointer." % (words, GUIDE_WORDS))
+    arch = ROOT / "docs" / "ARCHITECTURE.md"
+    for page in (ROOT / "AGENTS.md", arch):
+        body = page.read_text(encoding="utf-8")
+        named = re.findall(r"`([\w.-]+(?:/[\w.-]+)+/?)`", body)
+        linked = [t.split("#")[0] for t in re.findall(r"\]\((?!https?:|#)([^)\s]+)\)", body)]
+        for path, base in [(n, ROOT) for n in named] + [(t, page.parent) for t in linked]:
+            if not (base / path).exists():
+                bad.append("%s names %s, which does not exist; fix or remove it" % (page.relative_to(ROOT), path))
+    listed = arch.read_text(encoding="utf-8")
+    for p in sources():
+        if p.suffix != ".h" and not re.search(r"\b%s\b" % re.escape(p.name), listed):
+            bad.append("docs/ARCHITECTURE.md does not list src/%s; add its one-line purpose" % p.name)
+    return bad
+
+
+def check_fences():
+    """Only the layer that owns a library includes it."""
+    bad = []
+    for p in sources():
+        for n, line in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
+            for header, (allowed, instead) in FENCES.items():
+                if re.match(r"\s*#\s*include\s*<%s" % re.escape(header), line) and p.name not in allowed:
+                    bad.append("src/%s:%d includes %s; %s" % (p.name, n, header, instead))
+    for p in sorted((ROOT / "tests").rglob("*.c")):
+        bad.append("%s: tests are end-to-end only; drive a built binary from tests/e2e instead"
+                   % p.relative_to(ROOT))
+    return bad
+
+
+def check_sizes():
+    bad = []
+    lengths = {p.name: p.read_text(encoding="utf-8").count("\n") for p in sources()}
+    for name, n in lengths.items():
+        limit = OVERSIZED.get(name, MAX_LINES)
+        if n > limit:
+            bad.append("src/%s has %d lines, over %d; move a self-contained part to its own file" % (name, n, limit))
+        elif name in OVERSIZED and n < limit:
+            bad.append("src/%s shrank to %d lines; %s in scripts/check.py" % (
+                name, n, "delete its OVERSIZED entry" if n <= MAX_LINES else "lower its OVERSIZED limit"))
+    bad += ["OVERSIZED lists %s, which is gone; delete the entry" % n for n in OVERSIZED if n not in lengths]
+    return bad
+
+
+def uncommented(path):
+    """Static functions of a C file that no comment precedes, as (line, name)."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    for i, line in enumerate(lines):
+        m = FUNCTION.match(line)
+        if not m or not m.group(1):
+            continue
+        end = next((j for j in range(i, len(lines)) if "{" in lines[j] or ";" in lines[j]), i)
+        prototype = "{" not in lines[end] or ";" in lines[end].split("{")[0]
+        if not prototype and not lines[i - 1].rstrip().endswith("*/"):
+            yield i + 1, m.group(2)
+
+
+def check_comments():
+    """Every static function carries its comment (exported ones have it in the header)."""
+    bad = []
+    for p in sources():
+        if p.suffix != ".c":
+            continue
+        known, found = UNCOMMENTED.get(p.name, set()), dict((n, l) for l, n in uncommented(p))
+        bad += ["src/%s:%d %s() has no comment; say in English what it does, just above it" % (p.name, found[n], n)
+                for n in found if n not in known]
+        bad += ["src/%s: %s() is commented or gone; delete it from UNCOMMENTED in scripts/check.py" % (p.name, n)
+                for n in sorted(known) if n not in found]
+    return bad
+
+
+def check_commits():
+    """Commits not yet on main credit the author only."""
+    ok, out = run("git", "log", "--no-merges", "--format=%h%x09%s%x09%(trailers:key=Co-Authored-By,separator=%x2C)",
+                  "origin/main..HEAD")
+    if not ok:
+        return ["cannot compare with origin/main; fetch it first: git fetch origin main"]
+    return ["commit %s (%s) carries a Co-Authored-By trailer; amend it out" % tuple(line.split("\t")[:2])
+            for line in out.splitlines() if line.split("\t")[2].strip()]
+
+
+FIRST = {"build": check_build}      # the others need its binaries
+CHECKS = {"tests": check_tests, "sanitizers": check_sanitizers, "tui": check_tui, "memory": check_memory,
+          "guide": check_guide, "fences": check_fences, "sizes": check_sizes, "comments": check_comments,
+          "commits": check_commits}
+
+
+def timed(item):
+    name, fn = item
+    start = time.time()
+    try:
+        bad = fn()
+    except Exception as e:          # a broken check is a failure, not a crash of the gate
+        bad = ["the check itself failed: %s: %s" % (type(e).__name__, e)]
+    return name, bad, time.time() - start
+
+
+def main(names):
+    unknown = [n for n in names if n not in FIRST and n not in CHECKS]
+    if unknown:
+        print("unknown check %s; choose from: %s" % (", ".join(unknown), " ".join([*FIRST, *CHECKS])))
+        return 2
+    results = [timed(i) for i in FIRST.items() if not names or i[0] in names]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results += pool.map(timed, [i for i in CHECKS.items() if not names or i[0] in names])
+    for name, bad, took in results:
+        print("%s %-11s %.1fs" % ("FAIL" if bad else "ok  ", name, took))
+        for line in bad:
+            print("     " + line)
+    failed = [name for name, bad, _ in results if bad]
+    print("check: %d of %d failed%s" % (len(failed), len(results), ": " + " ".join(failed) if failed else ""))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

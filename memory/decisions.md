@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-21 — The repo is built for agents: one gate, eyes on the TUI, a short guide
+
+Luca named three pains: checking agents' work by hand, broken conventions, context cost. (1) Agents may now drive the TUI: `verify-glance` runs glance in a pty with its own small emulator and prints the screen. This reopens the 2026-12-17 choice of no PTY driver, as evidence for the `[manual]` checks, not as scenarios in `make test`; the gate only checks that the driver works. The case for it: a table fix passed CI while it misaligned the Reader. (2) `make check` runs every check without stopping at the first failure, and CI runs the same; conventions became lints that name the fix (7 old commits broke the no-trailer rule while it was prose), with known debt in ledgers that only shrink. (3) AGENTS.md went from 2,350 words to under 900, capped at 1,500; the module map and invariants moved to docs/ARCHITECTURE.md. Not adopted, as too much machinery for one 11k-line C program: a feature registry, a limits ledger, formal models, an architecture JSON.
+
 ## 2026-12-21 — `--context` defaults to 4,000 tokens; 0 still means no cap
 
 Without a budget, retrieval cost twice a raw read, which contradicts the product's one claim. The CLI and `vault_context` share `CONTEXT_DEFAULT_BUDGET` (agent.h), set to the figure the plugin command and docs already used. An explicit 0 keeps its meaning so a caller who wants everything can still ask. De-duplicating nested sections is the separate, still open half ([[status]]).
@@ -135,13 +139,8 @@ Built (feat/ai-edit), disliked, deleted and fully reverted. glance's AI story is
 
 ## 2026-06-17 — The pivot: the agent-native memory layer is the product
 
-A terminal reader alone doesn't differentiate; the durable edge is serving
-the human and the agent over the same vault — bounded reads, budgeted
-retrieval with a receipt, surgical writes, MCP. Specced in docs/DESIGN.md;
-shipped as M1–M4 (PRs #9–#14), MCP tools reusing the exact CLI exports.
+A terminal reader alone doesn't differentiate; the durable edge is serving the human and the agent over the same vault — bounded reads, budgeted retrieval with a receipt, surgical writes, MCP. Specced in docs/DESIGN.md; shipped as M1–M4 (PRs #9–#14), MCP tools reusing the exact CLI exports.
 
 ## 2026-06-16 — PR workflow on a protected main; sole-author commits
 
-Direct pushes to main are blocked (ruleset `protect-main`); every change
-lands by PR. Commits credit Luca only — the history was once rewritten
-(filter-branch) to strip assistant co-author trailers; never add them.
+Direct pushes to main are blocked (ruleset `protect-main`); every change lands by PR. Commits credit Luca only — the history was once rewritten (filter-branch) to strip assistant co-author trailers; never add them.

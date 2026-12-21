@@ -305,7 +305,8 @@ testdata/       sample.md showcase + a small example vault/
 memory/         the repo's own agent-curated memory (status · decisions · lessons · history)
 docs/           DESIGN.md (agent-memory design) · MCP.md · READER.md · specs/ · archive/
 .claude-plugin/ commands/ skills/   the Claude Code plugin
-AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md imports it)
+AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md imports it);
+                docs/ARCHITECTURE.md has the module map and invariants
 ```
 
 ## Roadmap and known limitations

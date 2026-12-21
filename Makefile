@@ -6,6 +6,7 @@
 #   make test      end-to-end scenarios (tests/e2e) against the built binaries;
 #                  make test SAN=1 runs them on sanitizer builds (UBSan, + ASan
 #                  where its runtime can initialize)
+#   make check     the gate: build, tests, sanitizers and lints (scripts/check.py)
 #   make test-ui   the native-preview WebKit suite (macOS, needs a GUI session)
 CC      ?= cc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter
@@ -42,7 +43,7 @@ CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/preprocess.c 
         $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 
-.PHONY: all test test-ui clean install uninstall
+.PHONY: all check test test-ui clean install uninstall
 
 all: glance glance-render $(NATIVE_APP)
 
@@ -123,6 +124,10 @@ endif
 
 FORCE:
 .PHONY: FORCE
+
+# The one gate, locally and in CI: every check runs, every failure is listed.
+check:
+	python3 scripts/check.py
 
 test: $(TEST_BINS)
 	$(TEST_ENV) python3 tests/e2e/run.py

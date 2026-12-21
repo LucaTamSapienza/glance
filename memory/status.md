@@ -1,8 +1,8 @@
 # Status
 
-> Last updated: 2026-12-17 (the vision in STRATEGY.md; agent-first README, PR #32; Linux port and Linux `--ui` on main since PRs #30 and #31).
-> What's done, what's in flight, what's open. Rules and
-> invariants live in AGENTS.md, not here.
+> Last updated: 2026-12-21 (`make check` and the TUI driver; the vision in STRATEGY.md; agent-first README, PR #32; Linux port and Linux `--ui` on main since PRs #30 and #31).
+> What's done, what's in flight, what's open. Rules live in
+> AGENTS.md and invariants in docs/ARCHITECTURE.md, not here.
 
 ## On main
 
@@ -92,7 +92,9 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
-- **Ctrl-S does not save in Insert under a default macOS pty (MDR-5):** notcurses 3.0.17 leaves IXON on; `:w` works.
+- **Ctrl-S and Ctrl-C in the editor (MDR-5):** notcurses 3.0.17 leaves IXON and ISIG on, so on macOS Ctrl-S does nothing (`:w` works) and Ctrl-C kills glance with unsaved edits lost and no warning. `tty_keys_raw` already clears both, but only on old notcurses.
+- **Live reload misses in-place writes on macOS (found 2026-12-21):** kqueue watches the folder, which changes on a rename but not when a program rewrites the file in place (`echo > note.md`, many agents); inotify on Linux sees both.
+- **Bold around inline code loses spaces (found 2026-12-21):** ``**`-`** (or x) and **`b`**`` renders as `-(or x) and**b**`. preprocess.c tightens each code-free segment alone, so the closing `**` of one span pairs with the opening `**` of the next.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent
   planes are the right fix); flip enhanced keyboard on by default only after
