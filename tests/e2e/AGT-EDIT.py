@@ -69,4 +69,4 @@ def run(t):
 
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
-    t.check("AGT-EDIT-13", r.code != 0 and op.read() == DOC)
+    t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)

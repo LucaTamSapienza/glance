@@ -47,7 +47,8 @@ def run(t):
     os.utime(old.path, (stamp, stamp))
 
     def state():
-        return {p.name: (p.read_bytes(), p.stat().st_mtime) for p in (t.dir / "x").rglob("*")}
+        return {str(p): (p.read_bytes() if p.is_file() else None, p.stat().st_mode, p.stat().st_mtime)
+                for p in [t.dir / "x", *(t.dir / "x").rglob("*")]}
     before = state()
     r = t.glance("--doctor", t.dir / "x", code=None)
     t.check("AGT-DOCTOR-7", r.code == 2 and state() == before)

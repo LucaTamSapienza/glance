@@ -76,7 +76,8 @@ then fix it as high as it holds: a design that cannot express it, a lint in
 
 `feature/MAP.md` has one `## ID — name` section per feature. `review/<ID>.md` says
 how it is judged (*How I judge it*) and lists the `## Checks` derived from that:
-stable IDs, each observable from outside and quoting the sentence it comes from.
+stable IDs, each observable from outside and, when it comes from a sentence there,
+quoting it. A check with no quote guards behaviour the note does not mention.
 
 - A check line is `- ID-n  text`. Plain checks are asserted once by
   `tests/e2e/<ID>.py` with `t.check("ID-n", condition)`; `[ui]` ones by
