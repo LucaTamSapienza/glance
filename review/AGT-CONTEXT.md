@@ -23,4 +23,4 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-7  With no budget given, the CLI and MCP `vault_context` both report and respect a budget of 4000 on a vault whose matches exceed it; an explicit 0 returns them all. ("asking costs more than reading the files")
 - AGT-CONTEXT-8  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget; only an answer without sections, the least glance can print, may exceed a budget smaller than itself. ("the receipt has to match it")
 - AGT-CONTEXT-9  A budget too small for any match says so instead of `no results`, and still accounts for every match. ("dropped without being listed")
-- AGT-CONTEXT-10  A section that matches is returned whole at every budget its answer fits in, never refused as too large.
+- AGT-CONTEXT-10  A section that matches is returned whole at every budget its answer fits in, never refused as too large, and among equal sections a larger budget never returns fewer.

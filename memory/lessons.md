@@ -107,3 +107,7 @@ also holds a lone Esc until the next byte and then drops it (Esc Esc yields
 one Esc) — a library bug, not patched. Found with the PTY harness (`glance
 --keys` under `pty.fork`), which also showed asan's leak checker works on
 Linux: it caught a leak in `json_test.c` that macOS never could.
+
+## A line number good enough for the cursor is not good enough for a write
+
+On 2026-12-21 `--edit` started finding headings through `Line.source_line`, which render.c fills to place the Reader cursor. A heading starting with an entity (`### &amp;`) had no line of its own and inherited its parent's, so `replace` deleted the parent's other sections. A comparison of 652 edits against the old build had passed, because no document held such a heading; the Codex review found it. `edit.c` now writes only to a line that is a heading of the same level and that no other heading claims, and refuses otherwise. What proved it was random documents whose right result was known beforehand, not a comparison between builds.

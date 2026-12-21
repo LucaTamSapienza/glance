@@ -90,7 +90,24 @@ def run(t):
     # A heading nobody sees does not make the visible one ambiguous.
     cm = t.note("cm.md", "## Tasks\n\nX\n\n## Other\n\n<!--\n## Tasks\n-->\n")
     r = t.glance("--edit", cm, "append", "Tasks", "Y")
-    t.check("AGT-EDIT-14", r.code == 0 and cm.read() == "## Tasks\n\nX\n\nY\n\n## Other\n\n<!--\n## Tasks\n-->\n")
+    under = t.note("under.md", "## Tasks\n\nX\n\n## Other\n\n<!--\nTasks\n-----\n-->\n")
+    r2 = t.glance("--edit", under, "replace", "Tasks", "Z", code=None)
+    lone_text = "## Other\n\n<!--\nTasks\n-----\n-->\n\nKeep this visible.\n"
+    lone = t.note("lone.md", lone_text)
+    r3 = t.glance("--edit", lone, "replace", "Tasks", "Z", code=None)
+    t.check("AGT-EDIT-14", r2.code == 0 and under.read().startswith("## Tasks\n\nZ\n\n## Other\n\n<!--")
+            and r3.code == 1 and lone.read() == lone_text and r.code == 0 and cm.read() == "## Tasks\n\nX\n\nY\n\n## Other\n\n<!--\n## Tasks\n-->\n")
+
+    # Titles that start with something other than plain text still name their own section.
+    for i, title in enumerate(("&amp;", "&#65; x", "`code`", "**bold**", "[a](b.md)", "\\# esc", "<b>tag</b> y", "![i](a.png) pic")):
+        text = "## Parent\n\n### %s\n\nold\n\n### Sibling\n\nkeep sibling\n\n## End\n\nend\n" % title
+        sib = t.note("sib%d.md" % i, text)
+        shown = t.glance("--outline", sib).json()[1]["title"]
+        for anchor in (shown, title):
+            sib.path.write_text(text)
+            r = t.glance("--edit", sib, "replace", anchor, "new", code=None)
+            ok = ok and r.code == 0 and sib.read() == text.replace("\nold\n", "\nnew\n")
+    t.check("AGT-EDIT-15", ok)
 
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)

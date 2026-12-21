@@ -791,22 +791,26 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     CtxCand *cand = malloc(room * sizeof *cand);
     int    *cand2sec = malloc(room * sizeof *cand2sec);
     size_t *list_cost = malloc(room * sizeof *list_cost);
-    int     ncand = 0;
-    for (int s = 0; s < nsec && cand && cand2sec && list_cost; s++) {
+    int     ncand = 0, ok = cand && cand2sec && list_cost;
+    for (int s = 0; s < nsec && ok; s++) {
         if (sec[s].score <= 0.0) continue;
         const char *note = files.v[sec[s].note];
         cand2sec[ncand] = s;
         list_cost[ncand] = part_cost(left_out_json(note, &sec[s]));
         cand[ncand++] = (CtxCand){ sec[s].note, sec[s].score, part_cost(chunk_json(note, &sec[s], 0)),
                                    part_cost(chunk_json(note, &sec[s], 1)) };
+        ok = list_cost[ncand-1] != CTX_NO_COST && cand[ncand-1].full_tokens != CTX_NO_COST &&
+             cand[ncand-1].abstract_tokens != CTX_NO_COST;
     }
 
-    /* The budget pays for the whole printed line, so pack, render, and measure it;
-     * while it is over, pack again with that much less. With nothing left to give
-     * up, the answer without sections is printed whatever it costs. */
+    /* The budget pays for the whole printed line, frame included, so the room for
+     * its parts is found by measuring: try all of it, then halve the gap between the
+     * largest room that fitted and the smallest that did not. With no room at all
+     * the answer has no sections, and is printed whatever it costs. */
     char *line = NULL;
     CtxPlan plan = {0};
-    for (size_t avail = budget; cand && cand2sec && list_cost; ) {
+    size_t fits = 0, over = budget + 1, avail = budget;
+    while (ok) {
         int listed;
         plan = pack_bundle(cand, ncand, list_cost, avail, budget == 0, &listed);
         /* The receipt counts the line it is part of: render until its digits agree.
@@ -819,9 +823,10 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
             r.used_tokens = used;
             free(line);
         }
-        if (!line || budget == 0 || r.used_tokens <= budget || avail == 0) break;
-        size_t over = r.used_tokens - budget;
-        avail = avail > over ? avail - over : 0;
+        if (!line || budget == 0) break;
+        if (r.used_tokens <= budget) fits = avail; else over = avail;
+        if (avail == fits && over - fits <= 1) break;
+        avail = over - fits <= 1 ? fits : fits + (over - fits) / 2;
         free(line);
         context_plan_free(&plan);
     }

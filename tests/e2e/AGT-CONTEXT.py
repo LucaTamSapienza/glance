@@ -76,7 +76,14 @@ def run(t):
     # A section that fits is returned at every budget from the cost of its answer up.
     full = t.glance("--context", "kiwi", edge, "--budget", 0)
     fits = [t.glance("--context", "kiwi", edge, "--budget", b).json() for b in range(cost(full.out) + 1, 110, 6)]
-    t.check("AGT-CONTEXT-10", fits and all(d["chunks"] and d["chunks"][0]["granularity"] == "section" for d in fits))
+    # Equal sections: a larger budget never returns fewer of them.
+    for i in range(3):
+        t.note("equal/n%d.md" % i, "# Kiwi\n\nkiwi\n")
+    t.note("equal/other.md", "unrelated words " * 250)
+    counts = [len(t.glance("--context", "kiwi", t.dir / "equal", "--budget", b).json()["chunks"])
+              for b in range(60, 130, 3)] + [len(t.glance("--context", "kiwi", t.dir / "equal", "--budget", 99).json()["chunks"])]
+    t.check("AGT-CONTEXT-10", fits and all(d["chunks"] and d["chunks"][0]["granularity"] == "section" for d in fits)
+            and counts[:-1] == sorted(counts[:-1]) and counts[0] < counts[-2] == 3 and counts[-1] == 2)
 
     tight = t.glance("--context", "filler words", v, "--budget", 60).json()
     t.check("AGT-CONTEXT-9", tight["chunks"] == [] and "no result fits this budget" in tight.get("message", "")
