@@ -97,8 +97,9 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 - **User-side residuals:** inline images decode on every frame (persistent
   planes are the right fix); flip enhanced keyboard on by default only after
   field testing; remote (`http`) images aren't fetched; wide tables overflow
-  rather than wrap; wrapping, search hits and the cursor count one column
-  per codepoint (only table columns use display width; MDR-9); task-list
+  rather than wrap; wrapping and the editor cursor count one column
+  per codepoint, so a wrapped line of CJK text is clipped at the pane edge
+  (tables and Reader drawing use display width; MDR-9); task-list
   checkboxes render only in the HTML export (render.c ignores `is_task` —
   terminal sinks show a plain bullet); raw HTML is dropped by the terminal
   sinks but passes verbatim into the HTML export; selection/cursor/search-hit
