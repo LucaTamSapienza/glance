@@ -8,8 +8,9 @@ description: Drive glance's TUI in a real pseudo-terminal and read the screen it
 `make test` never opens the TUI, so a green suite says nothing about the Reader,
 Insert or Split. This driver opens a scratch copy of a note, sends keys, and
 prints the screen. It never touches the real note, config, clipboard or browser,
-and refuses a vault with symlinks that lead out of it. A note that links to an
-absolute path still opens the real file: do not save there.
+and refuses a vault with symlinks that lead out of it. It cannot stop glance from
+following a link that leaves the scratch copy (an absolute path, or enough `../`):
+never save after following one.
 
 ```sh
 make
