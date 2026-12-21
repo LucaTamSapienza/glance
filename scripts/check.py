@@ -38,7 +38,7 @@ FENCES = {
     "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
                "read the Doc that render.c builds; add rendering features in render.c"),
 }
-FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;]*$")
+FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;{]*(\{.*)?$")
 
 
 def run(*cmd):
@@ -63,13 +63,8 @@ def check_build():
 
 def check_warnings():
     """No compiler warnings, checked apart from the build, which skips files it has already compiled."""
-    ok, flags = run("pkg-config", "--cflags", "md4c", "notcurses")
-    if not ok:
-        return tail(flags)
-    files = [str(p.relative_to(ROOT)) for p in sources() if p.suffix == ".c" and p.name != "preview_linux.c"]
-    ok, out = run("cc", "-std=c11", "-Wall", "-Wextra", "-Wno-unused-parameter", "-fsyntax-only",
-                  *flags.split(), *files)
-    return [line for line in out.split("\n") if "warning:" in line] or ([] if ok else tail(out))
+    ok, out = run("make", "-k", "warnings")
+    return [] if ok else [line for line in out.split("\n") if "error:" in line] or tail(out)
 
 
 def check_tests():
@@ -86,7 +81,7 @@ def check_tui():
     """The driver agents verify with still opens a note, moves, and quits cleanly."""
     ok, out = run(sys.executable, ".agents/skills/verify-glance/drive.py", "--size", "80x24",
                   "--vault", "testdata/vault", "index.md", "j", "@screen", ":q<enter>")
-    good = ok and "READER  index.md" in out and "Ln 2/" in out and "terminal left clean" in out
+    good = ok and "READER  index.md" in out and "Ln 2/" in out and "quit with status 0; terminal left clean" in out
     return [] if good else ["the TUI driver did not see a working Reader:"] + tail(out)
 
 
@@ -156,7 +151,8 @@ def check_sizes():
 
 
 def uncommented(path):
-    """Static functions of a C file that no comment precedes, as (line, name)."""
+    """Static functions of a C file that no comment precedes, as (line, name). A run
+    of one-line functions shares the comment above it."""
     lines = path.read_text(encoding="utf-8").split("\n")
     for i, line in enumerate(lines):
         m = FUNCTION.match(line)
@@ -164,7 +160,10 @@ def uncommented(path):
             continue
         end = next((j for j in range(i, len(lines)) if "{" in lines[j] or ";" in lines[j]), i)
         prototype = "{" not in lines[end] or ";" in lines[end].split("{")[0]
-        if not prototype and not lines[i - 1].rstrip().endswith("*/"):
+        above = i - 1
+        while line.rstrip().endswith("}") and FUNCTION.match(lines[above]) and lines[above].rstrip().endswith("}"):
+            above -= 1
+        if not prototype and not lines[above].rstrip().endswith("*/"):
             yield i + 1, m.group(2)
 
 

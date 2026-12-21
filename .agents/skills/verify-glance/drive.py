@@ -11,7 +11,7 @@ browser. Python standard library only.
 Each STEP is sent, then the driver waits for the screen to go quiet:
   text            typed as is: j  /kiwi  ':w'
   <key>           <esc> <enter> <tab> <bs> <space> <up> <down> <left> <right>
-                  <pgup> <pgdn> <home> <end> <c-X> <a-X> <wheel-up> <wheel-down>
+                  <pgup> <pgdn> <home> <end> <c-X> <a-X> (X also an arrow) <wheel-up> <wheel-down>
                   (keys and text mix in one step: '/kiwi<enter>')
   @screen         print the screen now (the final screen is always printed)
   @styles         print every span drawn on a background colour, with its columns
@@ -21,8 +21,8 @@ Each STEP is sent, then the driver waits for the screen to go quiet:
 
 After the last step it prints the screen, the files the run changed, anything
 sent to the clipboard or browser, and, if glance quit, its exit status and the
-state it left the terminal in. Exit status: 0 when the run completed, 1 when
-glance crashed or hung at start, 2 for a bad argument.
+state it left the terminal in. Exit status: 0 when every step ran and glance quit
+with 0 (or is still running), 1 when it did not, 2 for a bad argument.
 """
 import argparse
 import difflib
@@ -70,12 +70,12 @@ def encode(step):
             out += [part.encode()] if part else []
         elif name in KEYS:
             out.append(KEYS[name].encode())
+        elif re.fullmatch(r"[ac]-(up|down|left|right)", name):
+            out.append(b"\x1b[1;%c%c" % (b"3" if name[0] == "a" else b"5", ord(KEYS[name[2:]][-1])))
         elif re.fullmatch(r"c-[a-z]", name):
             out.append(bytes([ord(name[2]) & 0x1F]))
         elif re.fullmatch(r"a-.", name):
             out.append(b"\x1b" + name[2].encode())
-        elif name in ("a-left", "a-right"):
-            out.append(b"\x1bb" if name == "a-left" else b"\x1bf")
         else:
             usage_error("unknown key %s" % part)
     return out
@@ -95,7 +95,8 @@ class Screen:
 
     def __init__(self, cols, rows, dark, reply):
         self.dark, self.reply = dark, reply
-        self.pending, self.modes, self.kitty = "", {}, 0
+        self.pending, self.modes = "", {}
+        self.kitty, self.modify_keys = [0], 0   # kitty flags, innermost last; xterm modifyOtherKeys
         self.fg = self.bg = None
         self.reverse, self.last = False, " "
         self.resize(cols, rows)
@@ -188,10 +189,17 @@ class Screen:
         elif final in "hl" and args.startswith("?"):
             for mode in args[1:].split(";"):
                 self.modes[mode] = final == "h"
-        elif final == "u" and args[:1] in (">", "<"):
-            self.kitty = self.kitty + 1 if args[0] == ">" else max(0, self.kitty - n)
+        elif final == "m" and args.startswith(">4"):
+            self.modify_keys = nums[1] if len(nums) > 1 else 0
         elif final == "u" and args == "?":
-            self.reply("\x1b[?0u")
+            self.reply("\x1b[?%du" % self.kitty[-1])
+        elif final == "u" and args[:1] == ">":
+            self.kitty.append(nums[0])
+        elif final == "u" and args[:1] == "<":
+            self.kitty = self.kitty[:-n] or [0]
+        elif final == "u" and args[:1] == "=":
+            how = nums[1] if len(nums) > 1 else 1
+            self.kitty[-1] = {2: self.kitty[-1] | nums[0], 3: self.kitty[-1] & ~nums[0]}.get(how, nums[0])
         elif final == "c" and args in ("", "0"):
             self.reply("\x1b[?62;22c")
         elif final == "n" and args == "6":
@@ -261,9 +269,16 @@ class Screen:
         left = sorted({name for mode, name in MODES.items() if self.modes.get(mode)})
         if self.modes.get("25") is False:
             left.append("hidden cursor")
-        if self.kitty:
+        if len(self.kitty) > 1 or self.kitty[0]:
             left.append("kitty keyboard protocol")
+        if self.modify_keys:
+            left.append("modifyOtherKeys")
         return left
+
+
+def inside(path, folder):
+    """Whether path, symlinks followed, stays in folder."""
+    return folder.resolve() in (path.resolve(), *path.resolve().parents)
 
 
 class Session:
@@ -277,6 +292,13 @@ class Session:
             d.mkdir(parents=True)
         if opts.vault:
             shutil.copytree(opts.vault, self.notes, symlinks=True)
+            for link in self.notes.rglob("*"):
+                if link.is_symlink() and not inside(link, self.notes):
+                    usage_error("the vault links outside itself (%s): a save there would reach the real file. "
+                                "Copy the notes you need to a folder without that link"
+                                % link.relative_to(self.notes))
+            if not inside(self.notes / opts.file, self.notes):
+                usage_error("%s is outside the vault; FILE is relative to --vault" % opts.file)
         else:
             self.notes.mkdir()
             if Path(opts.file).exists():
@@ -455,6 +477,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="glance-drive-") as tmp:
         session = Session(opts, Path(tmp).resolve())
         try:
+            skipped = False
             session.settle(react=5, quiet=0.4, limit=6)
             if session.status is None and not any(session.screen.text()):
                 print("drive.py: glance painted nothing within 5 seconds", file=sys.stderr)
@@ -463,6 +486,7 @@ def main():
                 if kind == "keys":
                     if session.status is not None:
                         print("drive.py: glance quit before step %r" % arg[0], file=sys.stderr)
+                        skipped = True
                         break
                     for data in arg[1]:
                         session.send(data)
@@ -488,7 +512,7 @@ def main():
             print("--- glance quit with status %d; terminal left %s"
                   % (session.status, ", ".join(session.screen.left_on()) + " on"
                      if session.screen.left_on() else "clean"))
-            return 1 if session.status < 0 and session.status != -signal.SIGINT else 0
+            return 1 if skipped or session.status != 0 else 0
         finally:
             session.close()
 
