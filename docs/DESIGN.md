@@ -170,8 +170,9 @@ needed (the "it was at token 4001" problem). The budget therefore:
 - selects **diversity-aware**, not pure top-score: cover several relevant
   notes/sections instead of over-spending on one, lowering the chance the needed
   span is starved.
-- has a **default** of 4,000 tokens, so a forgotten budget never costs more than
-  reading the files; an explicit 0 lifts the cap. It is designed for an **iterative loop**
+- has a **default** of 4,000 tokens, so a forgotten budget is bounded instead of
+  growing with the vault (on a vault smaller than that, reading the files can cost
+  less); an explicit 0 lifts the cap. It is designed for an **iterative loop**
   (get the manifest → drill into the one that matters) — cheaper than reading
   everything and safer than a cutoff.
 

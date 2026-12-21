@@ -40,6 +40,8 @@ def run(t):
     default = t.glance("--context", "filler words", v).json()
     mcp, _ = t.tool("vault_context", dir=str(v), query="filler words")
     uncapped = t.glance("--context", "filler words", v, "--budget", 0).json()
+    mcp_uncapped, _ = t.tool("vault_context", dir=str(v), query="filler words", budget=0)
     t.check("AGT-CONTEXT-7", all(d["budget_tokens"] == 4000 and 0 < d["receipt"]["used_tokens"] <= 4000
                                  and d["truncated"] for d in (default, mcp))
-            and uncapped["receipt"]["used_tokens"] > 4000 and uncapped["truncated"] == [])
+            and uncapped["receipt"]["used_tokens"] > 4000 and uncapped["truncated"] == []
+            and mcp_uncapped == uncapped)
