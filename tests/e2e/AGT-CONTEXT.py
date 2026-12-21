@@ -35,3 +35,11 @@ def run(t):
     t.check("AGT-CONTEXT-5", sem["semantic"] is True and sem["chunks"][0]["note"] == "n3.md")
 
     t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing", code=None).code == 1)
+
+    # Together the sections of `v` hold well over 4000 tokens of matches.
+    default = t.glance("--context", "filler words", v).json()
+    mcp, _ = t.tool("vault_context", dir=str(v), query="filler words")
+    uncapped = t.glance("--context", "filler words", v, "--budget", 0).json()
+    t.check("AGT-CONTEXT-7", all(d["budget_tokens"] == 4000 and 0 < d["receipt"]["used_tokens"] <= 4000
+                                 and d["truncated"] for d in (default, mcp))
+            and uncapped["receipt"]["used_tokens"] > 4000 and uncapped["truncated"] == [])

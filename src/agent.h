@@ -73,6 +73,9 @@ int agent_frontmatter(const char *file, const char *key, const char *value);
  * Returns 0 on success, non-zero if the directory can't be read. */
 int agent_graph(const char *dir);
 
+/* Token budget of a context query that names none. An explicit 0 lifts the cap. */
+#define CONTEXT_DEFAULT_BUDGET 4000
+
 /* Retrieve a token-cheap context bundle for `query` over the vault at `dir`:
  * rank note sections (BM25 + a graph prior; with `semantic`, fused with an
  * embedding cosine), select under `budget` tokens (0 = no cap), and print

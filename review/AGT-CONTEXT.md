@@ -18,3 +18,4 @@ I ask a question of a vault and judge the answer as an agent paying by the token
 - AGT-CONTEXT-4  A query with no match exits 0 with no chunks and an empty manifest. ("an empty answer, not an error")
 - AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.
+- AGT-CONTEXT-7  With no budget given, the CLI and MCP `vault_context` both report and respect a budget of 4000 on a vault whose matches exceed it; an explicit 0 returns them all. ("an agent paying by the token")

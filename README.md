@@ -205,9 +205,9 @@ A cheap way to explore an unfamiliar vault is coarse to fine: `--outline` with
 `--abstract` to see a note's structure, then `--section` for the one part that
 matters, then `--neighbors` to follow the graph from there.
 
-Always pass `--budget` to `--context`. It is optional, but the default is 0,
-which means no cap: glance then returns every matching section, and because
-sections nest that can cost more than reading the files.
+`--context` defaults to a budget of 4,000 tokens; pass `--budget` to fit the
+answer you need. `--budget 0` lifts the cap: glance then returns every matching
+section, and because sections nest that can cost more than reading the files.
 
 `--semantic` fuses an embedding score into the ranking. The embedder that
 ships today is a dependency-free word-hashing one, so it still needs shared
@@ -310,8 +310,7 @@ AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md impor
 
 ## Roadmap and known limitations
 
-Agent-side: a bounded default for `--context` when no budget is given, and
-merging the real semantic tier (an on-device encoder, a persistent `.glance/`
+Agent-side: merging the real semantic tier (an on-device encoder, a persistent `.glance/`
 embedding cache and graph-expansion retrieval). It is built on
 `feat/semantic-minilm` with all-MiniLM-L6-v2; the decided next step is to swap
 the encoder for the multilingual EmbeddingGemma-300M. User-side: sharper inline images, the enhanced
