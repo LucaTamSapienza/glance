@@ -1,12 +1,12 @@
 ---
 feature: AGT-DOCTOR
-intent: delegated
+intent: owner
 ---
 # AGT-DOCTOR review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I run it on our own `memory/` and ask whether I agree with every line. A report I agree with is one I will act on. Then I break something, a dead link, a note nobody links to, a leftover `TODO:`, and it must name the right note and exit 2, so a script can stop on it. I reject it at once if it complains about things that are fine, such as a word in a sentence or an example in a code block, because then everyone learns to ignore it. I also reject it if it changes a file. I don't care about the exact thresholds, a severity scale, or automatic fixes: the agent does the fixing.
 

@@ -1,12 +1,12 @@
 ---
 feature: AGT-EDIT
-intent: delegated
+intent: owner
 ---
 # AGT-EDIT review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I let an agent change one section of a note I care about, then read the diff. The diff is the whole judgment: only the lines I asked for, in the section I named, and everything else untouched. Then I try to make it guess, with a heading that isn't there, a heading that appears twice, one inside a code block, or an operation it doesn't know. I reject it at once if it writes in the wrong place, loses a line, or picks for me when my request was ambiguous: refusing is always better than guessing. I don't care about exact blank-line style around the new text, or about vault-wide operations such as renaming a note everywhere. Those are the agent's job.
 

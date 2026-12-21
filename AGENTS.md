@@ -88,9 +88,7 @@ stable IDs, each observable from outside and quoting the sentence it comes from.
 - Before a scenario counts, show each new check failing once on a build with
   that behaviour broken, then passing.
 - **The map entries and *How I judge it* belong to the owner.** Change them only
-  when the owner asks; then update the checks and the scenario with them. Notes
-  marked `intent: delegated` were answered by an agent standing in for the owner:
-  where one and the owner disagree, the owner is right.
+  when the owner asks; then update the checks and the scenario with them.
 - A new feature needs a map section, a review note and a scenario.
 
 ## Conventions

@@ -1,12 +1,12 @@
 ---
 feature: RND-HTML
-intent: delegated
+intent: owner
 ---
 # RND-HTML review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I export a note, open the page in a browser as if someone had sent it to me, and compare it with the Reader. It should be the same document: same headings, same tables, coloured code, my theme, and text that reflows when I resize. I reject it at once if a construct means one thing in the terminal and another in the page, if the command says it wrote a file that is not there, or if asking for a PDF hangs. If no PDF converter is installed I want the HTML and a clear message. I don't care which converter is used, about page breaks, or about the page's internal markup.
 

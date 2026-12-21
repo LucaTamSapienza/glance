@@ -1,12 +1,12 @@
 ---
 feature: AGT-CONTEXT
-intent: delegated
+intent: owner
 ---
 # AGT-CONTEXT review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 This is the product. I ask our own `memory/` a question I know the answer to, with a small budget, and look first at whether the right section is there, near the top. Then I look at the bill: everything the command prints is what my agent pays for, so the receipt has to match it. I reject it at once if asking costs more than reading the files, if something is dropped without being listed, or if a number is prettier than the truth. A question with no answer should say so cheaply. I don't care about the exact scores, how ties are broken, or the placeholder `--semantic` mode until a real model is behind it.
 

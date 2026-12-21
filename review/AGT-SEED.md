@@ -1,12 +1,12 @@
 ---
 feature: AGT-SEED
-intent: delegated
+intent: owner
 ---
 # AGT-SEED review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I run it in a repository that has no memory, then hand the output to an agent and say nothing else. What I judge is whether the agent can finish: it fills the notes from the plan, the doctor goes clean, and afterwards I can ask the new memory a question and get a useful answer. I look first at what appeared, which should be one `memory/` folder and nothing else touched. I reject it at once if it overwrites a line I wrote, or if it invents knowledge about my project instead of leaving a marker. I don't care about the exact template wording, a configuration step, or having more note types than the ones we use ourselves.
 

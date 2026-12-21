@@ -1,12 +1,12 @@
 ---
 feature: RDR-SEARCH
-intent: delegated
+intent: owner
 ---
 # RDR-SEARCH review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: low. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I press `/`, type a word I can see on the page, and press Enter. I look first at whether the cursor is on it and I can spot it straight away, then I go through the others with `n` and `N`. It has to find words with accents, because my notes have them, and words inside tables and code. I reject it at once if it misses a word that is on screen, or highlights the wrong characters. If the word isn't there I want to be told, otherwise I can't tell a miss from a key that did nothing. I don't care about regular expressions, search and replace, or searching the whole vault from here.
 

@@ -1,12 +1,12 @@
 ---
 feature: RDR-EDIT
-intent: delegated
+intent: owner
 ---
 # RDR-EDIT review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I fix a note the way I would in vi: go in, type, `:w`, `:q`, then check the file from another shell. What I look at first is that the file holds exactly what I typed, and nothing I didn't. I type a code fence by hand and nothing must be added; I have asked for that more than once. I reject it at once if a save is lost or partial, if `:q` drops my changes without refusing, or if a key promised on screen does nothing. Brackets closing themselves is fine. I don't care about the rest of vi, such as macros, registers and counts, or about Option and arrow keys when my terminal hides them from the program.
 

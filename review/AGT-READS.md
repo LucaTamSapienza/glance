@@ -1,12 +1,12 @@
 ---
 feature: AGT-READS
-intent: delegated
+intent: owner
 ---
 # AGT-READS review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high on cost, medium on error answers. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I ask for one small thing, a section, an outline, or who links to a note, and look at how much comes back. It must be that thing and nothing else, cheaper than opening the file, in JSON my agent can use without cleaning it. Then I ask for things that don't exist. I reject it at once if the answer costs more than reading the file, if a heading inside a code block counts as real, or if a mistake looks like an empty result: an agent that mistypes a note's name must not conclude that nobody links to it. I don't care about key order, the exact abstract wording, or a receipt on every small command.
 

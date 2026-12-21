@@ -1,12 +1,12 @@
 ---
 feature: RND-CODE
-intent: delegated
+intent: owner
 ---
 # RND-CODE review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I open a note with code in the languages I use and look at one thing first: can I read it on my terminal's background? Then I check that it is my code, character for character, with its indentation, and that keywords, strings and comments are easy to tell apart. I reject it at once if a character changes, if a comment's colour runs on into the code after it, or if the text sinks into the background. A language glance does not know must simply come out plain. I don't care whether every token gets the class a real compiler would give it, whether the same colour is used across languages, or whether we support a long list of languages.
 

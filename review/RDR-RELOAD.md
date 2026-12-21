@@ -1,12 +1,12 @@
 ---
 feature: RDR-RELOAD
-intent: delegated
+intent: owner
 ---
 # RDR-RELOAD review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high on data safety, medium on the everyday case. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I keep a note open while an agent works on it in another pane. When the agent saves, I should see the new text without touching anything, and still be roughly where I was reading. That is the everyday case and I look at it first. Then the dangerous one: I am halfway through a sentence and the file changes underneath me. glance must stop and ask, keep mine or take theirs, and do exactly what I choose. I reject it at once if either version disappears without my saying so, or if my own save triggers the question. I don't care about merging the two versions, showing a diff, or following changes over the network.
 

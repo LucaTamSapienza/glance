@@ -1,12 +1,12 @@
 ---
 feature: RDR-PANELS
-intent: delegated
+intent: owner
 ---
 # RDR-PANELS review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I press `?` when I forget a key. The panel must open beside my text, not over it, tell me the key I was looking for, and show me how to close it. Then I scroll with the trackpad, and it must follow my fingers in the Reader and in the editor. I reject it at once if the panel covers what I was reading, if a listed key does something else, or if scrolling jumps or leaves strange characters in my shell after I quit. The percentage in the corner is a small extra. I don't care about its exact arithmetic, its animation, or column widths.
 

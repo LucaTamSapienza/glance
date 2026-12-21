@@ -8,7 +8,7 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. All 20 review notes are `intent: agent-draft`, awaiting the owner's own words. Why: [[decisions]].
+Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. Luca confirmed all 20 review notes on 2026-12-21. Why: [[decisions]].
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 

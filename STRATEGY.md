@@ -27,7 +27,7 @@ The two faces ship together by default; a build without the TUI, for containers 
 
 ### Every number is honest
 
-Every retrieval carries a token receipt, and every candidate that did not fit appears in a truncation manifest; nothing is dropped silently.
+Every retrieval carries a token receipt, and it covers everything the answer prints; the best candidates that did not fit are named in a truncation manifest and the rest are counted, so nothing is dropped silently.
 Every bundle says which retrieval tier produced it.
 Savings are stated as a function of the budget, never as proof of answer quality.
 An estimate is labelled an estimate, and a placeholder is never presented as the capability it stands in for.
