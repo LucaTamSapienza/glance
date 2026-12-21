@@ -1,20 +1,22 @@
 ---
 feature: AGT-SEED
-intent: agent-draft
+intent: delegated
 ---
 # AGT-SEED review
 
 ## How I judge it
 
-> agent-draft: written by the builder from the shipped behaviour; rewrite in your own words.
+> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
 
-I point `glance --seed` at a fresh repository and look at what appears: a `memory/` folder with the index and the four notes, nothing outside it, and a JSON plan that tells an agent what to fill in and how to know it is done. I run it a second time on a vault I have already started: it must add nothing and overwrite nothing. Finally I follow the plan like an agent would, replacing the placeholder markers, and `glance --doctor memory` must go from flagging them to exiting 0. In a folder with no repository marker it seeds that folder and says it found no marker; pointed at a folder that does not exist it must fail rather than create one.
+I run it in a repository that has no memory, then hand the output to an agent and say nothing else. What I judge is whether the agent can finish: it fills the notes from the plan, the doctor goes clean, and afterwards I can ask the new memory a question and get a useful answer. I look first at what appeared, which should be one `memory/` folder and nothing else touched. I reject it at once if it overwrites a line I wrote, or if it invents knowledge about my project instead of leaving a marker. I don't care about the exact template wording, a configuration step, or having more note types than the ones we use ourselves.
+
+Basis: memory/decisions.md 2026-07-10 (structure is not knowledge) and 2026-07-11 (rehearsal: seed, fill, doctor exit 0); README "Give a repo a brain"; STRATEGY.md.
 
 ## Checks
 
-- AGT-SEED-1  Seeding a repository creates `memory/` with `MEMORY.md`, `status.md`, `decisions.md`, `lessons.md` and `history.md`, reports them as created, and names the `.git` marker. ("the index and the four notes")
+- AGT-SEED-1  Seeding a repository creates `memory/` with `MEMORY.md`, `status.md`, `decisions.md`, `lessons.md` and `history.md`, reports them as created, and names the `.git` marker.
 - AGT-SEED-2  The JSON carries a fill plan, a `wire_snippet`, a `done_when` that names the doctor, and repo facts.
-- AGT-SEED-3  Seeding again creates nothing, skips all five notes and leaves every note, the hand-edited one included, byte-identical to its state before the second seed. ("add nothing and overwrite nothing")
+- AGT-SEED-3  Seeding again creates nothing, skips all five notes and leaves every note, the hand-edited one included, byte-identical to its state before the second seed. ("it overwrites a line I wrote")
 - AGT-SEED-4  Right after seeding, `--doctor memory` exits 2 because the placeholders are flagged.
-- AGT-SEED-5  After the placeholders are removed, `--doctor memory` exits 0. ("must go from flagging them to exiting 0")
-- AGT-SEED-6  Seeding a folder with no repository marker seeds it in place and reports `marker: null`; seeding a missing folder exits 1 with `ok:false`. ("fail rather than create one")
+- AGT-SEED-5  After the placeholders are removed, `--doctor memory` exits 0. ("the doctor goes clean")
+- AGT-SEED-6  Seeding a folder with no repository marker seeds it in place and reports `marker: null`; seeding a missing folder exits 1 with `ok:false`.

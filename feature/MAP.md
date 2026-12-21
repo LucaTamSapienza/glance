@@ -2,7 +2,7 @@
 
 Every feature of glance, one section each. The section is yours: say what the feature is for and how a person or agent reaches it. For each `## ID` there is a note `review/ID.md` where you explain how you judge the feature, and the checks the agent derives from it. See AGENTS.md, *Features and reviews*.
 
-Test column: **auto** = `tests/e2e/ID.py`, run by `make test`; **manual** = checked by hand in a real terminal; **ui** = `make test-ui` plus hand checks.
+Test column: **auto** = `tests/e2e/ID.py`, run by `make test`; **manual** = checked on screen, by hand or with the `verify-glance` skill; **ui** = `make test-ui` plus hand checks.
 
 ## RND-BLOCKS — Prose, lists, quotes, rules
 
@@ -98,7 +98,7 @@ Opening a file in the terminal reader, switching between Reader, Insert and Spli
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-MODES]] · Test: by hand
+Review: [[RDR-MODES]] · Test: on screen
 
 ## RDR-EDIT — Editing and saving
 
@@ -106,7 +106,7 @@ Typing in Insert and Split, bracket completion, word motion, vi-style writes and
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-EDIT]] · Test: by hand
+Review: [[RDR-EDIT]] · Test: on screen
 
 ## RDR-SEARCH — In-document search
 
@@ -114,7 +114,7 @@ The `/` search, `n` and `N`, and the match highlight in the Reader.
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-SEARCH]] · Test: by hand
+Review: [[RDR-SEARCH]] · Test: on screen
 
 ## RDR-TOC — Table of contents
 
@@ -122,7 +122,7 @@ The `t` table of contents overlay and jumping to a heading.
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-TOC]] · Test: by hand
+Review: [[RDR-TOC]] · Test: on screen
 
 ## RDR-NAV — Vault navigation
 
@@ -130,7 +130,7 @@ Following wikilinks and links, going back, backlinks, the graph explorer and the
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-NAV]] · Test: by hand
+Review: [[RDR-NAV]] · Test: on screen
 
 ## RDR-PANELS — Legend and progress readout
 
@@ -138,7 +138,7 @@ The `?` key legend sidebar, trackpad scrolling and the reading-progress readout.
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-PANELS]] · Test: by hand
+Review: [[RDR-PANELS]] · Test: on screen
 
 ## RDR-RELOAD — Live reload and conflicts
 
@@ -146,7 +146,7 @@ Following changes made to the open file by another process or another glance ses
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-RELOAD]] · Test: by hand
+Review: [[RDR-RELOAD]] · Test: on screen
 
 ## RDR-THEME — Themes and config
 
@@ -154,7 +154,7 @@ Colour themes, the live picker, the config file and keyboard mode.
 
 Reached by: The `glance` TUI, run in a real terminal.
 
-Review: [[RDR-THEME]] · Test: by hand
+Review: [[RDR-THEME]] · Test: on screen
 
 ## PRV-UI — Native preview window
 

@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-21 — The review notes are answered by a stand-in until Luca confirms them
+
+Luca asked that another Opus agent answer *How I judge it* in his place. It worked from the repository's record only and gave a basis and a confidence per feature; the notes carry `intent: delegated` and say they are not his words, and `make test` keeps listing them until they say `owner`. No existing check was dropped on its advice. Where the judgment asks for something glance does not do, the check is `[gap]`: listed on every run, asserted by none. A lint now fails when a check quotes a sentence its note no longer has.
+
 ## 2026-12-21 — The repo is built for agents: one gate, eyes on the TUI, a short guide
 
 Luca named three pains: checking agents' work by hand, broken conventions, context cost. (1) Agents may now drive the TUI: `verify-glance` runs glance in a pty with its own small emulator and prints the screen. This reopens the 2026-12-17 choice of no PTY driver, as evidence for the `[manual]` checks, not as scenarios in `make test`; the gate only checks that the driver works. The case for it: a table fix passed CI while it misaligned the Reader. (2) `make check` runs every check without stopping at the first failure, and CI runs the same; conventions became lints that name the fix (7 old commits broke the no-trailer rule while it was prose), with known debt in ledgers that only shrink. (3) AGENTS.md went from 2,350 words to under 900, capped at 1,500; the module map and invariants moved to docs/ARCHITECTURE.md. Not adopted, as too much machinery for one 11k-line C program: a feature registry, a limits ledger, formal models, an architecture JSON.
@@ -111,23 +115,7 @@ Six root-level docs repeated the module map and status and drifted. Now: README 
 
 ## 2026-06-25 — Paper direction: the contribution is accuracy-per-token
 
-Luca is steering the agent layer toward a paper ("budget-aware agent memory
-over a plaintext vault"). The defensible claim is the token-cost/quality
-Pareto frontier plus relational (graph) retrieval — "markdown + embedder"
-alone reads as "just RAG" to reviewers. Decided with it: swap the embedder
-to **EmbeddingGemma-300M @ 256-dim** (Matryoshka truncation) because
-MiniLM-L6 is English-only and degrades silently on Italian/mixed vaults
-(bge-m3 rejected: 568M/1024-dim breaks the lightweight ethos); an opt-in
-`--rerank` using **jina-reranker-v2** (avoid qwen3-reranker — llama.cpp
-rerank bug); cache refresh = content-hash as truth, mtime as the fast gate.
-Order of work: app complete A→Z first, then the eval/benchmark. (Note
-2026-07-10: Eddie's claim-store spec declares the compression thesis dead
-and pitches consistency instead — reconcile before either paper is written;
-they are complementary: consistency is *what you read*, the budget frontier
-*what it costs*.) The shipping shape still comes from the 2026-06-19
-MiniLM spike (`spike/minilm`, local-only: ~150–180 ms model load, ~24
-ms/chunk on CPU, no thermal throttle): **fp16**, a mandatory persistent
-`.glance/` vector cache, ~5 threads; implemented on feat/semantic-minilm.
+Luca is steering the agent layer toward a paper ("budget-aware agent memory over a plaintext vault"). The defensible claim is the token-cost/quality Pareto frontier plus relational (graph) retrieval — "markdown + embedder" alone reads as "just RAG" to reviewers. Decided with it: swap the embedder to **EmbeddingGemma-300M @ 256-dim** (Matryoshka truncation) because MiniLM-L6 is English-only and degrades silently on Italian/mixed vaults (bge-m3 rejected: 568M/1024-dim breaks the lightweight ethos); an opt-in `--rerank` using **jina-reranker-v2** (avoid qwen3-reranker — llama.cpp rerank bug); cache refresh = content-hash as truth, mtime as the fast gate. Order of work: app complete A→Z first, then the eval/benchmark. (Note 2026-07-10: Eddie's claim-store spec declares the compression thesis dead and pitches consistency instead — reconcile before either paper is written; they are complementary: consistency is *what you read*, the budget frontier *what it costs*.) The shipping shape still comes from the 2026-06-19 MiniLM spike (`spike/minilm`, local-only: ~150–180 ms model load, ~24 ms/chunk on CPU, no thermal throttle): **fp16**, a mandatory persistent `.glance/` vector cache, ~5 threads; implemented on feat/semantic-minilm.
 
 ## 2026-06-19 — WYSIWYG Live mode parked after trial
 

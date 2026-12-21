@@ -66,3 +66,7 @@ def run(t):
     nl = t.note("nl.md", "# T\n")
     r = t.glance("--set-frontmatter", nl, "k", "two\nlines", code=None)
     t.check("AGT-EDIT-11", r.code == 1 and nl.read() == "# T\n")
+
+    op = t.note("op.md", DOC)
+    r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
+    t.check("AGT-EDIT-13", r.code != 0 and op.read() == DOC)

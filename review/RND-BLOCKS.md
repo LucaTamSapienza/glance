@@ -1,24 +1,30 @@
 ---
 feature: RND-BLOCKS
-intent: agent-draft
+intent: delegated
 ---
 # RND-BLOCKS review
 
 ## How I judge it
 
-> agent-draft: written by the builder from the shipped behaviour; rewrite in your own words.
+> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
 
-I render a note that uses every basic block, with `glance-render` at forty columns, and read it as I would in a terminal. The heading is a title, not `# Title`. Bold, italic and strikethrough are drawn as bold, italic and struck text without their markers, and a link shows its text, underlined, without its address. Bullets, numbers and quotes have their own marks, a nested list sits deeper than its parent, a rule spans the width, and a long paragraph wraps inside the width I gave without breaking a word. Sloppy Markdown that editors tolerate must still render: a bold span with a space before its closing stars shows as bold, and a stray `---` under a line of text is a rule, not a heading, so the line keeps its plain style. The same note piped in must look the same as when read from a file, and a theme changes only colours, never the words or the layout.
+I open a real note, one an agent wrote for me, and read it. I look first at whether I can read it without thinking about Markdown: titles stand out, lists nest, paragraphs wrap inside the window, and no stars or hashes are left over. Then I try the sloppy things I type, like a space before the closing stars or dashes under a line of text. I reject it at once if a word, a space or a line of my note disappears or changes, because then I am not reading what is in the file. Consecutive lines joining into one paragraph is normal Markdown. I don't care about matching every CommonMark corner case, or about the exact glyph used for a bullet.
+
+Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; commits `027334e` and `49fe98c` (tolerant Markdown), `26f9ba6` (heading chip); memory/status.md, Open.
 
 ## Checks
 
-- RND-BLOCKS-1  A heading shows its text in bold, without the `#` marker. ("a title, not `# Title`")
+[gap] marks behaviour the judgment asks for and glance does not have yet; no scenario asserts it.
+
+- RND-BLOCKS-1  A heading shows its text in bold, without the `#` marker. ("titles stand out")
 - RND-BLOCKS-2  Bold, italic and strikethrough are drawn with bold, italic and strike styles, and the markers are gone.
-- RND-BLOCKS-3  A link shows its text underlined and its address is not printed. ("without its address")
+- RND-BLOCKS-3  A link shows its text underlined and its address is not printed.
 - RND-BLOCKS-4  Bullets, numbers and quotes get `•`, `1.` and `│` marks.
 - RND-BLOCKS-5  A nested list is indented deeper than its parent.
 - RND-BLOCKS-6  A rule spans exactly the requested width.
-- RND-BLOCKS-7  A long paragraph wraps onto several lines and no output line is wider than the requested width. ("inside the width I gave")
-- RND-BLOCKS-8  A bold span closed after a space renders bold with its words joined, and text over a stray `---` stays a plain paragraph followed by a rule. ("sloppy Markdown")
-- RND-BLOCKS-9  Piped input renders byte-for-byte like the same file, and `glance` with piped stdin renders like `glance-render`. ("looks the same")
-- RND-BLOCKS-10 Dark, light and `--theme nord` output differ in colour only: the visible text is identical. ("only colours")
+- RND-BLOCKS-7  A long paragraph wraps onto several lines and no output line is wider than the requested width. ("paragraphs wrap inside the window")
+- RND-BLOCKS-8  A bold span closed after a space renders bold with its words joined, and text over a stray `---` stays a plain paragraph followed by a rule. ("the sloppy things I type")
+- RND-BLOCKS-9  Piped input renders byte-for-byte like the same file, and `glance` with piped stdin renders like `glance-render`.
+- RND-BLOCKS-10  Dark, light and `--theme nord` output differ in colour only: the visible text is identical.
+- RND-BLOCKS-11 [gap]  Two bold code spans on one line keep the spaces and words between them. ("a space or a line of my note disappears")
+- RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.

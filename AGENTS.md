@@ -81,13 +81,16 @@ stable IDs, each observable from outside and quoting the sentence it comes from.
 - A check line is `- ID-n  text`. Plain checks are asserted once by
   `tests/e2e/<ID>.py` with `t.check("ID-n", condition)`; `[ui]` ones by
   `make test-ui`; `[manual]` ones are not in the suite: run them with
-  `verify-glance` after any change that could affect them.
+  `verify-glance` after any change that could affect them. `[gap]` ones are wanted
+  but not true yet: closing one means turning it into a plain or `[manual]` check.
 - **Tests are end-to-end only: no unit tests.** They drive a built binary and
   check output, exit status and files. Helpers are in `tests/e2e/e2e.py`.
 - Before a scenario counts, show each new check failing once on a build with
   that behaviour broken, then passing.
 - **The map entries and *How I judge it* belong to the owner.** Change them only
-  when the owner asks; then update the checks and the scenario with them.
+  when the owner asks; then update the checks and the scenario with them. Notes
+  marked `intent: delegated` were answered by an agent standing in for the owner:
+  where one and the owner disagree, the owner is right.
 - A new feature needs a map section, a review note and a scenario.
 
 ## Conventions
