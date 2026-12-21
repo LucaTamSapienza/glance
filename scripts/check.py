@@ -12,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -38,6 +39,7 @@ FENCES = {
     "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
                "read the Doc that render.c builds; add rendering features in render.c"),
 }
+DRIVER = ".agents/skills/verify-glance/drive.py"
 FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;{]*(\{.*)?$")
 
 
@@ -78,11 +80,21 @@ def check_sanitizers():
 
 
 def check_tui():
-    """The driver agents verify with still opens a note, moves, and quits cleanly."""
-    ok, out = run(sys.executable, ".agents/skills/verify-glance/drive.py", "--size", "80x24",
+    """The driver agents verify with still opens a note, moves, quits cleanly, and protects real notes."""
+    ok, out = run(sys.executable, DRIVER, "--size", "80x24",
                   "--vault", "testdata/vault", "index.md", "j", "@screen", ":q<enter>")
     good = ok and "READER  index.md" in out and "Ln 2/" in out and "quit with status 0; terminal left clean" in out
-    return [] if good else ["the TUI driver did not see a working Reader:"] + tail(out)
+    bad = [] if good else ["the TUI driver did not see a working Reader:"] + tail(out)
+    with tempfile.TemporaryDirectory() as tmp:      # a save through this link would reach the real note
+        vault, note = Path(tmp, "vault"), Path(tmp, "real", "note.md")
+        vault.mkdir()
+        note.parent.mkdir()
+        note.write_text("# Real\n")
+        (vault / "linked").symlink_to(note.parent)
+        ok, out = run(sys.executable, DRIVER, "--vault", str(vault), "linked/note.md", "i", "X", "<esc>", ":wq<enter>")
+        if ok or "links outside itself" not in out or note.read_text() != "# Real\n":
+            bad += ["the TUI driver accepted a vault that links outside itself:"] + tail(out)
+    return bad
 
 
 def check_memory():
