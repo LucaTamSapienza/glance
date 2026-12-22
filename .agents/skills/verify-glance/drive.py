@@ -292,7 +292,9 @@ class Session:
         home, bins = scratch / "home", scratch / "bin"
         for d in (home / ".config" / "glance", bins, self.stubs):
             d.mkdir(parents=True)
-        if opts.vault:
+        if getattr(opts, "beside", None):        # a second glance on another session's notes
+            self.notes = opts.beside.notes
+        elif opts.vault:
             shutil.copytree(opts.vault, self.notes, symlinks=True)
             for link in self.notes.rglob("*"):
                 if link.is_symlink() and not inside(link, self.notes):

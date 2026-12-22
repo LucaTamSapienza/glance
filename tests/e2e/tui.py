@@ -40,9 +40,11 @@ def scenario(run):
 
 
 class Tui:
-    """glance open on `start` in a scratch copy of `files` (name -> text or bytes)."""
+    """glance open on `start` in a scratch copy of `files` (name -> text or bytes), or in
+    the folder of another session, `beside`."""
 
-    def __init__(self, t, files, start=None, size=(80, 24), config=None, theme=None, background="dark"):
+    def __init__(self, t, files, start=None, size=(80, 24), config=None, theme=None, background="dark",
+                 beside=None):
         if not isinstance(files, dict):
             files, start = {"n.md": files}, "n.md"
         self.start = start
@@ -54,7 +56,8 @@ class Tui:
         (base / "vault").mkdir(parents=True, exist_ok=True)
         self.s = drive.Session(SimpleNamespace(
             vault=str(base / "vault"), file=start, bin=str(bin_dir() / "glance"), size=size,
-            config=config, theme=theme, background=background), base / "run")
+            config=config, theme=theme, background=background,
+            beside=beside and beside.s), base / "run")
         self.home, self.stubs = base / "run" / "home", self.s.stubs
         if not self.until(lambda u: "READER" in u.bar):
             raise RuntimeError("glance painted no Reader:\n" + "\n".join(self.lines))

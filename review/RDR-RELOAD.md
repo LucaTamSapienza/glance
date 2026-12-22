@@ -14,12 +14,15 @@ Basis: STRATEGY.md "The person audits what the agents keep"; commits `3e96ca0`, 
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest).
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill.
 
-- RDR-RELOAD-1 [manual]  A program rewriting the file in place, before or after an atomic save, updates a clean view without a keypress. ("I should see the new text without touching anything")
-- RDR-RELOAD-2 [manual]  An atomic save (write a temp file, rename over the note) updates a clean view without a keypress. ("I should see the new text without touching anything")
-- RDR-RELOAD-3 [manual]  With unsaved edits an outside change shows a conflict prompt and does not touch the buffer. ("glance must stop and ask")
-- RDR-RELOAD-4 [manual]  `r` at the prompt replaces the buffer with the disk copy; `k` keeps the buffer, and a later `:w` overwrites the disk copy. ("do exactly what I choose")
-- RDR-RELOAD-5 [manual]  A second glance session saving the same file updates the first.
-- RDR-RELOAD-6 [manual]  My own `:w` raises no conflict prompt. ("my own save triggers the question")
-- RDR-RELOAD-7 [manual]  After a reload the cursor is still about where I was reading, also when the program empties the file and writes it in two steps. ("roughly where I was reading")
+- RDR-RELOAD-1  A program rewriting the file in place, before or after an atomic save, updates a clean view without a keypress. ("I should see the new text without touching anything")
+- RDR-RELOAD-2  An atomic save (write a temp file, rename over the note) updates a clean view without a keypress. ("I should see the new text without touching anything")
+- RDR-RELOAD-3  With unsaved edits an outside change shows a conflict prompt and does not touch the buffer. ("glance must stop and ask")
+- RDR-RELOAD-4  `r` at the prompt replaces the buffer with the disk copy; `k` keeps the buffer, and a later `:w` overwrites the disk copy. ("do exactly what I choose")
+- RDR-RELOAD-5  A second glance session saving the same file updates the first.
+- RDR-RELOAD-6  My own `:w` raises no conflict prompt. ("my own save triggers the question")
+- RDR-RELOAD-7  After a reload the cursor is still about where I was reading, also when the program empties the file and writes it in two steps. ("roughly where I was reading")
+- RDR-RELOAD-8  Typing on while the prompt appears goes into the note, letters `r` and `k` included, and the question stays until I answer it after a pause; until then a save writes nothing. ("either version disappears without my saying so")
+- RDR-RELOAD-9  Scrolling does not answer the prompt, and after `k` the same disk version is not asked about again.
+- RDR-RELOAD-10  When the note is deleted on disk glance says so, `:q` refuses, and `:w` writes the text back. ("either version disappears without my saying so")

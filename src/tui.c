@@ -87,8 +87,12 @@ typedef struct {
     Feed   feed;                 /* paces the terminal's input (see tty_feed.h) */
     int    dirty;                /* unsaved changes since the last write */
     int    reload_pending;       /* a disk change awaits an [r]eload/[k]eep choice */
-    char  *pending_src;          /* the disk bytes held while the conflict is open */
+    char  *pending_src;          /* the disk bytes of the conflict, kept after "keep yours"
+                                  * so the same version is not asked about twice */
     size_t pending_len;          /* length of pending_src */
+    long long last_key_ms;       /* when the last key, or the conflict prompt, arrived */
+    int    deleted;              /* the note was on disk and is gone: only we have the text */
+    int    on_disk;              /* the note has been read from, or written to, a.path */
     char   msg[160];             /* transient status message (one keypress) */
     Doc   *preview;              /* Split mode: live render of the editor text */
     int    preview_old;          /* the editor text changed since that render */
@@ -140,6 +144,7 @@ static int content_cols(App *a) {
 #define SCROLL_STEP     1     /* lines moved per trackpad/wheel scroll event */
 #define SPIN_FRAME_MS  80     /* spin-down frame interval */
 #define SPIN_SETTLE_MS 320    /* how long the spinner keeps spinning after a scroll */
+#define ANSWER_PAUSE_MS 300   /* a conflict answer comes after this long without typing */
 
 /* Monotonic milliseconds, for the scroll spin-down timing. */
 static long long now_ms(void) {
@@ -164,6 +169,7 @@ static int src_doc_line(const Doc *d, int srcline);       /* defined below */
 static void open_graph(App *a);                           /* defined below */
 static void open_toc(App *a);                             /* defined below */
 static void resolve_reload_conflict(App *a, int reload);  /* defined below */
+static void ask_reload(App *a);                           /* defined below */
 static void load_theme_config(void);                      /* defined below */
 
 /* ---- terminal teardown (kitty keyboard protocol, see slice-2 fix) --------- */
@@ -1371,16 +1377,15 @@ static int try_insert_text(Editor *e, const ncinput *ni) {
  * the dirty flag. Returns 0 on success. */
 static int save_file(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no file name — can't write (reading stdin)"); return -1; }
+    if (a->reload_pending) return -1;       /* saving would drop the disk version unasked */
     if (atomic_write(a->path, a->src, a->srclen) != 0) {
         snprintf(a->msg, sizeof a->msg, "write failed: %s", strerror(errno));
         return -1;
     }
     a->dirty = 0;
     a->ed.dirty = 0;                /* or leaving the editor would mark the note unsaved again */
-    if (a->reload_pending) {        /* our write wins the conflict; drop the held copy */
-        free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
-        a->reload_pending = 0;
-    }
+    a->on_disk = 1; a->deleted = 0;
+    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
     snprintf(a->msg, sizeof a->msg, "\"%s\" %zuB written", a->title, a->srclen);
     return 0;
 }
@@ -1388,8 +1393,9 @@ static int save_file(App *a) {
 /* Quit unless edits would be lost: 0 to quit, 1 to stay with a message. In
  * Insert/Split the latest edits are only in the editor buffer. */
 static int try_quit(App *a) {
-    if (!a->dirty && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
-    snprintf(a->msg, sizeof a->msg, "unsaved changes — %s:w to save or :q! to discard",
+    if (!a->dirty && !a->deleted && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
+    snprintf(a->msg, sizeof a->msg, "%s — %s:w to save or :q! to discard",
+             a->deleted ? "file deleted on disk" : "unsaved changes",
              a->mode == MODE_READER ? "" : "Esc, then ");
     return 1;
 }
@@ -1616,8 +1622,11 @@ static int load_into(App *a, const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) { snprintf(a->msg, sizeof a->msg, "can't open %s", path); return -1; }
     size_t nlen; char *ns = read_file(f, &nlen);
+    int bad = ferror(f);
     fclose(f);
-    if (!ns) return -1;
+    if (!ns || bad) { free(ns); snprintf(a->msg, sizeof a->msg, "can't read %s", path); return -1; }
+    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
+    a->on_disk = 1; a->deleted = 0;
     free(a->src); a->src = ns; a->srclen = nlen;
     free(a->path); a->path = strdup(path);
     set_title(a, a->path);
@@ -2143,10 +2152,14 @@ int tui_keyprobe(void) {
 static int dispatch_key(App *a, uint32_t id, ncinput *ni) {
     if (ni->evtype == NCTYPE_RELEASE) return 1;
     a->msg[0] = '\0';                            /* clear the transient message */
-    if (a->reload_pending && id != NCKEY_RESIZE) {  /* resolve a disk/buffer conflict first */
-        if (id == 'r' || id == 'R') { resolve_reload_conflict(a, 1); return 1; }
-        if (id == 'k' || id == 'K' || id == NCKEY_ESC) { resolve_reload_conflict(a, 0); return 1; }
-        resolve_reload_conflict(a, 0);           /* any other real keypress keeps yours, then acts */
+    long long now = now_ms(), pause = now - a->last_key_ms;
+    a->last_key_ms = now;
+    if (a->reload_pending) {
+        /* Only r, k and Esc answer, and only after a pause: in the middle of a word they
+         * are the word. Any other key does its job and leaves the question open. */
+        int keep = id == 'k' || id == 'K' || id == NCKEY_ESC;
+        if (pause >= ANSWER_PAUSE_MS && (keep || id == 'r' || id == 'R')) { resolve_reload_conflict(a, !keep); return 1; }
+        ask_reload(a);
     }
     if (a->helpmode) { a->helpmode = 0; return 1; }   /* any key closes help */
     if (id == NCKEY_RESIZE) { handle_resize(a); return 1; }  /* if notcurses still emits it */
@@ -2198,17 +2211,20 @@ static void apply_reloaded_source(App *a) {
     snprintf(a->msg, sizeof a->msg, "reloaded from disk");
 }
 
-/* Resolve an open reload conflict: 'r' adopts the disk version, anything else
- * keeps the local edits. */
+/* Put the conflict question in the status bar. */
+static void ask_reload(App *a) {
+    snprintf(a->msg, sizeof a->msg, "file changed on disk — r: reload (lose your edits)   k: keep yours");
+}
+
+/* Resolve an open reload conflict: 'r' adopts the disk version, 'k' keeps the local
+ * edits. */
 static void resolve_reload_conflict(App *a, int reload) {
-    if (!a->reload_pending) return;
     if (reload) {
         free(a->src); a->src = a->pending_src; a->srclen = a->pending_len;
         a->pending_src = NULL; a->pending_len = 0;
         a->reload_pending = 0;
         apply_reloaded_source(a);
     } else {
-        free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
         a->reload_pending = 0;
         snprintf(a->msg, sizeof a->msg, "kept your version (disk change ignored)");
     }
@@ -2222,10 +2238,19 @@ static void resolve_reload_conflict(App *a, int reload) {
 static void reload_file(App *a) {
     if (!a->path) return;
     FILE *f = fopen(a->path, "rb");
-    if (!f) return;
+    if (!f) {
+        if (errno == ENOENT && a->on_disk && !a->deleted) {
+            a->deleted = 1;
+            snprintf(a->msg, sizeof a->msg, "file deleted on disk — :w writes it back");
+        }
+        return;
+    }
     size_t nlen; char *ns = read_file(f, &nlen);
+    int bad = ferror(f);                    /* a folder there now, or an I/O error */
     fclose(f);
-    if (!ns) return;
+    if (!ns || bad) { free(ns); return; }
+    if (a->deleted) a->msg[0] = '\0';        /* it is back */
+    a->on_disk = 1; a->deleted = 0;
     int differs = !(nlen == a->srclen && memcmp(ns, a->src, nlen) == 0);
     /* In Insert/Split the live edits live in the editor buffer; a->dirty is only
      * synced on leave/save, so fold in ed.dirty or a clean-looking reload would
@@ -2235,13 +2260,18 @@ static void reload_file(App *a) {
     switch (watch_reload_action(differs, dirty)) {
         case RELOAD_NONE:
             free(ns);
+            if (a->reload_pending) { a->reload_pending = 0; a->msg[0] = '\0'; }
             return;
         case RELOAD_CONFLICT:
+            if (a->pending_src && nlen == a->pending_len && memcmp(ns, a->pending_src, nlen) == 0) {
+                free(ns);                   /* already asked about this very version */
+                return;
+            }
             free(a->pending_src);
             a->pending_src = ns; a->pending_len = nlen;
             a->reload_pending = 1;
-            snprintf(a->msg, sizeof a->msg,
-                     "file changed on disk — r: reload (lose your edits)   k: keep yours");
+            a->last_key_ms = now_ms();      /* a key already on its way is not an answer */
+            ask_reload(a);
             return;
         case RELOAD_APPLY:
             free(a->src); a->src = ns; a->srclen = nlen;
@@ -2288,6 +2318,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     memset(&a, 0, sizeof a);
     a.mode = MODE_READER;
     a.path = path ? strdup(path) : NULL;
+    a.on_disk = path && access(path, F_OK) == 0;
     snprintf(a.title, sizeof a.title, "%s", title ? title : "stdin");
     a.src = malloc(len + 1);
     if (!a.src) { free(a.path); return 1; }
@@ -2349,7 +2380,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
           if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, NULL);
       } }
 
-    int running = 1, stale = 0;              /* stale: the screen lags behind the state */
+    int running = 1, reload = 0, stale = 0;  /* stale: the screen lags behind the state */
     long long drawn = now_ms();
     ncinput ni; uint32_t id;
     for (;;) {
@@ -2360,6 +2391,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             stale = 1;
         }
         if (!running || g_hangup) break;
+        if (reload && taken && poll(&(struct pollfd){ .fd = a.feed.tty, .events = POLLIN }, 1, 0) == 0) {
+            reload_file(&a);
+            reload = 0; stale = 1;
+        }
 
         enum { IN, TTY, WATCH, WINCH, NFDS };    /* poll skips an fd of -1 */
         struct pollfd fds[NFDS] = {
@@ -2378,10 +2413,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
         int timeout = -1;
         long long rem = a.spin_until_ms - now_ms();
         if (rem > 0) timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
-        if (stale || !taken) timeout = 1;
+        if (stale || reload || !taken) timeout = 1;
         int pr = poll(fds, NFDS, timeout);
         if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0 && !stale && taken) {        /* spin-down tick: advance and redraw */
+        if (pr == 0 && !stale && !reload && taken) {        /* spin-down tick: advance and redraw */
             a.spin_frame++;
             stale = 1;
         }
@@ -2392,8 +2427,8 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             stale = 1;
         }
         if (fds[WATCH].revents & POLLIN) {
-            watch_drain(&a.watch); reload_file(&a);
-            stale = 1;
+            watch_drain(&a.watch);
+            reload = 1;                          /* once the keys typed meanwhile are in */
         }
     }
     watch_close(&a.watch);
