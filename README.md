@@ -154,7 +154,7 @@ The JSON form is for Claude Desktop, Cursor and other MCP clients. The tools
 reach nothing outside the folder after `--root`, or without it the one glance is
 started in. They are `vault_context`, `vault_section`, `vault_outline`, `vault_neighbors`,
 `vault_backlinks`, `vault_since`, `vault_links`, `vault_graph`, `vault_doctor`,
-`vault_seed`, `vault_edit` and `vault_set_frontmatter`; the reference is
+`vault_seed`, `vault_create`, `vault_edit` and `vault_set_frontmatter`; the reference is
 [docs/MCP.md](docs/MCP.md).
 
 **Claude Code plugin.** This repository is also a plugin. It adds slash
@@ -232,14 +232,20 @@ saves atomically (temp file + rename), preserving all other formatting. It
 never rewrites a whole file.
 
 ```sh
+glance --create FILE "text"                  # a new note; an existing file is refused
 glance --edit FILE append|insert|replace|before "Heading" "text"
 glance --set-frontmatter FILE KEY VALUE
+glance --set-frontmatter FILE tags '["a","b"]' --json   # a list, a number, true or false
 ```
 
 The heading is matched by text or slug, and headings inside fenced code are
 ignored. A heading that appears twice is refused, with its line numbers, rather
 than guessed. `before` inserts the text immediately above the heading, which is how
 to add a new entry to a dated, ordered log.
+
+`--section` and every write print `rev`, the revision of the note. Pass it back as
+`--if-rev REV` to `--edit` or `--set-frontmatter`: if somebody has changed the note
+since, nothing is written.
 
 ## Also a reader for humans
 

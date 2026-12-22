@@ -1,6 +1,8 @@
 #ifndef GLANCE_EDIT_H
 #define GLANCE_EDIT_H
 
+#include "json.h"
+
 #include <stddef.h>
 
 /* edit.c — surgical, structure-addressed edits on raw Markdown source.
@@ -34,12 +36,14 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatc
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
                    size_t *out_len, EditMatch *m);
 
-/* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
+/* Set YAML frontmatter key `key` to `value` in `src`, a string, a number, a boolean or a
+ * list of these (written as [a, b]). A string on its own goes in as YAML would read it, so
+ * "5" and "true" become a number and a boolean; in a list it is quoted to stay text. Update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
  * at the top. The old value goes whole, the lines it continues on included. Returns a
  * malloc'd new document of *out_len bytes (caller frees), or NULL with the reason, a
- * key or value YAML cannot hold on one line or OOM, in *why. */
-char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
+ * key or value YAML cannot hold on one line, or OOM, in *why. */
+char *edit_frontmatter(const char *src, size_t len, const char *key, const Json *value,
                        size_t *out_len, const char **why);
 
 #endif /* GLANCE_EDIT_H */
