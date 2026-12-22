@@ -445,7 +445,7 @@ int agent_seed(const char *dir, long now) {
         char path[4352];
         snprintf(path, sizeof path, "%s/%s", vault, notes[i].name);
         struct stat st;
-        if (stat(path, &st) == 0) continue;
+        if (lstat(path, &st) == 0) continue;   /* a broken link is still someone's */
         if (!notes[i].text ||
             atomic_write(path, notes[i].text, strlen(notes[i].text)) != 0) {
             printf("{\"ok\":false,\"error\":\"cannot write note\",\"file\":");
