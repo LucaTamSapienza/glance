@@ -25,8 +25,7 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatc
  *   EDIT_REPLACE — replace the section body (keeping the heading) with `text`
  *   EDIT_BEFORE  — add `text` immediately above the heading line (the way to
  *                  insert a new sibling section into a dated, ordered log)
- * The anchor matches the headings glance shows (`--outline`), plus dash- or
- * equals-underlined ones, so a `#` line inside a code block or an HTML comment is
+ * The anchor matches the headings glance shows (`--outline`), so a `#` line inside a code block or an HTML comment is
  * not a heading. A section ends where the next heading of its level or above starts; one
  * in a quote or a list item belongs to the section around it and is not edited itself.
  * `text` gets the document's line endings. Returns a malloc'd new

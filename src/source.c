@@ -54,13 +54,12 @@ static int atx(const Source *s, int i, const char **a, size_t *n) {
     return level;
 }
 
-/* The level a title gets from line i under it: 1 for ===, 2 for ---, else 0. */
+/* Whether line i is the === under a title. */
 static int underline(const Source *s, int i) {
     size_t n;
     const char *p = line_at(s, i, &n, NULL);
-    if (!n || (*p != '=' && *p != '-')) return 0;
-    for (size_t k = 1; k < n; k++) if (p[k] != *p) return 0;
-    return *p == '=' ? 1 : 2;
+    for (size_t k = 0; k < n; k++) if (p[k] != '=') return 0;
+    return n > 2;
 }
 
 /* ---- the headings --------------------------------------------------------- */
@@ -70,10 +69,9 @@ typedef struct {
     Source *s;
     int   depth;                   /* open quotes and list items */
     int   level;                   /* inside a heading: its level */
-    int   para;                    /* inside a paragraph of the note itself */
-    int   closed;                  /* such a paragraph was the last block */
-    int   first, last;             /* lines of the first and last text of either, or -1 */
+    int   first, last;             /* lines of its first and last text, or -1 */
     int   seen, next;              /* the last line with text; the line below the last heading */
+    int   from;                    /* inside a heading: the first line that can be its own */
     char *t; size_t n, cap;        /* the text so far */
     int   bare;                    /* inside an image that has shown no text yet */
     int   cap_heads, bad;
@@ -118,7 +116,7 @@ static char *trimmed(const char *s, size_t n) {
 
 /* List a heading on lines i..i+span-1 of the prepared text (i < 0: unknown), with the
  * collected text as its title and [raw, raw+rn) as typed. */
-static void add(Pass *p, int level, int i, int span, int shown, const char *raw, size_t rn) {
+static void add(Pass *p, int level, int i, int span, const char *raw, size_t rn) {
     Source *s = p->s;
     if (s->nhead == p->cap_heads) {
         int cap = p->cap_heads ? p->cap_heads * 2 : 16;
@@ -126,63 +124,53 @@ static void add(Pass *p, int level, int i, int span, int shown, const char *raw,
         if (!h) { p->bad = 1; return; }
         s->head = h; p->cap_heads = cap;
     }
-    Head h = { .level = level, .depth = p->depth, .line = i < 0 ? 0 : s->from[i], .shown = shown,
+    Head h = { .level = level, .depth = p->depth, .line = i < 0 ? 0 : s->from[i],
                .title = trimmed(p->t ? p->t : "", p->n), .raw = trimmed(raw, rn) };
     if (i >= 0) { h.span = s->from[i + span - 1] - h.line + 1; p->next = i + span; }
     if (!h.title || !h.raw) p->bad = 1;
+    for (char *c = h.raw; c && *c; c++) if (*c == '\n' || *c == '\r') *c = ' ';
     s->head[s->nhead++] = h;
 }
 
-/* A heading ended: find its lines. One without text is the next line below everything
- * read so far that has its shape. */
+/* A heading ended: find its lines. The parser says where its text is, but a picture or the
+ * end of a link takes lines without any: such a heading is the next line of its shape below
+ * everything read before it, or the paragraph above the next ===. */
 static void end_heading(Pass *p) {
     Source *s = p->s;
     const char *raw = "";
     size_t n = 0;
-    int i = p->first;
-    if (p->depth) { add(p, p->level, i, 1, 1, p->t ? p->t : "", p->n); return; }
-    if (i < 0) {
-        i = p->next > p->seen ? p->next : p->seen + 1;
-        while (i < s->nline && atx(s, i, &raw, &n) != p->level) i++;
+    int i = p->first < 0 ? p->from : p->first;
+    if (p->depth) { add(p, p->level, p->first, 1, p->t ? p->t : "", p->n); return; }
+    while (p->first < 0 && i < s->nline && atx(s, i, &raw, &n) != p->level && !underline(s, i)) i++;
+    if (i < s->nline && atx(s, i, &raw, &n) == p->level) { add(p, p->level, i, 1, raw, n); return; }
+    int u = p->last < 0 ? i : p->last + 1;
+    while (u < s->nline && !underline(s, u)) u++;
+    for (i = u; i > p->from && !s->began[i]; i--) { }  /* the first line of the paragraph */
+    if (p->level != 1 || u >= s->nline || i >= u || (p->first >= 0 && i > p->first)) {
+        add(p, p->level, -1, 0, p->t ? p->t : "", p->n);
+        return;
     }
-    if (i < s->nline && atx(s, i, &raw, &n) == p->level) { add(p, p->level, i, 1, 1, raw, n); return; }
-    if (p->first < 0) { add(p, p->level, -1, 0, 1, "", 0); return; }
-    int u = p->last + 1;                              /* a title the fix-ups left underlined */
-    if (u >= s->nline || underline(s, u) != p->level) i = -1;
-    add(p, p->level, i, u - i + 1, 1, p->t ? p->t : "", p->n);
-}
-
-/* A block starts right after a paragraph: when the fix-ups moved a line of dashes or
- * equals signs off that paragraph, it is an underlined title. */
-static void end_paragraph(Pass *p, MD_BLOCKTYPE next) {
-    const Source *s = p->s;
-    int i = p->last;
-    size_t n = 1;
-    p->closed = 0;
-    if (i < 0 || (next != MD_BLOCK_HR && next != MD_BLOCK_P)) return;
-    while (i < s->nline && (line_at(s, i, &n, NULL), n)) i++;
-    if (i + 1 >= s->nline || s->from[i] != s->from[i + 1]) return;   /* no line put in between */
-    int level = underline(s, i + 1);
-    if (level) add(p, level, p->first, i + 2 - p->first, 0, p->t, p->n);
+    add(p, p->level, i, u - i + 1, s->text + s->start[i], s->start[u] - s->start[i]);
 }
 
 /* md4c block callback: keep count of what holds the text. */
 static int enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     Pass *p = ud;
-    if (p->closed) end_paragraph(p, type);
     if (type == MD_BLOCK_QUOTE || type == MD_BLOCK_LI) p->depth++;
-    if (type == MD_BLOCK_H) { p->level = (int)((MD_BLOCK_H_DETAIL *)detail)->level; collect(p); }
-    if (type == MD_BLOCK_P && !p->depth) { p->para = 1; collect(p); }
+    if (type == MD_BLOCK_H) {
+        p->level = (int)((MD_BLOCK_H_DETAIL *)detail)->level;
+        p->from = p->next > p->seen ? p->next : p->seen + 1;
+        collect(p);
+    }
     return p->bad;
 }
 
-/* md4c block callback: the end of a heading, a paragraph or what holds them. */
+/* md4c block callback: the end of a heading or of what holds it. */
 static int leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     (void)detail;
     Pass *p = ud;
     if (type == MD_BLOCK_QUOTE || type == MD_BLOCK_LI) p->depth--;
     if (type == MD_BLOCK_H) { end_heading(p); p->level = 0; }
-    if (type == MD_BLOCK_P && p->para) { p->para = 0; p->closed = 1; }
     return p->bad;
 }
 
@@ -198,12 +186,12 @@ static int leave_span(MD_SPANTYPE type, void *detail, void *ud) {
     Pass *p = ud;
     if (type != MD_SPAN_IMG) return 0;
     const MD_ATTRIBUTE *src = &((MD_SPAN_IMG_DETAIL *)detail)->src;
-    if (p->bare && (p->level || p->para)) put_words(p, src->text, src->size);
+    if (p->bare && p->level) put_words(p, src->text, src->size);
     p->bare = 0;
     return p->bad;
 }
 
-/* md4c text callback: collect the text of a heading or paragraph, and where it is. */
+/* md4c text callback: collect the text of a heading, and where it is. */
 static int text(MD_TEXTTYPE type, const MD_CHAR *t, MD_SIZE size, void *ud) {
     Pass *p = ud;
     int line = size && type != MD_TEXT_BR && type != MD_TEXT_SOFTBR ? text_line(p->s, t) : -1;
@@ -212,7 +200,7 @@ static int text(MD_TEXTTYPE type, const MD_CHAR *t, MD_SIZE size, void *ud) {
         p->last = line;
         if (line > p->seen) p->seen = line;
     }
-    if (!p->level && !p->para) return 0;
+    if (!p->level) return 0;
     char dec[4];
     size_t got = type == MD_TEXT_ENTITY ? u8_entity(t, size, dec) : 0;
     p->bare = 0;
@@ -228,9 +216,9 @@ void heads_free(Head *h, int n) {
     free(h);
 }
 
-int heads_next(const Head *h, int n, int i, int underlined) {
+int heads_next(const Head *h, int n, int i) {
     int j = i + 1;
-    while (j < n && !(h[j].level <= h[i].level && h[j].depth <= h[i].depth && (h[j].shown || underlined))) j++;
+    while (j < n && !(h[j].level <= h[i].level && h[j].depth <= h[i].depth)) j++;
     return j;
 }
 
@@ -248,8 +236,8 @@ int source_open(Source *s, const char *src, size_t len) {
     s->front = frontmatter_len(s->clean, len);
     int above = 1;                                    /* the source line the text starts on */
     for (size_t i = 0; i < s->front; i++) above += s->clean[i] == '\n';
-    s->text = preprocess(s->clean + s->front, len - s->front, &s->len, &s->from, &s->nline);
-    if (!s->text || !s->from || !(s->start = malloc((size_t)s->nline * sizeof *s->start))) return -1;
+    s->text = preprocess(s->clean + s->front, len - s->front, &s->len, &s->from, &s->began, &s->nline);
+    if (!s->text || !s->from || !s->began || !(s->start = malloc((size_t)s->nline * sizeof *s->start))) return -1;
     int k = 1;
     s->start[0] = 0;
     for (size_t i = 0; i < s->len; i++)
@@ -267,6 +255,6 @@ int source_open(Source *s, const char *src, size_t len) {
 
 void source_close(Source *s) {
     heads_free(s->head, s->nhead);
-    free(s->clean); free(s->text); free(s->start); free(s->from);
+    free(s->clean); free(s->text); free(s->start); free(s->from); free(s->began);
     *s = (Source){0};
 }

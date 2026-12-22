@@ -21,7 +21,7 @@ src/
   doc_cols.c     places in a Doc: character <-> screen column, Doc line <-> source line
   export.c       export a file to HTML, or PDF via a detected external converter
   source.c       the one reading of a note: clean, fix up, parse; its list of headings
-  preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, setext), never in code
+  preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, `---` under text stays a rule), never in code
   search.c       case-insensitive full-text search over a Doc
   toc.c          table of contents from the headings of a Doc
   editor.c       rune-aware line-array text buffer
@@ -99,7 +99,9 @@ testdata/        sample.md showcase + an example vault/
 - **A note is read in one way.** Reader, outline, `--section`, `--context`, HTML export
   and `--edit` all go through `source_open` / `source_parse`, and headings come only
   from `Source.head`. Never call `md_parse` on a note elsewhere to find structure, and
-  never decide from the bytes of a line what it is. A heading in a quote or a list item
+  never decide from the bytes of a line what it is. Which
+  lines a title takes comes from where its paragraph began (`Source.began`), never from
+  where its visible text is: a picture shows none. A heading in a quote or a list item
   belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
   reads them from the source as it is.
 - **The renderer draws only from a clean copy.** `source_open` first copies the

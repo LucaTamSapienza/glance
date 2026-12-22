@@ -58,7 +58,8 @@ def run(t):
     code = "** a **\n---\n```\n__ b __"
     held = {"fence": "````\n%s\n````" % code, "tilde": "~~~\n%s\n~~~" % code, "indented": "    " + code.replace("\n", "\n    "),
             "item": "- x\n\n  ````\n  %s\n  ````" % code.replace("\n", "\n  "), "first": "- ````\n  %s\n  ````" % code.replace("\n", "\n  "),
-            "quote": "> ````\n> %s\n> ````" % code.replace("\n", "\n> "), "inline": "```not a fence```"}
+            "quote": "> ````\n> %s\n> ````" % code.replace("\n", "\n> "), "inline": "```not a fence```",
+            "title": "Title\n===\n    " + code.replace("\n", "\n    ")}
     after = {k: [l.strip(" │") for l in plain(t.render("-w", 60, stdin=v + "\n\nthen ** bold ** text\n").out).split("\n") if l.strip(" │")]
              for k, v in held.items()}
     t.check("RND-CODE-10", all(l[-1] == "then bold text" and (k == "inline" or l[-5:-1] == code.split("\n")) for k, l in after.items()), after)

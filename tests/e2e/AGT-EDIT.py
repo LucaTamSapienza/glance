@@ -3,7 +3,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 DOC = ("# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n## Notes\n\nnote body\n\n"
-       "Setext Sec\n----------\n\nsetext body\n")
+       "Setext Sec\n==========\n\nsetext body\n")
 FENCED = "# Title\n\n## Real\n\ntext\n\n```\n## Fake\n```\n\n## After\n\nlast\n"
 
 
@@ -12,7 +12,7 @@ def section_lines(text, heading):
     lines = text.split("\n")
     start = lines.index("## " + heading) + 1
     end = start
-    while end < len(lines) and not lines[end].startswith("## ") and not lines[end].startswith("---"):
+    while end < len(lines) and not lines[end].startswith("## ") and not lines[end].startswith("==="):
         end += 1
     return lines[start:end]
 
@@ -24,7 +24,7 @@ def run(t):
     body = [x for x in section_lines(after, "Tasks") if x.strip()]
     t.check("AGT-EDIT-1", r.code == 0 and body[-1] == "- three" and body[:2] == ["- one", "- two"])
     t.check("AGT-EDIT-2", after == "# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n- three\n\n## Notes\n\n"
-            "note body\n\nSetext Sec\n----------\n\nsetext body\n")
+            "note body\n\nSetext Sec\n==========\n\nsetext body\n")
     t.check("AGT-EDIT-3", f.mode == 0o600)
 
     g = t.note("g.md", DOC)
@@ -36,7 +36,7 @@ def run(t):
     t.glance("--edit", h, "replace", "Notes", "fresh")
     rep = h.read()
     t.check("AGT-EDIT-5", rep == "# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n## Notes\n\nfresh\n\n"
-            "Setext Sec\n----------\n\nsetext body\n")
+            "Setext Sec\n==========\n\nsetext body\n")
 
     k = t.note("k.md", DOC)
     t.glance("--edit", k, "before", "Notes", "## Added")
@@ -79,7 +79,7 @@ def run(t):
     # Two headings the reader sees, each hidden from a naive scan of the source.
     hidden = {"crlf": "## Tasks\r\n\r\nX\r\n\r\n```text\r\nfoo\r\n```\r\n\r\n## Tasks\r\n\r\nY\r\n",
               "link": "## Tasks\n\nX\n\n## [Tasks](https://example.com)\n\nY\n",
-              "dash": "## Tasks\n\nX\n\nTasks\n-----\n\nY\n",
+              "underlined": "## Tasks\n\nX\n\nTasks\n=====\n\nY\n",
               "quote": "## Tasks\n\nX\n\n> ## Tasks\n"}
     for name, text in hidden.items():
         path = t.dir / (name + ".md")
@@ -92,9 +92,9 @@ def run(t):
     # A heading nobody sees does not make the visible one ambiguous.
     cm = t.note("cm.md", "## Tasks\n\nX\n\n## Other\n\n<!--\n## Tasks\n-->\n")
     r = t.glance("--edit", cm, "append", "Tasks", "Y")
-    under = t.note("under.md", "## Tasks\n\nX\n\n## Other\n\n<!--\nTasks\n-----\n-->\n")
+    under = t.note("under.md", "## Tasks\n\nX\n\n## Other\n\n<!--\nTasks\n=====\n-->\n")
     r2 = t.glance("--edit", under, "replace", "Tasks", "Z", code=None)
-    lone_text = "## Other\n\n<!--\nTasks\n-----\n-->\n\nKeep this visible.\n"
+    lone_text = "## Other\n\n<!--\nTasks\n=====\n-->\n\nKeep this visible.\n"
     lone = t.note("lone.md", lone_text)
     r3 = t.glance("--edit", lone, "replace", "Tasks", "Z", code=None)
     t.check("AGT-EDIT-14", r2.code == 0 and under.read().startswith("## Tasks\n\nZ\n\n## Other\n\n<!--")
@@ -137,9 +137,9 @@ def run(t):
 
     # Each of these belongs to section A whole, whatever a line of it looks like alone.
     inside = ["| a | b |\n|---|---|\n| 1 | 2 |\n---", "> quote\n---", "- item\n  goes on\n---", "<div>\n## Not\n</div>",
-              "- ```\n  ## Not\n  ```", "```x``` inline"]
+              "- ```\n  ## Not\n  ```", "```x``` inline", "text\n---\nmore", "1\n=\n1"]
     # And these start the next one: replacing A must leave them alone.
-    follows = ["## B\n\nb\n", "B\n---\n\nb\n", "two\nlines\n---\n\nb\n", "##B\n\nb\n"]
+    follows = ["## B\n\nb\n", "B\n===\n\nb\n", "two\nlines\n=====\n\nb\n", "##B\n\nb\n"]
     wrong = [(i, f) for i in inside for f in follows
              if after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "replace", "A", "new")[0] != ("## A\n\nnew\n\n" + f).encode()
              or after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "append", "A", "new")[0]
@@ -210,3 +210,18 @@ def run(t):
     picture = b"# T\n\n## ![](p.png)\n\nx\n\n## B\n"
     t.check("AGT-EDIT-30", after(picture, "--edit", "append", "p.png", "new")[0]
             == b"# T\n\n## ![](p.png)\n\nx\n\nnew\n\n## B\n")
+
+    kept, named = [], []
+    for title, anchor in (("![](p.png)", "p.png"), ("[\nLabel](u)", "Label"), ("![](p.png)\nTitle", "p.png Title"),
+                          ("[Foo](\nhttps://e.com)", "Foo"), ("Title\n![](p.png)", "Title p.png"),
+                          ("[Link](u)", "[Link](u)"), ("```\ncode\n```\n![](p.png)", "p.png"),
+                          ("***\n![](p.png)", "p.png"), ("> ```\n> code\n> ```\n![](p.png)", "p.png")):
+        head, last = "%s\n===\n\n" % title, "# After\n\nlast\n"
+        note = "# Parent\n\nold\n\n" + head + "keep\n\n" + last
+        lead = title[:title.index("![")] if "```" in title or "***" in title else ""     # not of the title
+        got, _ = after(note.encode(), "--edit", "replace", "Parent", "new")
+        kept.append(got == ("# Parent\n\nnew\n\n" + head[len(lead):] + "keep\n\n" + last).encode())
+        got, _ = after(note.encode(), "--edit", "replace", anchor, "new")
+        named.append(got == ("# Parent\n\nold\n\n" + head + "new\n\n" + last).encode())
+    t.check("AGT-EDIT-31", all(kept), kept)
+    t.check("AGT-EDIT-32", all(named), named)

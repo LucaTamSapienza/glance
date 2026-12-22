@@ -564,17 +564,14 @@ static void end_text(R *r, MD_BLOCKTYPE next) {
 
 /* The heading being closed starts on Doc line `row`: note it in the list. */
 static void head_at(R *r, int row) {
-    while (r->next_head < r->src->nhead) {
-        Head *h = &r->src->head[r->next_head++];
-        if (h->shown) { h->row = row; return; }    /* an underlined title is no heading here */
-    }
+    if (r->next_head < r->src->nhead) r->src->head[r->next_head++].row = row;
 }
 
 /* A quote or list item ends on the last Doc line: so do the sections of its headings. */
 static void close_holder(R *r) {
     for (int i = r->next_head - 1; i >= 0; i--) {
         Head *h = &r->src->head[i];
-        if (!h->shown || h->depth > r->depth) continue;
+        if (h->depth > r->depth) continue;
         if (h->depth < r->depth || h->row_end) break;
         h->row_end = (int)r->doc->nline;
     }

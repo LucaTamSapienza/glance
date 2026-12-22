@@ -22,16 +22,16 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-6  `before` adds a new section above the named heading and below the previous section's content.
 - AGT-EDIT-7  `append` to a heading that exists only inside a fenced code block exits 1 and leaves the file byte-identical. ("one inside a code block")
 - AGT-EDIT-8  A missing heading exits 1, prints `{"ok":false,"error":"heading not found"}` and leaves the file byte-identical. ("a heading that isn't there")
-- AGT-EDIT-9  A dash-underlined heading ends the section above it: appended text lands before it.
+- AGT-EDIT-9  A heading underlined with `===` ends the section above it: appended text lands before it.
 - AGT-EDIT-10  `--set-frontmatter` creates a block when none exists, updates a key in place without duplicating it, and quotes a value containing a colon.
 - AGT-EDIT-11  `--set-frontmatter` with a newline in the value exits 1 and leaves the file byte-identical.
-- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears (also with CRLF line endings, as a link, dash-underlined or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
+- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears (also with CRLF line endings, as a link, underlined with `===` or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
 - AGT-EDIT-13  An unknown operation exits non-zero and leaves the file byte-identical. ("an operation it doesn't know")
 - AGT-EDIT-14  A heading inside an HTML comment, underlined ones included, which no reader sees, neither matches nor makes the visible one ambiguous.
 - AGT-EDIT-16  With frontmatter on top, an edit lands in the named section, the block stays byte-identical, and neither its comments nor its last field count as headings.
 - AGT-EDIT-15  A title that starts with an entity, code, emphasis, a link, an image, an escape or a tag is edited in its own section, and its parent and siblings stay byte-identical. ("writes in the wrong place, loses a line")
 - AGT-EDIT-17  A note holding a NUL byte keeps every byte after it, through an edit and through `--set-frontmatter`. ("loses a line")
-- AGT-EDIT-18  A table, quote or list with `---` right under it, a `#` line in HTML or in a code block that opens on a list item, and a line of inline code in triple backticks all stay in their section whole, and the next section, dash-underlined, with a title on two lines or without the space after `#`, is untouched. ("writes in the wrong place, loses a line")
+- AGT-EDIT-18  A paragraph, table, quote or list with `---` right under it, a `#` line in HTML or in a code block that opens on a list item, and a line of inline code in triple backticks all stay in their section whole, and the next section, underlined with `===`, with a title on two lines or without the space after `#`, is untouched. ("writes in the wrong place, loses a line")
 - AGT-EDIT-19  "C++" edits the section titled so and not "C"; "C#", or a title that differs only in letters outside ASCII, is not found when no heading has it. ("picks for me when my request was ambiguous")
 - AGT-EDIT-20  Editing through a symlink changes the note it leads to and leaves the link a link.
 - AGT-EDIT-21  Twelve edits of one note at the same time all report success and are all in the file. ("loses a line")
@@ -44,3 +44,5 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-28  A note that starts with a byte order mark is edited like any other, its first section included, and the mark stays the first bytes of the file.
 - AGT-EDIT-29  `replace` drops exactly what `--section` shows, headings in a quote or a list item included, and the next section is untouched; naming such a heading is refused with that reason. ("everything else untouched")
 - AGT-EDIT-30  A heading that is only a picture without a description is edited by the picture's address.
+- AGT-EDIT-31  An edit leaves the next heading whole when it is underlined with `===` and starts or ends with something that shows no text of its own: a picture, a link broken over two lines.
+- AGT-EDIT-32  Such a heading is edited by its own name, as shown or as typed, and only its own section changes.

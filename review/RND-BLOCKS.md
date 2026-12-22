@@ -41,4 +41,6 @@ Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; 
 - RND-BLOCKS-20  A `**` right after a word and before a space opens no bold, so the words around it keep their spaces, and a note with Windows line endings reads like the same note without them. ("a space or a line of my note disappears")
 - RND-BLOCKS-21  A numbered list starts at the number written, a hard line break breaks the line, a `[[note|label]]` link shows its label, `__ loose __` is bold too, and paragraphs and lists stay a blank line apart. ("I can read it without thinking about Markdown")
 - RND-BLOCKS-22  A frontmatter field in Japanese or Chinese wraps inside the window whole.
+- RND-BLOCKS-23  A title underlined with three or more `=` is a heading in the terminal, the outline and the HTML page; `---` under text is a rule, and one or two `=` are text.
+- RND-BLOCKS-24  Inside a quote it is the same: `===` makes a heading, `---` a rule, and one or two `=` are text.
 - RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.
