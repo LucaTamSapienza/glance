@@ -23,7 +23,7 @@ MAX_LINES = 1000            # of one source file
 GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
 
 # Files over MAX_LINES, with the length they may not exceed.
-OVERSIZED = {"tui.c": 2371}
+OVERSIZED = {"tui.c": 2358}
 # Static functions without the comment the conventions ask for.
 UNCOMMENTED = {
     "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},
@@ -42,7 +42,7 @@ FENCES = {
 # The one test built with the sources: it needs a real WebKit window (make test-ui).
 GUI_TEST = "tests/preview_ui_test.m"
 C_FAMILY = {".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp"}
-REACHES_IN = re.compile(r"#\s*include\b.*|\bsrc/|\$\(?SRC\)?|\b(?:ctypes|cffi|CDLL)\b")
+REACHES_IN = re.compile(r"#\s*include\b.*|\bsrc/|\$\(?SRC\)?|\bcffi\b|CDLL\((?!None\))|\bLoadLibrary\b")
 # A line of a commit message that credits anyone but the author.
 CREDIT = re.compile(r"^\s*(co-authored-by:|claude-session:|\W*generated (with|by) .*(claude|codex|gpt|copilot)).*$", re.I | re.M)
 DRIVER = ".agents/skills/verify-glance/drive.py"
