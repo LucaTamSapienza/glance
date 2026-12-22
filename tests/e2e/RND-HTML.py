@@ -80,3 +80,53 @@ def run(t):
     missing = t.glance("--export", t.dir / "nope.md", code=None)
     t.check("RND-HTML-7", missing.code == 1 and not (t.dir / "nope.html").exists()
             and t.render("--html", t.dir / "nope.md", code=None).code == 1)
+
+    def main_of(md):
+        return t.render("--html", stdin=md).out.split("<main>\n")[1].split("</main>")[0]
+
+    t.check("RND-HTML-9", main_of("text\n---\nnext\n") == "<p>text</p>\n<hr>\n<p>next</p>\n"
+            and main_of("a **bold ** b, __ x __\n") == "<p>a <strong>bold</strong> b, <strong>x</strong></p>\n"
+            and main_of("```\na\n---\n** x **\n```\n") == "<pre><code>a\n---\n** x **</code></pre>\n")
+    t.check("RND-HTML-13", main_of("[a](http://h/?x=1&amp;y=2) ![b &amp; &copy;](data:,&amp;)\n")
+            == '<p><a href="http://h/?x=1&amp;y=2">a</a> <img src="data:,&amp;" alt="b &amp; &copy;"></p>\n')
+    nul = t.render("--html", stdin="---\nk: a\0b\n---\n`c\0d`\n\n```\ne\0f\n```\n\n<i>g\0h</i>\n\nlast\n").out
+    t.check("RND-HTML-14", all(a + "\ufffd" + b in nul for a, b in ("ab", "cd", "ef", "gh"))
+            and "\0" not in nul and "<p>last</p>\n</main>\n</body>\n</html>\n" in nul)
+
+    # The person's config decides the theme, its own palettes included, unless --theme names another.
+    config = t.home / ".config" / "glance" / "config"
+    config.parent.mkdir(parents=True)
+    config.write_text("theme = mine\n[theme:mine]\nbase = github-light\nheading1 = #ff00aa\n")
+    t.glance("--export", f)
+    mine = (t.dir / "a.html").read_text()
+    named = t.render("--html", "--theme", "mine", f).out
+    config.write_text("[theme:mine]\nbase = github-light\nheading1 = #ff00aa\n")
+    t.check("RND-HTML-15", "h1{color:#ff00aa" in mine and mine == named and body_background(mine) == light
+            and t.render("--html", f).out == html)
+    config.unlink()
+
+    # The note itself is never the output, by any of its names.
+    page = t.note("page.html", "# source\n")
+    (t.dir / "alias.html").symlink_to("page.html")
+    own = [t.glance("--export", *a, code=None) for a in ((page,), (page, page), (page, t.dir / "alias.html"))]
+    t.check("RND-HTML-16", all(r.code == 1 and "wrote" not in r.err for r in own) and page.read() == "# source\n")
+    folder = [t.glance("--export", t.dir / "sub", code=None), t.render("--html", t.dir / "sub", code=None),
+              t.glance("--export", f, t.dir / "sub", code=None)]
+    t.check("RND-HTML-17", all(r.code == 1 and "wrote" not in r.err for r in folder) and not (t.dir / "sub.html").exists())
+
+    # A stand-in converter, so PDF export is tested without a real one: first on PATH, before any Chrome.
+    tool = t.dir / "bin" / "weasyprint"
+    tool.parent.mkdir()
+    env, t.env = t.env, lambda: dict(env(), PATH="%s:/usr/bin:/bin" % tool.parent)
+
+    def converter(script):
+        tool.write_text("#!/bin/sh\n" + script)
+        tool.chmod(0o755)
+
+    out = t.note("-out.pdf", "%PDF old %%EOF")
+    converter('grep -q "<strong>bold</strong>" "$1" || exit 1\nprintf "%PDF-1.4 half" > "$2"\nsleep 1\nprintf " whole %%%%EOF" >> "$2"\n'
+              .replace("%PDF", "%%PDF"))
+    r = t.glance("--export", f, "-out.pdf")
+    t.check("RND-HTML-18", r.code == 0 and "wrote -out.pdf" in r.err and out.read() == "%PDF-1.4 half whole %%EOF"
+            and not [p for p in t.dir.iterdir() if "glance-" in p.name])
+    t.env = env
