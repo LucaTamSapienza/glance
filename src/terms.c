@@ -77,6 +77,27 @@ int term_next(const char *s, size_t n, size_t *at, char out[TERM_MAX]) {
     return len > 0;
 }
 
+/* Write the next character of s from *at on, folded, into out, or as it is when it belongs
+ * to no word. Returns its length, 0 at the end. */
+static int next_folded(const char *s, size_t n, size_t *at, char out[4]) {
+    int k = 0;
+    while (*at < n && k == 0) {
+        uint32_t cp = decode(s, n, at);
+        if ((k = fold(cp, out)) < 0) k = u8_encode(cp, out);
+    }
+    return k;
+}
+
+/* Compare two texts loosely; see terms.h. */
+int text_same(const char *a, size_t an, const char *b, size_t bn) {
+    char x[4], y[4];
+    for (size_t i = 0, j = 0; ; ) {
+        int k = next_folded(a, an, &i, x), m = next_folded(b, bn, &j, y);
+        if (k != m || memcmp(x, y, (size_t)k)) return 0;
+        if (!k) return 1;
+    }
+}
+
 /* The words that hold a sentence together, as term_next writes them. */
 static const char FILLER[] = " "
     /* Italian: anche, dove, perché, quanto... */

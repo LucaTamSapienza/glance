@@ -1,4 +1,6 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import fcntl
+import json
 import time
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -76,7 +78,7 @@ def run(t):
     for op in ("append", "insert", "replace", "before"):
         r = t.glance("--edit", dup, op, "Tasks", "- x", code=None)
         ok = ok and r.code == 1 and dup.read() == twice and r.json() == {
-            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11]}
+            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11], "candidates": ["Tasks @3", "Tasks @11"]}
     # Two headings the reader sees, each hidden from a naive scan of the source.
     hidden = {"crlf": "## Tasks\r\n\r\nX\r\n\r\n```text\r\nfoo\r\n```\r\n\r\n## Tasks\r\n\r\nY\r\n",
               "link": "## Tasks\n\nX\n\n## [Tasks](https://example.com)\n\nY\n",
@@ -233,3 +235,154 @@ def run(t):
     got = [t.glance(*a, code=None) for p in paths for a in (("--edit", p, "append", "A", "y"), ("--set-frontmatter", p, "k", "v"))]
     t.check("AGT-EDIT-33", time.time() < late and slash.read() == "# A\n\nx\n"
             and all(r.code == 1 and r.json()["error"] == "cannot read file" for r in got))
+
+    # One of several headings with the same text is named by its path, or by its line when the path is shared too.
+    log = b"# Log\n\n## 1.2\n\n### Added\n\nold\n\n## 1.1\n\n### Added\n\nold\n\n## Twin\n\nold\n\n## Twin\n\nold\n"
+    parts = log.split(b"old")
+    want = {"1.2 > Added": 0, "Log > 1.1 > Added": 1, "Twin @15": 2, "Log > Twin @19": 3}
+    got = {a: after(log, "--edit", "replace", a, "new")[0] for a in want}
+    t.check("AGT-EDIT-60", all(got[a].rstrip() == (b"old".join(parts[:i + 1]) + b"new" + b"old".join(parts[i + 1:])).rstrip()
+                               for a, i in want.items()), got)
+    refused = [after(log, "--edit", "replace", a, "new") for a in ("Added", "Log > Twin", "Twin @16", "1.3 > Added", "Twin @", "Twin @99999999999999999999")]
+    t.check("AGT-EDIT-61", all(b == log and r.code == 1 for b, r in refused) and [len(r.json().get("candidates", [])) for _, r in refused] == [2, 2, 0, 0, 0, 0])
+    signs = b"## A > B\n\nold\n\n## A\n\n### B\n\nold\n"
+    t.check("AGT-EDIT-62", after(signs, "--edit", "replace", "A > B", "new")[0] == signs.replace(b"old", b"new", 1))
+
+    with ThreadPoolExecutor(3) as pool:                # they share no file
+        list(pool.map(lambda part: part(t), (creation, typed_values, revisions)))
+
+
+def tree(folder):
+    """Every path under a folder, links not followed, with the content of its files."""
+    return sorted((str(p), p.read_bytes() if p.is_file() else b"") for p in folder.rglob("*"))
+
+
+def creation(t):
+    """--create: a new note, or a refusal that leaves everything as it was."""
+    box = t.dir / "box"
+    box.mkdir()
+    text = "---\ntags: [a]\n---\n\n# New\n\nbody"
+    r = t.glance("--create", box / "a/b/new.md", text, code=None)
+    ended = t.glance("--create", box / "ended.md", "# E\n", code=None)
+    empty = t.glance("--create", box / "a/empty.MD", "", code=None)
+    new, usual = box / "a/b/new.md", t.note("usual.md", "")
+    t.check("AGT-EDIT-40", r.code == ended.code == empty.code == 0 and new.read_bytes() == (text + "\n").encode()
+            and (box / "ended.md").read_bytes() == b"# E\n" and (box / "a/empty.MD").read_bytes() == b""
+            and new.stat().st_mode & 0o777 == usual.mode and new.stat().st_nlink == 1
+            and r.json() == {"ok": True, "file": str(new), "bytes": len(text) + 1, "rev": t.glance("--section", new).json()["rev"]}
+            and sorted(p.name for p in box.rglob("*")) == ["a", "b", "empty.MD", "ended.md", "new.md"])
+
+    (box / "link.md").symlink_to("ended.md")
+    (box / "dangling.md").symlink_to("nothing.md")
+    (box / "folder.md").mkdir()
+    before = tree(box)
+    got = [t.glance("--create", box / n, "other", code=None) for n in ("ended.md", "a/b/new.md", "link.md", "dangling.md", "folder.md")]
+    t.check("AGT-EDIT-41", tree(box) == before
+            and all(r.code == 1 and r.json() == {"ok": False, "error": "the note already exists"} for r in got))
+
+    names = ["n/x.txt", "n/x", "n/", "n/.md", "n/.x.md", ".n/x.md", "n/x\n.md", "n/../../up.md", "n/../up.md", "x.md/", ""]
+    got = [t.glance("--create", "%s/%s" % (box, n) if n else "", "x", code=None) for n in names]
+    two = t.glance("--create", box / "n/x.md", "one", "two", code=None)
+    t.check("AGT-EDIT-42", tree(box) == before and not (t.dir / "up.md").exists() and two.code == 2
+            and all(r.code == 1 and r.json()["error"] for r in got), [n for n, r in zip(names, got) if r.code != 1])
+
+    shut = box / "shut"
+    shut.mkdir()
+    shut.chmod(0o555)
+    before = tree(box)
+    got = [t.glance("--create", box / n, "x", code=None) for n in ("m/n/%s.md" % ("a" * 300), "ended.md/x.md", "ended.md/n/x.md")]
+    if os.geteuid() != 0:
+        got += [t.glance("--create", shut / n, "x", code=None) for n in ("x.md", "n/x.md")]
+    t.check("AGT-EDIT-43", tree(box) == before and all(r.code == 1 and "cannot create the note: " in r.json()["error"] for r in got))
+    shut.chmod(0o755)
+
+    # Several rounds, because the writers have to meet in the same instant.
+    fair = []
+    for n in range(4):
+        path = box / ("race%d/deep/x.md" % n)
+        with ThreadPoolExecutor(12) as pool:
+            said = list(pool.map(lambda i: t.glance("--create", path, "writer %d\n" % i * 2000, code=None), range(12)))
+        won = [i for i, r in enumerate(said) if r.code == 0]
+        fair.append(len(won) == 1 and path.read_text() == "writer %d\n" % won[0] * 2000
+                    and [p.name for p in path.parent.iterdir()] == ["x.md"]
+                    and all(r.json()["error"] == "the note already exists" for i, r in enumerate(said) if i not in won))
+    t.check("AGT-EDIT-44", all(fair), fair)
+
+
+def typed_values(t):
+    """--set-frontmatter --json: a value keeps its type, and stays one value."""
+    f = t.note("values.md", "")
+
+    def line(value, *options):
+        """What is written for `value` between a key before and a key after it, or None when it is refused."""
+        f.path.write_text("---\na: 1\nk:\n  - old\nz: 2\n---\n\n# T\n", encoding="utf-8")
+        r, before = t.glance("--set-frontmatter", f, "k", value, *options, code=None), f.read()
+        if r.code:
+            return None
+        top, _, rest = f.read().partition("k: ")
+        value, _, rest = rest.partition("\nz: 2\n---\n\n# T\n")
+        return value if top == "---\na: 1\n" and not rest else "damaged: " + before
+
+    pairs = {'["a","b c"]': "[a, b c]", "[]": "[]", "5": "5", "-1.50": "-1.50", "true": "true", "[1, false]": "[1, false]",
+             '"a: b"': '"a: b"', '"5"': "5"}
+    got = {v: line(v, "--json") for v in pairs}
+    t.check("AGT-EDIT-45", got == pairs
+            and line('["a","b"]') == '"[\\"a\\",\\"b\\"]"' and line("true") == "true", got)
+
+    # Text in a list that would become something else, or that tries to leave its place.
+    items = {"5": '"5"', "true": '"true"', "No": '"No"', "null": '"null"', "2026-12-22": '"2026-12-22"', "~": '"~"', "": '""',
+             "a, b": '"a, b"', "a?": '"a?"', "a]": '"a]"', "{a": '"{a"', 'a"]': '"a\\"]"', "a\\": '"a\\\\"', "a: b": '"a: b"', "- a": '"- a"',
+             "a #b": '"a #b"', "x\u2028evil: 1": '"x\\u2028evil: 1"', "x\u0085---": '"x\\x85---"', "x\x1b": '"x\\x1B"', "perch\u00e9": "perch\u00e9"}
+    got = {v: line(json.dumps(["s", v]), "--json") for v in items}
+    wrong = [(v, got[v]) for v, w in items.items() if got[v] != "[s, %s]" % w]
+    t.check("AGT-EDIT-46", not wrong and line("x\u0085---") == '"x\\x85---"', wrong)
+
+    bad = ['["a\\nevil: 1"]', '"a\\nevil: 1"', '[["a"]]', '{"a":1}', "null", "[null]", "[a, b]", "", '["a"] x']
+    t.check("AGT-EDIT-47", all(line(v, "--json") is None for v in bad) and line("x") == "x"
+            and "value must be" in t.glance("--set-frontmatter", f, "k", "null", "--json", code=None).json()["error"])
+
+
+def revisions(t):
+    """--if-rev: a write that knows an older version of the note changes nothing."""
+    start = "# S\n\n## Plan\n\nold\n\n## Other\n\no\n"
+    f = t.note("rev.md", start)
+    rev = lambda: t.glance("--section", str(f) + "#Plan").json().get("rev")
+    seen = rev()
+    first = t.glance("--edit", f, "replace", "Plan", "first", "--if-rev", seen, code=None)
+    after = f.read()
+    late = [t.glance("--edit", f, "replace", "Plan", "second", "--if-rev", seen, code=None),
+            t.glance("--set-frontmatter", f, "k", "v", "--if-rev", seen, code=None)]
+    t.check("AGT-EDIT-48", first.code == 0 and after == start.replace("old", "first") and f.read() == after
+            and all(r.code == 1 and r.json() == {"ok": False, "error": "the note is not at revision if_rev: read it again"} for r in late))
+
+    chain = [first.json().get("rev") == rev()]
+    for cmd in (("--edit", f, "append", "Other", "x"), ("--set-frontmatter", f, "k", '["v"]', "--json"), ("--edit", f, "append", "Other", "y")):
+        r = t.glance(*cmd, "--if-rev", rev(), code=None)
+        chain.append(r.code == 0 and r.json().get("rev") == rev())
+    now = rev() or "none"
+    f.path.write_bytes(f.path.read_bytes().replace(b"# S", b"# Z"))        # another section
+    t.check("AGT-EDIT-49", all(chain) and now != "none" and rev() != now, chain)
+
+    race = t.note("race.md", start + "\ntext\n" * 3000)
+    seen = t.glance("--section", race).json().get("rev")
+    with ThreadPoolExecutor(12) as pool:
+        said = list(pool.map(lambda i: t.glance("--edit", race, "append", "Plan", "- item%d." % i, "--if-rev", seen, code=None).code, range(12)))
+    once = sorted(said) == [0] + [1] * 11 and race.read().count("- item") == 1
+    # The note changes while an edit that knew it waits for the lock.
+    with open(race.path, "r+b") as held, ThreadPoolExecutor(1) as pool:
+        seen = t.glance("--section", race).json().get("rev")
+        fcntl.flock(held, fcntl.LOCK_EX)
+        waiting = pool.submit(t.glance, "--edit", race, "append", "Plan", "- late", "--if-rev", seen, code=None)
+        time.sleep(0.5)
+        blocked = not waiting.done()
+        held.write(b"# Z")
+        held.flush()
+        fcntl.flock(held, fcntl.LOCK_UN)
+        late = waiting.result()
+    t.check("AGT-EDIT-50", once and blocked and late.code == 1 and "- late" not in race.read() and race.read().startswith("# Z"))
+
+    before = f.read()
+    edit, front = ("--edit", f, "append", "Other", "z"), ("--set-frontmatter", f, "k", "z")
+    got = [t.glance(*cmd, *more, code=None).code for cmd in (edit, front) for more in
+           (["--if-rv", now], ["--if-rev"], [now], ["--if-rev", ""], ["--if-rev", now[:-1]], ["--if-rev", now + "0"])]
+    t.check("AGT-EDIT-51", got == [2, 2, 2, 1, 1, 1] * 2 and f.read() == before, got)

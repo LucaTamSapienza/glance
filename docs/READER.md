@@ -164,7 +164,9 @@ heading1 = #ff00aa
 **The folder is the vault**, just like Obsidian. glance finds the root by walking
 up to the nearest `.git` or `.obsidian` marker (falling back to the file's
 directory), then scans it **recursively** — so `[[wikilinks]]` resolve to notes
-anywhere in the tree. No `--init`, no index file.
+anywhere in the tree. When several notes have the name, the one in the same folder
+is meant, else the nearest, and the status bar says so; `[[folder/name]]` is exact.
+No `--init`, no index file.
 
 ## Export to HTML / PDF
 

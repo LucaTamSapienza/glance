@@ -13,7 +13,9 @@ struct MD_PARSER;    /* md4c.h, for the files that hand in callbacks */
 typedef struct {
     int   level;        /* 1..6 */
     int   depth;        /* how many quotes and list items hold it; 0 = of the note itself */
+    int   up;           /* the heading right above it in the outline, or -1; one without text is none */
     int   line, span;   /* its first source line, from 1 (0: unknown), and how many it takes */
+    int   last;         /* the last source line of the section it opens */
     char *title;        /* its text as drawn, "" when it has none */
     char *raw;          /* its text as typed, without the # marks */
     int   row, row_end; /* filled by render.c: its Doc line, and the line past the quote or
@@ -25,7 +27,8 @@ typedef struct {
     size_t  front;                 /* length of the frontmatter block it starts with, or 0 */
     char   *text; size_t len;      /* what the parser reads: the rest, after the fix-ups */
     size_t *start; int *from; int nline;   /* per line of `text`: its offset, its source line, */
-    int    *began;                 /* and 0 when it goes on with the paragraph above */
+    int    *began;                 /* and 0 when it goes on with the paragraph above; */
+    int    *held;                  /* the quotes and list items around it that go on in it */
     Head   *head; int nhead;
 } Source;
 
@@ -48,5 +51,10 @@ void heads_free(Head *h, int n);
  * level or above that stands outside whatever holds less than i. A heading in a quote or
  * a list is text of the section around it. */
 int heads_next(const Head *h, int n, int i);
+
+/* Lines `first` to *last of the note `src`, from 1, as they are: every byte, line endings
+ * included, only not the byte order mark a note may start with. Returns where they start in
+ * `src`, their bytes in *n; *last comes down to the note's last line. */
+const char *source_lines(const char *src, size_t len, int first, int *last, size_t *n);
 
 #endif /* GLANCE_SOURCE_H */

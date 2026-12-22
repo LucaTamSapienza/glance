@@ -17,7 +17,7 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 [gap] marks behaviour the judgment asks for and glance does not have yet; no scenario asserts it.
 
 - AGT-MCP-1  `initialize` returns server name `glance` and echoes the protocol version; a notification gets no reply; a string id is echoed back.
-- AGT-MCP-2  `tools/list` returns exactly the twelve vault tools, each with an input schema.
+- AGT-MCP-2  `tools/list` returns exactly the thirteen vault tools, each with an input schema.
 - AGT-MCP-3  An unknown method answers -32601 and an unknown tool -32602.
 - AGT-MCP-4  `vault_outline` returns the same JSON as `glance --outline` and is not flagged as an error. ("same command, same answer")
 - AGT-MCP-5  `vault_context` returns ranked chunks and a token receipt.
@@ -41,3 +41,14 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-23  With `--root` the doctor does not tell whether a file a link names outside `DIR` exists, while a missing one inside is still reported. ("treat the other end as hostile")
 - AGT-MCP-24  `initialize` tells the client which folder the tools reach.
 - AGT-MCP-25  Started in `/` without `--root`, as Claude Desktop does, it ends with status 2 and a message that asks for `--root`; `--root /` is taken at its word. ("treat the other end as hostile")
+- AGT-MCP-50  `vault_context` with `in`, `where` and `since` gives the same answer as the command line. ("same command, same answer")
+- AGT-MCP-51  A `where` that is not a list of strings, a `since` that is a number, and what the command line refuses are flagged; null and an empty `where` ask for nothing. ("a failure comes back looking like a success")
+- AGT-MCP-52  `in` cannot lead out of the folder served, by `..`, an absolute path or a link, and the refusal does not tell whether that folder exists. ("treat the other end as hostile")
+- AGT-MCP-35  `vault_create` gives the same answer and the same file as `glance --create`; a note that exists and a missing text are refused. ("same command, same answer")
+- AGT-MCP-36  `vault_create` makes no file and no folder outside `DIR`, whether the way out is an absolute path, `..`, a linked folder, a link that leads nowhere or `..` after a folder that does not exist. ("treat the other end as hostile")
+- AGT-MCP-37  `vault_set_frontmatter` writes a list, a number and a boolean as such; an object, a list in a list, a null or a line break in an item is refused and leaves the note byte-identical.
+- AGT-MCP-38  `vault_edit` and `vault_set_frontmatter` with an `if_rev` the note no longer has are flagged and change nothing; the `rev` a write returns is good for the next. ("a failure comes back looking like a success")
+- AGT-MCP-45  `vault_section` answers as `glance --section` does, and its text given back to `vault_edit` with `op` = replace leaves the note byte-identical, CRLF included. ("same command, same answer")
+- AGT-MCP-30  The seven tools that answer with a list give the same bytes as their command, by default, with `limit: 3` and with `limit: 0`, and no default answer passes 4,000 tokens. ("same command, same answer")
+- AGT-MCP-31  A `limit` that is negative, fractional or text is refused by each of them, and null means the default.
+- AGT-MCP-40  A note or heading that means several things is refused through MCP with the answer of the command line, flagged `isError`, and the longer name works in both. ("same command, same answer")

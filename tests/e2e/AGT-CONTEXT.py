@@ -1,6 +1,8 @@
 """AGT-CONTEXT: budgeted retrieval with a token receipt."""
 
 import math
+import os
+import time
 
 FILLER = ("filler words about nothing " * 30 + "\n\n") * 2
 
@@ -120,3 +122,120 @@ def run(t):
     ties_small = found("best", "lince", 330)
     t.check("AGT-CONTEXT-14", {n.split("#")[0] for n in found("best", "zebra quagga savana", 0)[:2]} == {"answer.md"}
             and len(ties) == 12 and len({n.split("#")[0] for n in ties_small}) == min(6, len(ties_small)) > 2, (ties, ties_small))
+
+    pre = "---\nstatus: open\n---\n\nokapi [first](one.md)\n\n"
+    own = "# Okapi\r\n\r\nsee [the plan](archive/zanzibar.md), [[note|label]] and **bold**\r\n\r\n| a | b |\r\n|---|---|\r\n| `1` | 2 |\r\n\r\n"
+    tail = "```\r\n# okapi\r\n```\r\n" + "okapi parole \r\n" * 60
+    (t.dir / "own").mkdir()
+    (t.dir / "own/n.md").write_bytes((pre + own + tail).encode())
+    got = {c["anchor"]: c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
+    t.check("AGT-CONTEXT-20", {a: c["text"] for a, c in got.items()} == {"": pre, "Okapi": own + tail}
+            and all(c["tokens"] == cost(c["text"]) for c in got.values()), got)
+    brief = [c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 180).json()["chunks"] if c["anchor"]]
+    t.check("AGT-CONTEXT-21", [c["granularity"] for c in brief] == ["abstract"] and "see the plan, label and bold" in brief[0]["text"], brief)
+    t.check("AGT-CONTEXT-22", t.glance("--context", "zanzibar", t.dir / "own").json().get("message") == "no results"
+            and found("own", "plan label") == ["n.md#Okapi"])
+    filters(t)
+
+
+def filters(t):
+    """Questions about some notes only, and what a note says of itself."""
+    v = t.dir / "facts"
+    body = "# Cache\n\nuse redis for the cache\n"
+
+    def note(name, front, text=body):
+        t.note("facts/" + name, ("---\n%s\n---\n" % front if front else "") + text)
+
+    def ask(*args, question="cache", code=0):
+        return t.glance("--context", question, v, *args, code=code).json()
+
+    def names(answer):
+        return sorted(c["note"] for c in answer["chunks"])
+
+    note("dec/new.md", 'status: accepted   # agreed\ndate: 2026-10-01\nupdated: "2026-12-02T10:00"\ntags: [api, "two words", x]')
+    note("dec/old.md", 'status: Superseded by new\nsuperseded-by: "[[new]]"\ndate: 2026-08-01\ntags:\n  - web\n  - api # both')
+    note("dec/crlf.md", "Status: accepted\r\ntags:\r\n- crlf\r\n- web\r", "# Other\n\ncache\n")
+    note("caffe\u0300/deep/it.md", "stato: Superata\ncliente: '[[Verdi|V]]'\nnested:\n  status: accepted")
+    note("decoy/plain.md", "", "# Cache\n\nstatus: accepted\n")
+    old_time = time.mktime((2026, 3, 1, 12, 0, 0, 0, 0, -1))
+    for n in ("dec/crlf.md", "caffe\u0300/deep/it.md", "decoy/plain.md"):
+        os.utime(v / n, (old_time, old_time))
+    it = "caffe\u0300/deep/it.md"
+
+    t.check("AGT-CONTEXT-30", names(ask("--in", "dec")) == ["dec/crlf.md", "dec/new.md", "dec/old.md"]
+            == names(ask("--in", "./DEC/")) and names(ask("--in", "caff\u00e8")) == names(ask("--in", "caffe\u0300/deep")) == [it]
+            and len(names(ask("--in", "."))) == 5)
+    bad = [ask("--in", f, code=1) for f in ("de", "nowhere", "dec/new.md", "../facts", "dec/../dec", str(v / "dec"), "")]
+    t.check("AGT-CONTEXT-31", all(b["ok"] is False and b["error"] and "chunks" not in b for b in bad), bad)
+
+    where = {"status=accepted": ["dec/crlf.md", "dec/new.md"], "STATUS = Accepted": ["dec/crlf.md", "dec/new.md"],
+             "tags=api": ["dec/new.md", "dec/old.md"], "tags=web": ["dec/crlf.md", "dec/old.md"], "tags=two words": ["dec/new.md"],
+             "tags=crlf": ["dec/crlf.md"], "cliente=verdi": [it], "superseded_by=new": ["dec/old.md"], "date=2026-10-01": ["dec/new.md"],
+             "status=accept": [], "tags=two": []}
+    got = {w: names(ask("--where", w)) for w in where}
+    t.check("AGT-CONTEXT-32", got == where, got)
+    t.check("AGT-CONTEXT-33", names(ask("--where", "tags=api", "--where", "status=accepted")) == ["dec/new.md"]
+            and names(ask("--where", "tags=api", "--where", "tags=web")) == ["dec/old.md"]
+            and names(ask("--where", "tags=web", "--in", "dec", "--since", "2026-07-01")) == ["dec/old.md"])
+
+    t.check("AGT-CONTEXT-34", names(ask("--since", "2026-12-02")) == ["dec/new.md"] and names(ask("--since", "2026-12-03")) == []
+            and names(ask("--since", "2026-08-01")) == ["dec/new.md", "dec/old.md"]
+            and len(names(ask("--since", "2026-03-01"))) == 5 and len(names(ask("--since", "2026-03-02"))) == 2)
+
+    bad = [ask(o, w, code=1) for o, w in (("--where", "status"), ("--where", "=x"), ("--where", "status="), ("--where", "status!=x"),
+           ("--where", "date>=2026-01-01"), ("--where", "status==x"), ("--since", "yesterday"), ("--since", "2026-02-30"),
+           ("--since", "01/11/2026"), ("--since", "1767225600"), ("--since", ""))]
+    unfinished = [t.glance("--context", "cache", v, *a, code=None).code
+                  for a in (["--in"], ["--where"], ["--since"], ["--in", "dec", "--in", "decoy"])]
+    t.check("AGT-CONTEXT-35", all(b["ok"] is False and b["error"] and "chunks" not in b for b in bad) and unfinished == [2] * 4, bad)
+
+    nobody, typo, no_match = ask("--where", "status=draft"), ask("--where", "statu=accepted"), ask("--in", "dec", question="zzz")
+    t.check("AGT-CONTEXT-36", all(a["chunks"] == [] and a["filtered_notes"] == 0 and "no note passes the filters" in a["message"]
+                                  for a in (nobody, typo)) and "statu" in typo["message"] and "status" not in nobody["message"]
+            and no_match["message"] == "no results" and no_match["filtered_notes"] == 3)
+
+    everything = {c["note"]: c for c in ask()["chunks"]}
+    facts = {n: {k: c[k] for k in ("status", "superseded_by", "date", "updated") if k in c} for n, c in everything.items()}
+    t.check("AGT-CONTEXT-37", facts == {"dec/new.md": {"status": "accepted", "date": "2026-10-01", "updated": "2026-12-02"},
+                                        "dec/old.md": {"status": "Superseded by new", "superseded_by": "[[new]]", "date": "2026-08-01"},
+                                        "dec/crlf.md": {"status": "accepted"}, it: {"status": "Superata"}, "decoy/plain.md": {}}, facts)
+
+    note("long/n.md", "status: " + "\u00e8" * 5000)
+    bills = [(b, t.glance("--context", "cache", v, "--budget", b, *f)) for b in (0, 100, 200, 400, 4000)
+             for f in ([], ["--in", "dec"], ["--where", "status=draft"])]
+    part = sum(cost((v / "dec" / n).read_bytes().decode()) for n in ("new.md", "old.md", "crlf.md"))
+    t.check("AGT-CONTEXT-38", all(r.json()["receipt"]["used_tokens"] == cost(r.out) and (b == 0 or cost(r.out) <= b) for b, r in bills)
+            and ask("--in", "dec")["receipt"]["raw_tokens"] == part < ask()["receipt"]["raw_tokens"]
+            and len(ask("--in", "long")["chunks"][0]["status"]) < 100)
+
+    def scores(word):
+        """The scores of a.md and b.md in the folder `word`, whose text is the same."""
+        c = {c["note"].split("/")[1]: c["score"] for c in ask("--in", word)["chunks"]}
+        return c["a.md"], c["b.md"]
+
+    marks = {"en": "status: superseded", "arch": "status: Archived (2026)", "dep": "status: deprecated", "it1": "stato: superata",
+             "it2": "status: archiviato", "it3": "status: Sostituita da b", "by": "status: accepted\nsuperseded_by: '[[b]]'"}
+    kept = {"none": "superseded_by: none", "null": "superseded_by:", "empty": "superseded_by: []", "other": "status: not superseded",
+            "deep": "history:\n  status: superseded"}
+    for folder, front in {**marks, **kept}.items():
+        note(folder + "/a.md", front)
+        note(folder + "/b.md", "kind: x")
+    got = {f: scores(f) for f in {**marks, **kept}}
+    t.check("AGT-CONTEXT-39", all(0 < got[f][0] < got[f][1] for f in marks) and all(got[f][0] == got[f][1] > 0 for f in kept), got)
+
+    note("asked/old.md", "status: superseded", "# Cache\n\nmemcached on the old server\n")
+    note("asked/new.md", "status: accepted", "# Cache\n\nredis\n")
+    asked = ask("--in", "asked", question="memcached server cache")
+    t.check("AGT-CONTEXT-40", asked["chunks"][0]["note"] == "asked/old.md" and len(asked["chunks"]) == 2)
+    for i in range(3):
+        note("cut/n%d.md" % i, "status: %s" % ("superseded" if i else "accepted"), "# Cache\n\n%s\n" % ("cache words " * 200))
+    cut = ask("--in", "cut", "--budget", 250)["truncated"]
+    t.check("AGT-CONTEXT-41", {x["note"]: x.get("status") for x in cut if x["note"] != "cut/n0.md"}
+            and all(x.get("status") == ("superseded" if x["note"] != "cut/n0.md" else None) for x in cut), cut)
+
+    note("odd/a.md", "status: 'it''s \"on\"'\ntags: [\"a, b\", 'c]d', [[e, f]], g")
+    note("odd/b.md", 'status: "un\\"closed\ntags: [')
+    note("odd/c.md", "status: |\n  accepted\ntags: {a: b}")
+    t.check("AGT-CONTEXT-42", all(names(ask("--in", "odd", "--where", w)) == n for w, n in {
+        "status=it's \"on\"": ["odd/a.md"], "tags=a, b": ["odd/a.md"], "tags=c]d": ["odd/a.md"], "tags=e, f": ["odd/a.md"],
+        "tags=g": ["odd/a.md"], "tags=a": [], 'status=un"closed': ["odd/b.md"], "status=|": []}.items()))

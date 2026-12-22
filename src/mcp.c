@@ -2,6 +2,7 @@
 #include "mcp.h"
 #include "json.h"
 #include "agent.h"
+#include "limit.h"
 #include "fence.h"
 #include "util.h"
 #include "vault.h"
@@ -117,6 +118,21 @@ static char *load_file(const Json *args, size_t *len) {
     return s;
 }
 
+/* Run vault_context: its filters come as text and a list of texts. */
+static int run_context(const char *dir, const Json *args) {
+    const Json *where = json_get(args, "where");
+    int n = where && where->type == JSON_ARR ? where->n : 0;
+    NoteFilter only = { .in = json_str_or(json_get(args, "in"), NULL), .since = json_str_or(json_get(args, "since"), NULL),
+                        .where = calloc((size_t)n + 1, sizeof *only.where), .nwhere = n };
+    if (!only.where) { fputs("{\"ok\":false,\"error\":\"out of memory\"}", stdout); return 1; }
+    for (int i = 0; i < n; i++) only.where[i] = where->items[i]->str;
+    int rc = agent_context(dir, json_str_or(json_get(args, "query"), ""),
+                           (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
+                           json_bool_or(json_get(args, "semantic"), 0), &only);
+    free(only.where);
+    return rc;
+}
+
 /* Run the named tool with `args`, which fit its schema, printing its JSON answer.
  * Returns the exit status of the matching command: 1 is a failure, 2 is a doctor
  * with findings. */
@@ -124,81 +140,91 @@ static int run_tool(const char *name, const Json *args) {
     const char *dir = json_str_or(json_get(args, "dir"), ".");
     const char *file = json_str_or(json_get(args, "file"), "");
     const char *note = json_str_or(json_get(args, "note"), "");
+    const char *if_rev = json_str_or(json_get(args, "if_rev"), NULL);
     double depth = json_num_or(json_get(args, "depth"), !strcmp(name, "vault_neighbors"));
     int hops = depth > INT_MAX ? INT_MAX : depth < 0 ? 0 : (int)depth;
+    long limit = (long)json_num_or(json_get(args, "limit"), LIMIT_DEFAULT);
     size_t len;
     char *src;
 
-    if (!strcmp(name, "vault_context"))
-        return agent_context(dir, json_str_or(json_get(args, "query"), ""),
-                             (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
-                             json_bool_or(json_get(args, "semantic"), 0));
-    if (!strcmp(name, "vault_neighbors")) return agent_neighbors(dir, note, hops);
-    if (!strcmp(name, "vault_backlinks")) return agent_backlinks(dir, note, json_bool_or(json_get(args, "context"), 0));
-    if (!strcmp(name, "vault_since"))     return agent_since(dir, (long)json_num_or(json_get(args, "since"), 0));
-    if (!strcmp(name, "vault_graph"))     return agent_graph(dir);
-    if (!strcmp(name, "vault_doctor"))    return agent_doctor(dir, (long)time(NULL));
+    if (!strcmp(name, "vault_context")) return run_context(dir, args);
+    if (!strcmp(name, "vault_neighbors")) return agent_neighbors(dir, note, hops, limit);
+    if (!strcmp(name, "vault_backlinks")) return agent_backlinks(dir, note, json_bool_or(json_get(args, "context"), 0), limit);
+    if (!strcmp(name, "vault_since"))     return agent_since(dir, (long)json_num_or(json_get(args, "since"), 0), limit);
+    if (!strcmp(name, "vault_graph"))     return agent_graph(dir, limit);
+    if (!strcmp(name, "vault_doctor"))    return agent_doctor(dir, (long)time(NULL), limit);
     if (!strcmp(name, "vault_seed"))      return agent_seed(dir, (long)time(NULL));
+    if (!strcmp(name, "vault_create"))    return agent_create(file, json_str_or(json_get(args, "text"), ""));
     if (!strcmp(name, "vault_edit")) {
         const char *opname = json_str_or(json_get(args, "op"), "append");
         int op = !strcmp(opname, "append") ? 0 : !strcmp(opname, "insert") ? 1
                : !strcmp(opname, "replace") ? 2 : !strcmp(opname, "before") ? 3 : -1;
         if (op >= 0) return agent_edit(file, json_str_or(json_get(args, "heading"), NULL), op,
-                                       json_str_or(json_get(args, "text"), ""));
+                                       json_str_or(json_get(args, "text"), ""), if_rev);
         printf("{\"ok\":false,\"error\":\"op must be append, insert, replace, or before\"}");
         return 1;
     }
     if (!strcmp(name, "vault_set_frontmatter"))
-        return agent_frontmatter(file, json_str_or(json_get(args, "key"), ""), json_str_or(json_get(args, "value"), ""));
+        return agent_frontmatter(file, json_str_or(json_get(args, "key"), ""), json_get(args, "value"), if_rev);
 
     if (!(src = load_file(args, &len))) return 1;
-    if (!strcmp(name, "vault_section"))      agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
-    else if (!strcmp(name, "vault_outline")) agent_outline_ex(src, len, hops, json_bool_or(json_get(args, "abstract"), 0));
-    else                                     agent_links(src, len);
+    int rc = 0;
+    if (!strcmp(name, "vault_section"))      rc = agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
+    else if (!strcmp(name, "vault_outline")) agent_outline_ex(src, len, hops, json_bool_or(json_get(args, "abstract"), 0), limit);
+    else                                     agent_links(src, len, limit);
     free(src);
-    return 0;
+    return rc;
 }
 
 /* One tool's schema line: name, description, and a JSON Schema for its args. */
 typedef struct { const char *name, *desc, *schema; } ToolDef;
 
+/* The optional argument both edits share. */
+#define IF_REV "\"if_rev\":{\"type\":\"string\",\"description\":\"the rev you read: when the note has changed since, nothing is written\"}"
+
+/* The `limit` of every tool that answers with a list (see limit.h). */
+#define LIMIT_ARG "\"limit\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"show the first N entries, what matters most first (0 = all; default: what fits in about 4000 tokens); a cut answer has total and shown\"}"
+
 static const ToolDef TOOLS[] = {
     { "vault_context",
-      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). With no chunks, message says whether there are no results or the budget is too small.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"}},\"required\":[\"dir\",\"query\"]}" },
+      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). A chunk of granularity section is the note's own Markdown; an abstract is plain text without links, not to be written back. With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"},\"in\":{\"type\":\"string\",\"description\":\"only notes in this folder of dir, written from dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"only notes whose frontmatter has all of these, each KEY=VALUE, e.g. status=accepted; a list has each of its items\"},\"since\":{\"type\":\"string\",\"description\":\"only notes dated YYYY-MM-DD or later (frontmatter date or updated, else when the file was last written)\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
-      "Return one heading's subtree from a Markdown file (matched by heading text or slug), plus a token receipt versus reading the whole file.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
+      "Return one heading's subtree from a Markdown file (matched by heading text or slug, or by path, \"Parent > Child\") as the file's own lines, start_line to end_line, plus a token receipt versus reading the whole file and rev, the note's revision: pass it as if_rev when you write, and a change made in between is not undone. The text can be changed and given back to vault_edit with op=replace. A heading that appears twice is refused, with the candidates to ask for instead.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"}},\"required\":[\"file\"]}" },
     { "vault_outline",
       "Print a file's heading tree, depth-bounded, optionally with each heading's first paragraph as an abstract.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}},\"required\":[\"file\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_neighbors",
-      "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}},\"required\":[\"dir\",\"note\"]}" },
+      "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours; resolved says which note the name led to. A name several notes have is refused, with their paths.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_backlinks",
-      "The notes that link to a given note; with context=true, each backlink carries the source line that cites it.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"context\":{\"type\":\"boolean\"}},\"required\":[\"dir\",\"note\"]}" },
+      "The notes that link to a given note; with context=true, each backlink carries the source line that cites it; resolved says which note the name led to. A name several notes have is refused, with their paths.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_since",
       "The notes in a vault modified after a Unix timestamp — the cheap 'what changed?' delta.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}},\"required\":[\"dir\",\"since\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"since\"]}" },
     { "vault_links",
-      "The outbound links of a Markdown file (Markdown links and [[wikilinks]]).",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
+      "The outbound links of a Markdown file: Markdown links, [[wikilinks]], and with embed=true ![[embeds]] and images.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_graph",
-      "The whole vault's link graph as {nodes,edges}.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}},\"required\":[\"dir\"]}" },
+      "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_doctor",
-      "Vault hygiene report: per note, its size, age, link degree, dangling [[wikilinks]], TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}},\"required\":[\"dir\"]}" },
+      "Vault hygiene report: per note, its size, age, link degree, dangling links (also embeds and images whose file is missing), links whose name several notes have (ambiguous: a fact, not a finding), TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_seed",
       "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"any directory inside the repo (default .)\"}}}" },
+    { "vault_create",
+      "Create a new Markdown note holding the given text, and any folders missing on the way. A file that exists is never overwritten: the call is refused, and vault_edit is the way to change it. The name must end in .md. Returns rev, the note's revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\",\"description\":\"path of the new note, ending in .md\"},\"text\":{\"type\":\"string\",\"description\":\"the whole note, frontmatter included\"}},\"required\":[\"file\",\"text\"]}" },
     { "vault_edit",
-      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body, before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused. All other formatting is preserved.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}},\"required\":[\"file\",\"heading\",\"text\"]}" },
+      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body (text may start with the unchanged heading, as vault_section returns it), before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused; name one of several by path, \"Parent > Child\". All other formatting is preserved. Returns the updated section and rev, the note's new revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
     { "vault_set_frontmatter",
-      "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"file\",\"key\",\"value\"]}" },
+      "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically. Returns rev, the note's new revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"boolean\",\"array\"],\"items\":{\"type\":[\"string\",\"number\",\"boolean\"]},\"description\":\"for a list send a JSON array, not text that looks like one\"}," IF_REV "},\"required\":[\"file\",\"key\",\"value\"]}" },
 };
 static const int NTOOLS = (int)(sizeof TOOLS / sizeof TOOLS[0]);
 
@@ -280,6 +306,11 @@ static int check_args(const char *schema, const Json *args, char *err, size_t ca
             snprintf(err, cap, "%s must be a string", props->keys[i]);
         else if (!strcmp(type, "boolean") && v->type != JSON_BOOL)
             snprintf(err, cap, "%s must be true or false", props->keys[i]);
+        else if (!strcmp(type, "array")) {
+            int texts = v->type == JSON_ARR;
+            for (int k = 0; texts && k < v->n; k++) texts = v->items[k]->type == JSON_STR;
+            if (!texts) snprintf(err, cap, "%s must be a list of strings", props->keys[i]);
+        }
         else if (!strcmp(type, "integer") && (v->type != JSON_NUM || v->num != floor(v->num) || v->num > whole ||
                                               v->num < json_num_or(least, -whole)))
             snprintf(err, cap, "%s must be a whole number%s", props->keys[i], least ? ", 0 or more" : "");

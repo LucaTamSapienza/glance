@@ -113,8 +113,13 @@ hands the agent a blank cheque to "write anywhere."
 
 - `glance --edit FILE append|insert|replace|before "Heading" "text"` — resolve the
   heading boundaries, insert at the correct point, preserve everything else.
+- `glance --create FILE "text"` — a new note, never over a file that exists.
 - `glance --set-frontmatter FILE KEY VALUE` — YAML frontmatter as a
-  first-class, queryable/updatable surface.
+  first-class, queryable/updatable surface; `--json` reads VALUE as a JSON string,
+  number, boolean or list.
+- `--if-rev REV` on both edits — the revision that `--section` and every write
+  print; a write that knows an older one is refused, so two agents who read the same
+  section cannot silently undo each other. A write without it is not checked.
 - Wikilink integrity on rename, de-duplication, and **atomic** writes
   (temp file + rename — already implemented in `fs_save.c`).
 
@@ -153,6 +158,15 @@ personal Markdown corpus, fully local.
 - **Signal fusion.** Lexical (**BM25**, default) + **structural** (the heading
   tree) + **relational** (the link graph as a relevance prior — 1-hop expansion /
   personalized-PageRank-style propagation) + **dense** (optional, behind a flag).
+- **What was replaced comes second.** A note is replaced when its frontmatter has a
+  `superseded_by`, or a `status` (or `stato`) that starts with superseded, archived,
+  deprecated, obsolete or replaced, or in Italian superata, archiviata, sostituita,
+  deprecata or obsoleta. Its sections keep 0.7 of their score: enough to come after an
+  equal answer that still holds, little enough to come first when only they answer. They
+  are never dropped, and every chunk carries the status and dates its note has, so the
+  reader can judge (`meta.c`).
+- **Filters come before ranking.** Folder, frontmatter values and date choose the notes;
+  only those are read into the index, and the receipt's `raw_tokens` counts only them.
 - **Knapsack-under-budget assembly.** Retrieval is not top-*k*. It is an
   optimization of *information per token under a ceiling*: return the maximum
   value that fits in N tokens.
@@ -255,7 +269,7 @@ locked after an on-device latency/heat benchmark.**
 - **M5 — the protocol, mechanized: `--doctor` + `--seed`. ✅ shipped.** The
   memory protocol stopped being prose. `--doctor DIR` (`vault_doctor`) measures
   every note — size, age, distinct link degree, dangling links (wikilinks,
-  embeds, relative `.md` links), TODO/FIXME markers outside code fences — and
+  embeds, images, relative `.md` links), TODO/FIXME markers outside code fences — and
   flags unreadable/oversized/stale/orphaned notes. `--seed [DIR]` (`vault_seed`) gives
   any repo a brain in one command: it locates the root, additively scaffolds
   `memory/` (an index that doubles as the protocol, plus
@@ -273,18 +287,32 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 
 | Command | What it returns |
 |---|---|
-| `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
-| `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
-| `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
-| `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
-| `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
-| `glance --since TS DIR` | notes modified after Unix time TS |
+| `glance --outline FILE [--depth N] [--abstract] [--limit N]` | heading tree, depth-bounded, each heading's `line` in the file and first paragraph as `abstract` |
+| `glance --section "FILE#Heading"` | one heading's subtree, the file's own lines `start_line` to `end_line`, + a token `receipt` (anchor matches the heading text, else its slug, else a path `Parent > Child`; `found` says whether it did; one that fits several headings is refused with the names to use) |
+| `glance --context "QUERY" DIR [--budget N] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty and `filtered_notes` with a filter |
+| `glance --neighbors "Note" DIR [--depth H] [--limit N]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path); `resolved` names the note used, and a name several notes have is refused |
+| `glance --backlinks "Note" DIR [--context] [--limit N]` | notes linking to Note, resolved the same way; `--context` adds the citing line |
+| `glance --since TS DIR [--limit N]` | notes modified after Unix time TS, the newest first |
+
+Every answer that is a list, `--links`, `--graph` and `--doctor` included, has one size rule
+(`limit.c`): without `--limit` it stops at about 4,000 tokens, like `--context`; `--limit N`
+shows the first N entries and `--limit 0` all. The default is a size and not a count because
+entries differ by twenty times: a path costs 10 tokens, a backlink with its line up to 150.
+Entries stand in order of use to the reader (worst notes, nearest notes, newest changes, most
+connected notes), so a cut list is the start of the whole one, and `total` and `shown` say that
+it was cut. Counts, the doctor's `summary` and its exit status always cover the whole vault.
 
 Modules (all pure; exercised end to end through the binaries under UBSan, see `feature/MAP.md`): `section.c` (anchor →
 subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
 (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
 diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,
-graph prior, and JSON emission live in `agent.c`.
+graph prior, and JSON emission live in `agent_context.c`.
+
+**What is returned and what is searched are two texts.** An agent gets a section as the
+bytes of the file (`source_lines`), because it may write it back, and a drawn copy loses link
+targets and can cost more than the source. The BM25 index and the embedder read the section as
+drawn (`section_text`), where a link is its words and not its address. An `abstract` is drawn
+text too: it is there to be cheap, not to be edited.
 
 The read side + MCP + receipt is the adoption wedge (maximum perceived value,
 low risk, mostly refinement of existing code). Write comes last because, for the

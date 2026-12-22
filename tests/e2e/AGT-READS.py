@@ -1,6 +1,7 @@
 """AGT-READS: bounded read commands that return JSON an agent can parse."""
 import os
 import re
+import time
 
 A = ("# A\n\n## S1\n\nalpha text [[b]] and [web](http://e.com) and [rel](sub/c.md)\n\n"
      "### Deep dive\n\ndeep\n\n```\n## Fenced\n```\n\n## S2\n\nSIBLING-SENTINEL\n")
@@ -67,8 +68,8 @@ def run(t):
             and all(r.code == 1 and r.json() == {"ok": False, "error": "cannot read vault directory"} for r in folders))
 
     lang = t.note("lang.md", "# T\n\n## C\n\nplain c\n\n## C++\n\nplus plus\n\n## Citt\u00e0 \u2014 UNO\n\nurbs\n")
-    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "C-", "C&", "citt\u00e0-uno", "citt-uno")}
-    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["C-"].get("text", "")
+    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "c", "C&", "citt\u00e0-uno", "citt-uno")}
+    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["c"].get("text", "")
             and not got["C&"]["found"] and "urbs" in got["citt\u00e0-uno"].get("text", "") and not got["citt-uno"]["found"])
 
     t.note("m/api.md", "# API\n")
@@ -121,4 +122,176 @@ def run(t):
 
     (t.dir / "wide.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x64\0\0\x03\xe8\x08\x02\0\0\0")
     text = [t.glance("--section", t.note("pic%s" % name, "# P\n\n![alt](%s)\n\nafter\n" % name)).json()["text"] for name in ("wide.png", "none.png")]
-    t.check("AGT-READS-21", text[0] == text[1] and "alt\n\nafter" in text[0], text)
+    t.check("AGT-READS-21", text == ["# P\n\n![alt](%s)\n\nafter\n" % name for name in ("wide.png", "none.png")], text)
+
+    # A section is the note's own lines: nothing is lost on the way out, or on the way back in.
+    front = "---\ntags: [x]\n---\n\nintro [a](u.md)\n\n"
+    parts = {"One": "# One\n\nsee [the *plan*](plan.md \"t\") and [[note#h|label]], **bold** `code` &amp; \\*\n",
+             "Table": "## Table\n| k | v |\n|---|:-:|\n| [x](y.md) | `z` |\n\n\n",
+             "Lists": "## Lists ##\n\n- a\n    - b\n\n      c  \n1) d\n\n",
+             "Fence": "## Fence\n\n```sh\n# not a heading\n```\n",
+             "Under Line": "Under\nLine\n=====\nx\n\n",
+             "Last": "## Last\n\n\u00e8 [r][1]\n\n[1]: http://e.com/a_b"}
+    ends = {"One": "Fence", "Under Line": "Last"}          # the last part each one holds, when not itself
+    wrong, back, lines = [], [], []
+    for eol in ("\n", "\r\n"):
+        whole = (front + "".join(parts.values())).replace("\n", eol).encode()
+        f = t.dir / ("own%d.md" % len(eol))
+        f.write_bytes(whole)
+        names = list(parts)
+        listed = {h["title"]: h["line"] for h in t.glance("--outline", f).json()}
+        for i, name in enumerate(names):
+            want = "".join(parts[n] for n in names[i:names.index(ends.get(name, name)) + 1]).replace("\n", eol)
+            s = t.glance("--section", "%s#%s" % (f, name)).json()
+            wrong += [] if s["text"] == want else [(name, s["text"], want)]
+            cut = b"".join(whole.splitlines(True)[s["start_line"] - 1:s["end_line"]])
+            lines += [] if cut == want.encode() and listed[name] == s["start_line"] else [(name, s["start_line"], s["end_line"], listed[name])]
+            title = 3 if name == "Under Line" else 1
+            for text in (want, want.strip(), "".join(want.splitlines(True)[title:]), want.replace("\r", "")):
+                r = t.glance("--edit", f, "replace", name, text)
+                back += [] if f.read_bytes() == whole and r.json()["section"] == want else [(name, text)]
+                f.write_bytes(whole)
+        s = t.glance("--section", f).json()
+        wrong += [] if s["text"].encode() == whole and s["start_line"] == 1 and s["end_line"] == len(whole.splitlines()) else [s]
+    t.check("AGT-READS-50", not wrong, wrong[:2])
+    t.check("AGT-READS-51", not back, back[:2])
+    t.check("AGT-READS-52", not lines, lines)
+
+    f = t.note("word.md", "# T\n\n\n## A\n\n\nsee [x](y.md) now\n\n- b\n\n\n\n## B\n\nb\n")
+    before = f.read()
+    t.glance("--edit", f, "replace", "A", t.glance("--section", "%s#A" % f).json()["text"].replace("now", "later"))
+    t.check("AGT-READS-53", f.read() == before.replace("now", "later"), f.read())
+
+    held = "# T\n\n> ## ![](p.png)\n> w1\n> ```\n> w2\n> ```\n\n- ## L\n  w3\n\n  ---\n- w4\n\n> ![](q.png)\n> ===\n> w5\nw6\n\nw7\n"
+    f = t.note("inner.md", held)
+    got = {a: t.glance("--section", "%s#%s" % (f, a)).json() for a in ("p.png", "L", "q.png")}
+    t.check("AGT-READS-54", {a: (s["start_line"], s["end_line"]) for a, s in got.items()} == {"p.png": (3, 7), "L": (9, 12), "q.png": (15, 18)}
+            and all(s["text"] == "".join(held.splitlines(True)[s["start_line"] - 1:s["end_line"]]) for s in got.values()), got)
+
+    wide = "# T\n\n## Prices\n\n| a | b |\n|---|---|\n" + "| x | y |\n" * 40 + "| %s | z |\n" % ("long " * 30) + "\n## Other\n\nw\n"
+    s = t.glance("--section", "%s#Prices" % t.note("prices.md", wide)).json()
+    est = lambda text: max(-(-len(text.encode()) // 4), len(text.split()))
+    t.check("AGT-READS-55", s["receipt"]["used_tokens"] == est(s["text"]) < s["receipt"]["raw_tokens"] == est(wide), s["receipt"])
+
+    raw = "# A\n\nx\0y \x1b[31m \x7f \u009b1m\n"
+    r = t.glance("--section", "%s#A" % t.note("control.md", raw))
+    t.check("AGT-READS-56", r.json()["text"] == raw and not any(c in r.out for c in "\0\x1b\x7f\u009b"), r.out)
+
+    # The size of an answer. The hub is linked three times by every note, so its edges would repeat.
+    big, size = t.dir / "big", 800
+    for i in range(size):
+        name = "projects/a-long-enough-folder/note-%03d.md" % i
+        near = " ".join("[[note-%03d]]" % ((i * 7 + k * 13) % size) for k in range(8))
+        os.utime(t.note("big/" + name, "# N\n\n[[hub]] again [[hub]] and [so](../../hub.md) %s\n" % near).path, (1_600_000_000 + i,) * 2)
+    os.utime(t.note("big/hub.md", "# Hub\n").path, (1_600_000_000, 1_600_000_000))
+    long = t.note("long.md", "".join("## Heading number %d\n\n[[target-%d]] %s\n\n" % (i, i, "word " * 20) for i in range(size)))
+    asks = {"nodes": ["--graph", big], "neighbors": ["--neighbors", "hub", big], "backlinks": ["--backlinks", "hub", big, "--context"],
+            "changed": ["--since", 0, big], "links": ["--links", long], "headings": ["--outline", long, "--abstract"]}
+    out = {k: t.glance(*a) for k, a in asks.items()}
+    cut = {k: r.json() for k, r in out.items()}
+    count = {"nodes": size + 1, "changed": size + 1}
+    del cut["nodes"]["edges"]
+    totals = {k: (v["total"], v["shown"]) if k != "nodes" else (v["total"]["nodes"], v["shown"]["nodes"])
+              for k, v in cut.items() if "total" in v}
+    t.check("AGT-READS-30", all(len(r.out.encode()) <= 4 * 4000 for r in out.values())
+            and totals == {k: (count.get(k, size), len(cut[k][k])) for k in asks} and all(n > 20 for _, n in totals.values()), totals)
+
+    every = {k: t.glance(*a, "--limit", 0).json() for k, a in asks.items()}
+    lists = {k: v if isinstance(v, list) else v[k] for k, v in every.items()}
+    five = {k: t.glance(*a, "--limit", 5).json() for k, a in asks.items()}
+    t.check("AGT-READS-31", all(len(lists[k]) == count.get(k, size) and "total" not in every[k] for k in asks)
+            and all(five[k][k] == lists[k][:5] and cut[k][k] == lists[k][:len(cut[k][k])] for k in asks)
+            and "total" not in t.glance("--backlinks", "note-001", big).json())
+
+    whole, some = every["nodes"], [t.glance("--graph", big, *a).json() for a in (["--limit", 20], [])]
+    pairs = [(e["from"], e["to"]) for e in whole["edges"]]
+    inside = lambda g: all(e["from"] in g["nodes"] and e["to"] in g["nodes"] for e in g["edges"])
+    t.check("AGT-READS-32", len(pairs) == len(set(pairs)) == some[1].get("total", {}).get("edges") and whole["nodes"][0] == "hub.md"
+            and all(e["wiki"] for e in whole["edges"]) and all(map(inside, some)) and len(some[0]["edges"]) == 20
+            and all(g.get("shown") == {"nodes": len(g["nodes"]), "edges": len(g["edges"])} for g in some))
+
+    hops = t.glance("--neighbors", "note-001", big, "--depth", 2, "--limit", 0).json()["neighbors"]
+    ages = [c["mtime"] for c in lists["changed"]]
+    t.check("AGT-READS-33", [n["distance"] for n in hops] == sorted(n["distance"] for n in hops) and hops[0]["note"] == "hub.md"
+            and hops[-1]["distance"] == 2 and ages == sorted(ages, reverse=True)
+            and [h["title"] for h in cut["headings"]["headings"][:2]] == ["Heading number 0", "Heading number 1"])
+
+    wrong = [[*a, "--limit", *n] for a in asks.values() for n in (["-1"], ["2.5"], ["x"], [])]
+    got = [t.glance(*a, code=None) for a in wrong]
+    t.check("AGT-READS-34", all(r.code == 2 and not r.out and "--limit needs a whole number" in r.err for r in got))
+
+    show = t.note("emb/show.md", "# Show\n\n![[pic.png|300]] ![alt](pic.png) ![x](data:image/png;base64,AAAA)\n\nfirst ![[other]]\n\n"
+                  "then ![[part#Head|see]]\n\n\\![[part]]\n\n| a |\n|---|\n| ![[pic.png\\|40]] |\n")
+    t.note("emb/part.md", "# Part\n\n## Head\n")
+    t.note("emb/other.md", "# Other\n")
+    t.note("emb/pic.png.md", "# About the picture\n")
+    t.note("emb/pic.png", "x")
+    emb = t.dir / "emb"
+    links = t.glance("--links", show).json()
+    shown = {"wiki": True, "embed": True}
+    t.check("AGT-READS-60", links == [{"target": "pic.png", **shown}, {"target": "pic.png", "wiki": False, "embed": True}, {"target": "other", **shown},
+                                      {"target": "part#Head", **shown}, {"target": "part", "wiki": True}, {"target": "pic.png", **shown}], links)
+    g = t.glance("--graph", emb).json()
+    near = t.glance("--neighbors", "other", emb).json()["neighbors"]
+    t.check("AGT-READS-61", set(g["nodes"]) == {"show.md", "part.md", "other.md", "pic.png.md"}
+            and [(e["to"], e.get("embed", False)) for e in g["edges"]] == [("other.md", True), ("part.md", True)]
+            and near == [{"note": "show.md", "distance": 1, "direction": "backlink"}], g)
+    back = t.glance("--backlinks", "part", emb, "--context").json()["backlinks"]
+    t.check("AGT-READS-62", back == [{"note": "show.md", "context": "then ![[part#Head|see]]"}], back)
+    (emb / "pic.png.md").unlink()
+    back = t.glance("--backlinks", "pic.png", emb).json()
+    t.check("AGT-READS-63", back == {"note": "pic.png", "found": False, "backlinks": [{"note": "show.md"}]}, back)
+
+    # One rule for a name that several notes have: the note beside the link, else the nearest.
+    s = t.dir / "same"
+    t.note("same/a/status.md", "# A\n")
+    t.note("same/b/status.md", "# B\n")
+    t.note("same/b/log.md", "[[status]] [[status#B|here]] [s](status.md)\n")
+    t.note("same/b/deep/far.md", "[[status]]\n")
+    t.note("same/c/path.md", "[[a/status]] [x](../b/status.md) [[old/log]]\n")
+    t.note("same/out.md", "[up](../log.md)\n")
+    graph = t.glance("--graph", s).json()["edges"]
+    leads = lambda note: [e["to"] for e in graph if e["from"] == note]
+    t.check("AGT-READS-40", [set(leads(n)) for n in ("b/log.md", "b/deep/far.md")] == [{"b/status.md"}] * 2
+            and set(leads("c/path.md")) == {"a/status.md", "b/status.md", "b/log.md"}, graph)
+    t.check("AGT-READS-44", leads("out.md") == [], graph)
+
+    for i in range(30):
+        t.note("many/p%02d/README.md" % i, "# P\n\n[[only%d]]\n" % i)
+        t.note("many/p%02d/only%d.md" % (i, i), "# O\n\n[[README]]\n")
+    t.note("many/README.md", "# Root\n")
+    many, ok = t.dir / "many", True
+    for flag, key in (("--neighbors", "neighbors"), ("--backlinks", "backlinks")):
+        r = t.glance(flag, "README", many, code=None)
+        no = r.json()
+        ok = ok and r.code == 1 and no["ok"] is False and no["matches"] == 31 and len(no.get("candidates", [])) == 20
+        for name in no.get("candidates", []):
+            got = t.glance(flag, name, many).json()
+            i = name[1:3]
+            ok = ok and got["resolved"] == name and [n["note"] for n in got[key]] == (["p%s/only%d.md" % (i, int(i))] if "/" in name else [])
+        one, astray = t.glance(flag, "only7", many).json(), t.glance(flag, "p08/only7", many).json()
+        ok = ok and one["resolved"] == "p07/only7.md" and not astray["found"] and astray[key] == []
+    t.check("AGT-READS-41", ok, no)
+
+    log = t.note("log.md", "# Log\n\n## 1.2\n\n### Added\n\nw1\n\n## 1.1\n\n### Added\n\nw2\n\n### Fixed\n\nw3\n\n"
+                           "## Added\n\nw4\n\n## Twin\n\nw5\n\n## Twin\n\nw6\n")
+    ask = lambda note, anchor: t.glance("--section", "%s#%s" % (note, anchor), code=None)
+    words = lambda r: re.findall(r"w\d", r.json().get("text", "")) if r.code == 0 else r.json()
+    no, twins = ask(log, "Added"), ask(log, "Twin")
+    named = no.json().get("candidates", []) + twins.json().get("candidates", [])
+    t.check("AGT-READS-42", no.code == 1 and no.json()["ok"] is False and no.json()["matches"] == 3 and no.json()["lines"] == [5, 11, 19]
+            and twins.code == 1 and [words(ask(log, a)) for a in named] == [["w1"], ["w2"], ["w4"], ["w5"], ["w6"]]
+            and words(ask(log, "log > 1.1 > ## fixed")) == ["w3"] and ask(log, "1.2 > Fixed").json()["found"] is False, named)
+
+    signs = t.note("signs.md", "# T\n\n## A > B\n\nw1\n\n## A\n\n### B\n\nw2\n\n## x > y\n\n### C\n\nw3\n\n## C\n\nw4\n\n## Call @7\n\nw5\n")
+    t.check("AGT-READS-43", [words(ask(signs, a)) for a in ("A > B", "T > A > B", "B", "x > y > C", "T > x > y > C", "Call @7")]
+            == [["w1"], ask(signs, "T > A > B").json(), ["w2"], ["w3"], ["w3"], ["w5"]]
+            and ask(signs, "T > A > B").json()["candidates"] == ["A > B", "B"])
+
+    # A note made to be slow: every heading looks like a path, and each fits the one asked for.
+    arrows = " > ".join("a" * 30)
+    slow = t.note("slow.md", "# T\n\n" + "## %s > a\n\n### %s\n\nx\n\n" % (arrows, arrows) * 1000)
+    start = time.time()
+    no = ask(slow, arrows).json()
+    t.check("AGT-READS-45", time.time() - start < 5 and no.get("matches") == 1000 and len(no["candidates"]) <= 20
+            and ask(slow, no["candidates"][3]).code == 0)

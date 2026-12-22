@@ -1,6 +1,8 @@
 #ifndef GLANCE_EDIT_H
 #define GLANCE_EDIT_H
 
+#include "json.h"
+
 #include <stddef.h>
 
 /* edit.c — surgical, structure-addressed edits on raw Markdown source.
@@ -13,16 +15,17 @@
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 
-/* Where an anchor resolved: how many headings match it, the 1-based source lines of the
- * first of them, and why there is no edit when it is not for that number. */
-#define EDIT_MATCH_LINES 8
-typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatch;
+/* Where an anchor resolved: how many headings match it, and why there is no edit when it
+ * is not for that number. */
+typedef struct { int n; const char *why; } EditMatch;
 
-/* Apply `op` to the section under heading `anchor` (matched by text or slug) in
+/* Apply `op` to the section under heading `anchor` (see heads_match) in
  * the `len`-byte Markdown `src`, with `text` as the payload:
  *   EDIT_APPEND  — add `text` at the end of the section (before the next heading)
  *   EDIT_INSERT  — add `text` right after the heading line
- *   EDIT_REPLACE — replace the section body (keeping the heading) with `text`
+ *   EDIT_REPLACE — replace the section body (keeping the heading and the blank lines
+ *                  around the body) with `text`, which may start with the heading as it
+ *                  is in the note: a section read and written back changes nothing
  *   EDIT_BEFORE  — add `text` immediately above the heading line (the way to
  *                  insert a new sibling section into a dated, ordered log)
  * The anchor matches the headings glance shows (`--outline`), so a `#` line inside a code block or an HTML comment is
@@ -34,12 +37,14 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatc
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
                    size_t *out_len, EditMatch *m);
 
-/* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
+/* Set YAML frontmatter key `key` to `value` in `src`, a string, a number, a boolean or a
+ * list of these (written as [a, b]). A string on its own goes in as YAML would read it, so
+ * "5" and "true" become a number and a boolean; in a list it is quoted to stay text. Update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
  * at the top. The old value goes whole, the lines it continues on included. Returns a
  * malloc'd new document of *out_len bytes (caller frees), or NULL with the reason, a
- * key or value YAML cannot hold on one line or OOM, in *why. */
-char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
+ * key or value YAML cannot hold on one line, or OOM, in *why. */
+char *edit_frontmatter(const char *src, size_t len, const char *key, const Json *value,
                        size_t *out_len, const char **why);
 
 #endif /* GLANCE_EDIT_H */

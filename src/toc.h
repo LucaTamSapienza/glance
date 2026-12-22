@@ -9,6 +9,7 @@
 typedef struct {
     int   level;       /* 1..6 */
     int   line, end;   /* the section: its heading's Doc line, and one past its last */
+    int   first, last; /* the same section in the note: its first and last source line, from 1 */
     const char *title; /* heading text as drawn; it and `raw`, the text as typed, are the Doc's */
     const char *raw;
 } TOCItem;

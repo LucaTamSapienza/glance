@@ -28,3 +28,19 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-12  Words that only hold the question together ("dove", "what", "is") find nothing by themselves while it has others, and a question made only of them is still looked up. ("whether the right section is there, near the top")
 - AGT-CONTEXT-13  A section is found also by the name and folder of its note and by the headings above it. ("whether the right section is there, near the top")
 - AGT-CONTEXT-14  Two sections of the note that answers best come before much weaker matches in other notes, while equal matches come from different notes first. ("whether the right section is there, near the top")
+- AGT-CONTEXT-30  `--in FOLDER` keeps to the notes of that folder and its subfolders, whatever the case or the way an accent is typed; `.` is the whole vault.
+- AGT-CONTEXT-31  A folder with no notes, a note's own path, an absolute path, one with `..` and an empty one are refused, so a mistyped folder does not pass for no answer.
+- AGT-CONTEXT-32  `--where KEY=VALUE` keeps the notes whose frontmatter has that whole value, or a list with it in either YAML form, also with CRLF, quotes, comments and `[[ ]]`; case does not matter, and text outside the frontmatter does not count.
+- AGT-CONTEXT-33  Several filters must all hold.
+- AGT-CONTEXT-34  `--since DATE` keeps the notes dated that day or later: by the later of `date` and `updated`, and without them by when the file was last written.
+- AGT-CONTEXT-35  A filter that is malformed is refused with the reason: no value, another comparison than equal, a day that does not exist, a date in another order; one left out or given twice where one is meant ends with status 2.
+- AGT-CONTEXT-36  Filters that leave no note say so, not `no results`, and name a key no note has; `filtered_notes` says how many notes passed.
+- AGT-CONTEXT-37  A chunk carries `status`, `superseded_by`, `date` and `updated` when its note's frontmatter has them, and none of them otherwise.
+- AGT-CONTEXT-38  These fields and the filters are in the receipt and the budget, a long status is cut, and with filters `raw_tokens` counts only the notes that pass. ("a number is prettier than the truth")
+- AGT-CONTEXT-39  A note whose status starts with superseded, archived or deprecated, in English or Italian, or that has `superseded_by`, comes after an equal answer that does not; an empty or `none` `superseded_by` and a nested status change nothing. ("whether the right section is there, near the top")
+- AGT-CONTEXT-40  A replaced note still comes first when it alone answers the question.
+- AGT-CONTEXT-41  A replaced note left out by the budget is marked in `truncated` too.
+- AGT-CONTEXT-42  Quoted values with commas, brackets and quotes are read as YAML does, and broken or nested frontmatter neither matches by accident nor breaks the answer.
+- AGT-CONTEXT-20  A `section` chunk is the note's own lines, byte for byte, the part above the first heading with its frontmatter included, and its `tokens` count that text. ("the receipt has to match it")
+- AGT-CONTEXT-21  An `abstract` chunk is plain text: the words of the first paragraph, without markers or link addresses.
+- AGT-CONTEXT-22  A link is found by the words it shows, not by its address. ("whether the right section is there, near the top")

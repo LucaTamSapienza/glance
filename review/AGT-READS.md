@@ -36,3 +36,25 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-20  A heading in a quote or a list item is listed by its text alone and does not end the section around it, its own section ends with the quote or item, and a heading without text ends a section. ("It must be that thing and nothing else")
 - AGT-READS-21  A picture in a section costs its one line: no blank room for a drawing nobody sees, and the same answer whether the file is there or not. ("It must be that thing and nothing else")
 - AGT-READS-22 [manual]  A folder with more than 100,000 notes or a million entries (`glance --graph ~`) is refused within seconds with a reason, instead of an answer that leaves notes out. ("a mistake looks like an empty result")
+- AGT-READS-50  The text of `--section` is the note's own lines, byte for byte: links, `[[note|label]]`, bold, code, tables, nested lists, fences, `===` headings, CRLF, and with no heading the whole file, frontmatter included. ("It must be that thing and nothing else")
+- AGT-READS-51  A section written back with `--edit … replace` as it was read, with its heading or without, leaves the file byte-identical.
+- AGT-READS-52  `start_line` and `end_line` are the first and last line of the section in the file, from 1 and after any frontmatter, and `--outline` gives a heading the same `line`. ("JSON my agent can use without cleaning it")
+- AGT-READS-53  One word changed in a section that was read and written back changes that word only, the blank lines around it included.
+- AGT-READS-54  A section in a quote or a list item takes the lines up to the end of what holds it, a closing fence or rule included, also when its title is a picture. ("It must be that thing and nothing else")
+- AGT-READS-55  The section receipt counts the text it returns against the whole file, and a table costs what it costs in the file. ("the answer costs more than reading the file")
+- AGT-READS-56  A NUL, an escape or another control character comes back as itself, escaped in the JSON, and never reaches the terminal raw. ("JSON my agent can use without cleaning it")
+- AGT-READS-30  On an 800-note vault, and a note with 800 headings and links, a list no `--limit` was given for (`--graph`, `--neighbors`, `--backlinks`, `--since`, `--links`, `--outline`) stays within about 4,000 tokens and says how many entries there are (`total`) and how many it shows (`shown`). ("look at how much comes back")
+- AGT-READS-31  `--limit N` shows the first N entries of the whole list and `--limit 0` all of them; an answer that is whole carries neither `total` nor `shown`.
+- AGT-READS-32  `--graph` lists two linked notes once however many links join them, puts the most connected notes first, and when cut shows no edge to a note it does not list. ("nothing else")
+- AGT-READS-33  What comes first is what matters most: the nearest notes of `--neighbors`, then the most connected; the newest of `--since`; `--outline` keeps the order of the note.
+- AGT-READS-34  A `--limit` that is missing its number, negative or not a whole number exits 2 and prints no answer. ("a mistake looks like an empty result")
+- AGT-READS-60  `--links` lists `![[embeds]]` and images with `embed: true` and their target alone, without size or alias, also in a table; `\![[x]]` is a plain link, and a picture written out as `data:` is left out. ("cheaper than opening the file")
+- AGT-READS-61  An embedded note is an edge with `embed: true` in `--graph`, one edge even when the note is linked too, and a neighbour in `--neighbors`; an embedded picture is neither a node nor an edge.
+- AGT-READS-62  `--backlinks --context` lists a note that embeds this one, with the line that holds the embed, also after pictures and embeds of others.
+- AGT-READS-63  `--backlinks` with the name of a picture lists the notes that show it, with `found: false` because it is no note.
+- AGT-READS-40  A link by a name that several notes have leads to the one in its own folder, else to the nearest, the same on every disk; one with a folder leads there, or to the only note of that name.
+- AGT-READS-41  `--neighbors` and `--backlinks` refuse a name that several notes have, with their number and the paths of at most 20; each path works and `resolved` says which note was used; a name with the wrong folder is not found. ("It must be that thing and nothing else")
+- AGT-READS-42  `--section` refuses a heading that appears several times, with its lines and a name for each that returns that section alone: `Parent > Child`, or `Title @LINE` for two under one parent. ("It must be that thing and nothing else")
+- AGT-READS-43  A heading whose own text holds ` > ` or ` @7` is found by that text, and a path may go through one.
+- AGT-READS-44  A link that leads out of the vault (`../log.md` at its root) is no link to a note of that name inside.
+- AGT-READS-45  A note with 2,000 headings that all look like paths is still answered in under 5 seconds, with at most 20 candidates.

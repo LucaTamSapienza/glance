@@ -12,6 +12,7 @@ glance --links "$ARGUMENTS"
 ```
 
 The output is JSON — an array of `{ "target", "wiki" }`, where `wiki` is true for
-`[[wikilinks]]`. Summarize for the user: group plain URLs vs `[[wikilinks]]`, and
+`[[wikilinks]]`; a very long list is cut to `{ "total", "shown", "links" }` (`--limit 0`
+lists everything). Summarize for the user: group plain URLs vs `[[wikilinks]]`, and
 call out anything that looks unresolved or suspicious. Offer to follow a link
 (open the target with glance) if it's a local note.

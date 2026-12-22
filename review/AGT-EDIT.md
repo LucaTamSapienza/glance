@@ -25,7 +25,7 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-9  A heading underlined with `===` ends the section above it: appended text lands before it.
 - AGT-EDIT-10  `--set-frontmatter` creates a block when none exists, updates a key in place without duplicating it, and quotes a value containing a colon.
 - AGT-EDIT-11  `--set-frontmatter` with a newline in the value exits 1 and leaves the file byte-identical.
-- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears (also with CRLF line endings, as a link, underlined with `===` or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
+- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears and a name for each (also with CRLF line endings, as a link, underlined with `===` or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
 - AGT-EDIT-13  An unknown operation exits non-zero and leaves the file byte-identical. ("an operation it doesn't know")
 - AGT-EDIT-14  A heading inside an HTML comment, underlined ones included, which no reader sees, neither matches nor makes the visible one ambiguous.
 - AGT-EDIT-16  With frontmatter on top, an edit lands in the named section, the block stays byte-identical, and neither its comments nor its last field count as headings.
@@ -47,3 +47,18 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-31  An edit leaves the next heading whole when it is underlined with `===` and starts or ends with something that shows no text of its own: a picture, a link broken over two lines.
 - AGT-EDIT-32  Such a heading is edited by its own name, as shown or as typed, and only its own section changes.
 - AGT-EDIT-33  A pipe, or a note's or pipe's name with a slash after it, is refused at once instead of being waited for.
+- AGT-EDIT-40  `--create` writes a new note with the text it is given, its last line ended, makes the folders that are missing, and prints the size and the revision; the file has the permissions of any new file.
+- AGT-EDIT-41  `--create` refuses a path where something is, a symlink that leads nowhere included, and leaves it as it was. ("everything else untouched")
+- AGT-EDIT-42  `--create` refuses a name that does not end in `.md`, starts with a dot or holds a control character, a new folder that starts with a dot, and `..` after a folder that does not exist; no folder is left behind.
+- AGT-EDIT-43  When `--create` cannot write the note it says why, and neither a file nor a folder is left behind.
+- AGT-EDIT-44  Of twelve who create the same note at the same time one succeeds, the note is theirs whole, and the others are told that it exists. ("loses a line")
+- AGT-EDIT-45  `--set-frontmatter ... --json` writes a list, a number and a boolean as such; without it, or for a JSON string on its own, the text is written as before.
+- AGT-EDIT-46  A text in a list stays one item of text: it is quoted when YAML would read a number, a date, a boolean, two items or another key, and a character YAML takes for the end of a line is escaped.
+- AGT-EDIT-47  A value that is an object, null, a list in a list, several lines or not JSON is refused and leaves the file byte-identical. ("refusing is always better than guessing")
+- AGT-EDIT-48  A write with `--if-rev` and a revision the note no longer has exits 1, says to read it again and changes nothing. ("loses a line")
+- AGT-EDIT-49  `--section` and every write print the revision of the whole note; the one a write prints is good for the next write, and a change anywhere in the note gives another.
+- AGT-EDIT-50  Of twelve edits at the same time that know the same revision exactly one is made, and one that waited for its turn while the note changed is refused. ("loses a line")
+- AGT-EDIT-51  A mistyped option, `--if-rev` without a value and a revision that is empty, cut or too long never let the write through. ("refusing is always better than guessing")
+- AGT-EDIT-60  Of several headings with the same text, `Parent > Child` edits that one, and `Title @LINE` one of two under the same parent; everything else stays byte-identical. ("in the section I named, and everything else untouched")
+- AGT-EDIT-61  A path or a line that fits several headings or none is refused and leaves the file byte-identical, so a line number that is out of date edits nothing. ("picks for me when my request was ambiguous")
+- AGT-EDIT-62  A heading whose own text holds ` > ` is edited by that text, not taken for a path.

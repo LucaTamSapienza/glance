@@ -66,14 +66,11 @@ static void copy_metadata(const char *path, const struct stat *old, int fd) {
     fchmod(fd, old->st_mode & 07777);
 }
 
-int atomic_write(const char *path, const char *data, size_t len) {
-    char target[PATH_MAX], tmp[PATH_MAX + 32];
-    if (follow_links(path, target) != 0) return -1;
-    struct stat st;
-    int exists = stat(target, &st) == 0;
-    /* rename() would replace a file the person made read-only */
-    if (exists && access(target, W_OK) != 0) return -1;
-
+/* Put `len` bytes at `target`, whole or not at all: in place of the file that `old`
+ * describes, or, when it is NULL and `fresh` is set, only where nothing is (EEXIST).
+ * Returns 0, or -1 with errno set and the folder as it was. */
+static int put_file(const char *target, const struct stat *old, int fresh, const char *data, size_t len) {
+    char tmp[PATH_MAX + 32];
     /* A temp file alongside the target, so rename() stays on one filesystem; its name
      * is short because the target's may already be as long as a name can be. */
     char *slash = strrchr(target, '/');
@@ -83,17 +80,37 @@ int atomic_write(const char *path, const char *data, size_t len) {
     if (fd < 0) return -1;
 
     int bad = write_all(fd, data, len) != 0;
-    if (!bad) copy_metadata(target, exists ? &st : NULL, fd);
+    if (!bad) copy_metadata(target, old, fd);
     /* A disk can report here that it did not keep the data; some filesystems cannot sync. */
     if (!bad && fsync(fd) != 0) bad = errno != EINVAL && errno != ENOTSUP;
     if (close(fd) != 0) bad = 1;
-    if (bad || rename(tmp, target) != 0) {
+    if (!bad) bad = (fresh ? link(tmp, target) : rename(tmp, target)) != 0;   /* link never replaces */
+    if (bad || fresh) {
         int err = errno;
         unlink(tmp);
         errno = err;
-        return -1;
     }
-    return 0;
+    return bad ? -1 : 0;
+}
+
+int atomic_write(const char *path, const char *data, size_t len) {
+    char target[PATH_MAX];
+    if (follow_links(path, target) != 0) return -1;
+    struct stat st;
+    int exists = stat(target, &st) == 0;
+    /* rename() would replace a file the person made read-only */
+    if (exists && access(target, W_OK) != 0) return -1;
+    return put_file(target, exists ? &st : NULL, 0, data, len);
+}
+
+int atomic_create(const char *path, const char *data, size_t len) {
+    struct stat st;
+    if (lstat(path, &st) == 0) { errno = EEXIST; return -1; }
+    if (put_file(path, NULL, 1, data, len) == 0) return 0;
+    if (errno != EPERM && errno != ENOTSUP && errno != EOPNOTSUPP && errno != ENOSYS) return -1;
+    int rc = note_save(path, NULL, data, len);         /* a disk without hard links */
+    if (rc > 0) errno = EEXIST;
+    return rc ? -1 : 0;
 }
 
 char *note_real(const char *path) {
@@ -175,4 +192,8 @@ uint64_t fingerprint(const char *s, size_t n) {
     uint64_t h = 14695981039346656037u;
     for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 1099511628211u;
     return h;
+}
+
+void note_rev(const char *s, size_t n, char out[NOTE_REV]) {
+    snprintf(out, NOTE_REV, "%016llx", (unsigned long long)fingerprint(s, n));
 }

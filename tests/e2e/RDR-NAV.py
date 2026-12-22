@@ -106,6 +106,21 @@ def panels(t):
                 and all("→" in l for l in ui.lines[1:5]))
 
 
+def twins(t):
+    vault = {"index.md": "[[status]]\n\n[moved](old/status.md)\n", "a/status.md": "# In a\n", "b/status.md": "# In b\n",
+             "b/log.md": "[[status]]\n"}
+    with Tui(t, vault, "b/log.md") as ui:
+        beside = titled(ui.keys("<enter>"), "In b") and "nearest" not in ui.bar
+        listed = ui.keys("b").until(lambda u: "Backlinks" in u.lines[0]) and [l[:30].strip() for l in ui.lines[1:3]] == ["log.md", ""]
+        t.check("RDR-NAV-14", beside and listed, ui.lines[:4])
+    with Tui(t, vault, "index.md") as ui:
+        told = titled(ui.keys("<enter>"), "In a") and ui.until(lambda u: "the nearest of 2 notes with this name" in u.bar)
+        back(ui, "status")
+        t.check("RDR-NAV-15", told and follow(ui, "moved").until(lambda u: "dead link" in u.bar), ui.bar)
+    with Tui(t, {"t.md": "| a |\n|---|\n| [[far\\|word]] |\n", "x/far.md": "# Far\n"}, "t.md") as ui:
+        t.check("RDR-NAV-16", titled(follow(ui, "word"), "Far"), ui.bar)
+
+
 def switcher(t):
     with Tui(t, VAULT, "index.md") as ui:
         ui.keys("<c-p>", "rdme")
@@ -121,4 +136,5 @@ def run(t):
     links(t)
     coming_back(t)
     panels(t)
+    twins(t)
     switcher(t)

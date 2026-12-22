@@ -154,7 +154,7 @@ The JSON form is for Claude Desktop, Cursor and other MCP clients. The tools
 reach nothing outside the folder after `--root`, or without it the one glance is
 started in. They are `vault_context`, `vault_section`, `vault_outline`, `vault_neighbors`,
 `vault_backlinks`, `vault_since`, `vault_links`, `vault_graph`, `vault_doctor`,
-`vault_seed`, `vault_edit` and `vault_set_frontmatter`; the reference is
+`vault_seed`, `vault_create`, `vault_edit` and `vault_set_frontmatter`; the reference is
 [docs/MCP.md](docs/MCP.md).
 
 **Claude Code plugin.** This repository is also a plugin. It adds slash
@@ -199,13 +199,14 @@ receipt.
 
 ```sh
 glance --context "QUERY" DIR --budget N [--semantic]     # budgeted retrieval (above)
-glance --section "FILE#Heading"        # one heading's subtree + a token receipt
+       [--in FOLDER] [--where KEY=VALUE]... [--since DATE]  #   only over some notes
+glance --section "FILE#Heading"        # one heading's subtree, as in the file, + a receipt
 glance --outline FILE [--depth N] [--abstract]           # heading tree, bounded
 glance --neighbors "Note" DIR [--depth H]                # link-graph neighbourhood
 glance --backlinks "Note" DIR [--context]                # who links here (+ the line)
 glance --since TS DIR                  # notes changed after a Unix timestamp
 glance --links FILE                    # a file's outbound links
-glance --graph DIR                     # the whole vault's link graph
+glance --graph DIR                     # the vault's link graph, most connected first
 glance --doctor DIR                    # vault hygiene: oversized/stale/orphan/
                                        #   unreadable notes, dangling links, TODO
                                        #   markers; exit 0 clean / 2 findings
@@ -214,6 +215,10 @@ glance --doctor DIR                    # vault hygiene: oversized/stale/orphan/
 A cheap way to explore an unfamiliar vault is coarse to fine: `--outline` with
 `--abstract` to see a note's structure, then `--section` for the one part that
 matters, then `--neighbors` to follow the graph from there.
+
+A list (`--outline`, `--neighbors`, `--backlinks`, `--since`, `--links`, `--graph`,
+`--doctor`) stops at about 4,000 tokens, what matters most first; when it was cut, `total`
+and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of them.
 
 `--context` defaults to a budget of 4,000 tokens; pass `--budget` to fit the
 answer you need. `--budget 0` lifts the cap: glance then returns every matching
@@ -232,14 +237,20 @@ saves atomically (temp file + rename), preserving all other formatting. It
 never rewrites a whole file.
 
 ```sh
+glance --create FILE "text"                  # a new note; an existing file is refused
 glance --edit FILE append|insert|replace|before "Heading" "text"
 glance --set-frontmatter FILE KEY VALUE
+glance --set-frontmatter FILE tags '["a","b"]' --json   # a list, a number, true or false
 ```
 
 The heading is matched by text or slug, and headings inside fenced code are
-ignored. A heading that appears twice is refused, with its line numbers, rather
-than guessed. `before` inserts the text immediately above the heading, which is how
+ignored. A heading that appears twice is refused rather than guessed, with a name for
+each one: `"1.2 > Added"` is the `Added` under `1.2`. `--section` takes the same names. `before` inserts the text immediately above the heading, which is how
 to add a new entry to a dated, ordered log.
+
+`--section` and every write print `rev`, the revision of the note. Pass it back as
+`--if-rev REV` to `--edit` or `--set-frontmatter`: if somebody has changed the note
+since, nothing is written.
 
 ## Also a reader for humans
 

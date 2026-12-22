@@ -7,7 +7,7 @@ description: Use when reading, searching, retrieving context from, or editing a 
 
 glance is an **agent-native memory layer** over a folder of `.md` files: it reads
 the vault for a fraction of the tokens a raw read costs, resolves `[[wikilinks]]`
-by stem across the whole tree, and writes back surgically. Prefer it over loading
+by name across the whole tree, and writes back surgically. Prefer it over loading
 whole files or grepping — and check the **token receipt** it prints to see how
 much you saved.
 
@@ -28,14 +28,19 @@ much you saved.
 | Need | Command |
 |------|---------|
 | Best context for a query, under a token budget | `glance --context "Q" DIR --budget 4000` |
-| One heading's subtree (+ receipt) | `glance --section "FILE#Heading"` |
+| …only in a folder, by frontmatter value or by date | add `--in FOLDER`, `--where status=accepted` (repeatable), `--since 2026-11-01` |
+| One heading's subtree, the file's own Markdown (+ receipt) | `glance --section "FILE#Heading"` |
 | Heading tree, bounded | `glance --outline FILE --depth 2 --abstract` |
 | Link-graph neighbourhood | `glance --neighbors "Note" DIR --depth 2` |
 | Who links here (+ the citing line) | `glance --backlinks "Note" DIR --context` |
 | What changed | `glance --since <unix_ts> DIR` |
 | A file's outbound links / the whole graph | `glance --links FILE` · `glance --graph DIR` |
 | Edit a section (atomic) | `glance --edit FILE append\|insert\|replace\|before "Heading" "text"` |
-| Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` |
+| Create a note (never overwrites) | `glance --create FILE "text"` |
+| Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` (a list: `'["a","b"]' --json`) |
+
+Every list stops at about 4,000 tokens, what matters most first. `total` and `shown` in the
+answer mean it was cut: `--limit N` shows the first N entries, `--limit 0` all of them.
 
 `--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
 is what fits (some as full sections, some as cheaper abstracts), `truncated` is
@@ -55,8 +60,13 @@ embedding score for fuzzy matches.
 3. **For "how does this connect"**, use `--graph` / `--neighbors` for hubs,
    orphans, and clusters before reasoning about content.
 4. **To change a note, use `--edit`** — declare the heading and the text; glance
-   splices it in and saves atomically. A heading that appears twice is refused with
-   its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
+   splices it in and saves atomically. A heading that appears twice is refused, here and
+   by `--section`, with `candidates` (`"1.2 > Added"`): repeat the command with the one you
+   mean, or ask which. A note name that several notes have is refused the same way. Don't reconstruct the file yourself.
+   When the new text depends on what you read, add `--if-rev` with the `rev` that `--section`
+   printed: a note changed since then is refused, so read it again and redo the edit.
+   To change part of a section, read it with `--section` and give the changed text to
+   `replace`: links and formatting survive the trip.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

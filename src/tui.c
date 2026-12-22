@@ -1481,9 +1481,9 @@ static int is_external(const char *u) {
            strncmp(u, "mailto:", 7) == 0 || strncmp(u, "ftp://", 6) == 0;
 }
 
-/* Load `full` into the app, pushing the current file and place onto the back-stack; a
- * full stack forgets its oldest entry. */
-static void navigate_to(App *a, const char *full) {
+/* Load `full`, one of `same` notes the link could mean, into the app, pushing the current
+ * file and place onto the back-stack; a full stack forgets its oldest entry. */
+static void navigate_to(App *a, const char *full, int same) {
     char *cur = a->path ? strdup(a->path) : NULL;
     int line = a->rcur_line, col = a->rcur_col, top = a->top, max = (int)(sizeof a->back / sizeof *a->back);
     if (load_into(a, full) != 0) { free(cur); return; }
@@ -1495,7 +1495,7 @@ static void navigate_to(App *a, const char *full) {
         a->back[a->nback].path = cur; a->back[a->nback].top = top;
         a->back[a->nback].line = line; a->back[a->nback++].col = col;
     }
-    if (!a->found.file) snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
+    if (!a->found.file) snprintf(a->msg, sizeof a->msg, same > 1 ? "→ %s, the nearest of %d notes with this name" : "→ %s", a->title, same);
 }
 
 /* Follow a link: external URLs open in the browser, anything else is a note. */
@@ -1503,8 +1503,8 @@ static void open_link_target(App *a, const char *u) {
     if (is_external(u)) { snprintf(a->msg, sizeof a->msg, open_url(u) == 0 ? "opening %s" : "can't open %s", u); return; }
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "can't follow links from stdin"); return; }
     if (unsaved(a)) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
-    char *full = vault_link(a->path, u);
-    if (full) navigate_to(a, full);
+    int same; char *full = graph_follow(a->path, u, &same);
+    if (full) navigate_to(a, full, same);
     else snprintf(a->msg, sizeof a->msg, "dead link, no such note: %s", u);
     free(full);
 }
@@ -1533,7 +1533,7 @@ static void open_backlinks(App *a) {
     char root[4096], full[8192]; vault_root(a->path, root, sizeof root);
     Graph g;
     graph_build(root, &g);
-    int self = graph_find(&g, a->path), last = -1, cut = g.cut;
+    int self = graph_at(&g, a->path), last = -1, cut = g.cut;
     for (int e = 0; self >= 0 && e < g.ne && a->nbl < 256; e++) {
         int from = g.edge[e].from;                      /* a note's links stand together */
         if (g.edge[e].to != self || from == self || from == last) continue;
@@ -1550,7 +1550,7 @@ static void open_graph(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no vault (reading stdin)"); return; }
     vault_root(a->path, a->graph_root, sizeof a->graph_root);
     graph_free(&a->graph); graph_build(a->graph_root, &a->graph);
-    a->graph_focus = graph_find(&a->graph, a->path);
+    a->graph_focus = graph_at(&a->graph, a->path);
     if (a->graph.cut || a->graph_focus < 0) {
         snprintf(a->msg, sizeof a->msg, a->graph.cut ? TOO_LARGE : "%s is not in the vault", a->title);
         return;
@@ -1578,7 +1578,7 @@ static int handle_graph(App *a, uint32_t id, const ncinput *ni) {
         char full[8192];
         snprintf(full, sizeof full, "%s/%s", a->graph_root, a->graph.node[node]);
         a->graphmode = 0;
-        if (!unsaved(a)) navigate_to(a, full);
+        if (!unsaved(a)) navigate_to(a, full, 1);
         else snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first");
     } else if (total && id == ' ') {                 /* re-centre on the selection */
         a->graph_focus = a->graph_sel < nb ? back[a->graph_sel] : out[a->graph_sel - nb];
@@ -1596,7 +1596,7 @@ static int handle_backlinks(App *a, uint32_t id, const ncinput *ni) {
     else if (id == 'k' || id == NCKEY_UP)   { if (a->bl_sel > 0) a->bl_sel--; }
     else if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
         a->blmode = 0;
-        if (a->nbl && !unsaved(a)) navigate_to(a, a->bl[a->bl_sel]);
+        if (a->nbl && !unsaved(a)) navigate_to(a, a->bl[a->bl_sel], 1);
         else if (unsaved(a)) snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first");
     } else if (id == 'b' || id == NCKEY_ESC || id == 'q' ||
                (ctrl_is(id, ni, 'c'))) {
@@ -1641,7 +1641,7 @@ static int handle_fuzzy(App *a, uint32_t id, const ncinput *ni) {
         if (unsaved(a)) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return 1; }
         char full[8192];
         snprintf(full, sizeof full, "%s/%s", a->fuzzy_root, a->fuzzy_files.v[a->fuzzy_filt[a->fuzzy_sel]]);
-        navigate_to(a, full);
+        navigate_to(a, full, 1);
         return 1;
     }
     int changed = prompt_key(a->fuzzy_query, &a->fuzzy_qlen, sizeof a->fuzzy_query, id, ni);

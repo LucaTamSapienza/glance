@@ -29,3 +29,6 @@ Basis: STRATEGY.md (Obsidian covers the full GUI; the folder is the vault); memo
 - RDR-NAV-11  With more backlinks than rows, the selected one stays visible in the panel and in the graph.
 - RDR-NAV-12  A note opened by a relative path (`cd sub; glance a.md`, or `glance sub/a.md` from the root) follows a `[[wikilink]]` to a note in another folder of the vault, as it does by its full path.
 - RDR-NAV-13  `b` lists the notes that link to this very note, not those that link to another note of the same name or to a web address that ends like it.
+- RDR-NAV-14  `[[name]]` opens the note of that name in the same folder when others share it, and `b` there lists the link. ("a link opens the wrong note")
+- RDR-NAV-15  When none is in the same folder, Enter opens the nearest and the status bar says how many share the name; a path that is wrong for all of them is a dead link. ("A dead link should tell me it is dead")
+- RDR-NAV-16  A `[[note\|words]]` in a table cell opens the note. ("a link opens the wrong note")

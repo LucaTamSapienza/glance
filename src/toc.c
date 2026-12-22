@@ -12,7 +12,7 @@ void toc_build(const Doc *d, TOC *out) {
         int next = heads_next(d->heads, d->nhead, i);
         int end = next < d->nhead ? d->heads[next].row : (int)d->nline;
         if (h->row_end && h->row_end < end) end = h->row_end;
-        out->v[out->n++] = (TOCItem){ h->level, h->row, end, h->title, h->raw };
+        out->v[out->n++] = (TOCItem){ h->level, h->row, end, h->line, h->last, h->title, h->raw };
     }
 }
 

@@ -14,6 +14,10 @@
  * character of a script written without spaces is a term by itself. */
 int term_next(const char *s, size_t n, size_t *at, char out[TERM_MAX]);
 
+/* Whether two texts of an and bn bytes are the same but for case and accents, whichever
+ * way an accent is typed. */
+int text_same(const char *a, size_t an, const char *b, size_t bn);
+
 /* Whether `term`, as term_next gives it, only holds a sentence together ("the", "della"). */
 int term_is_filler(const char *term);
 

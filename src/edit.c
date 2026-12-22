@@ -1,12 +1,14 @@
 /* edit.c — surgical edits on raw Markdown source (see edit.h). */
 #include "edit.h"
 #include "frontmatter.h"
-#include "section.h"   /* section_matches */
+#include "heading.h"
 #include "source.h"
 
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ---- a growable byte buffer ----------------------------------------------- */
 
@@ -102,17 +104,53 @@ static int blank_src(const char *s, size_t n) {
     return 1;
 }
 
-/* Which headings match the anchor. A match by text outranks matches by slug only. */
-static void match_heads(const Head *h, int n, const char *anchor, EditMatch *m, int *target) {
-    int best = 0;
-    for (int i = 0; i < n; i++) {
-        int how = section_matches(h[i].title, h[i].raw, anchor);
-        if (how > best) { best = how; m->n = 0; }
-        if (!how || how < best) continue;
-        if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = h[i].line;
-        m->n++;
-        *target = i;
+/* A piece of text, without the blank lines around it. */
+typedef struct { const char *s; size_t n; } Span;
+
+/* The span of n bytes at s without the blank lines before and after its text, and without
+ * the line ending after it. */
+static Span core(const char *s, size_t n) {
+    size_t a = 0;
+    for (size_t i = 0; i < n && strchr(" \t\r\n", s[i]) && s[i]; i++) if (s[i] == '\n') a = i + 1;
+    size_t e = n;
+    while (e > a && s[e-1] && strchr(" \t\r\n", s[e-1])) e--;
+    const char *nl = memchr(s + e, '\n', n - e);       /* blanks at the end of a line are text */
+    if (e > a) { e = nl ? (size_t)(nl - s) : n; if (nl && e > a && s[e-1] == '\r') e--; }
+    return (Span){ s + a, e - a };
+}
+
+/* How many bytes of `t` say the same as all of `s`, whatever the line endings of the two,
+ * up to the end of a line of `t`; 0 when it does not start so. */
+static size_t same_start(Span t, Span s) {
+    size_t i = 0, k = 0;
+    while (k < s.n) {
+        if (s.s[k] == '\r' && k + 1 < s.n && s.s[k+1] == '\n') { k++; continue; }
+        if (i + 1 < t.n && t.s[i] == '\r' && t.s[i+1] == '\n') { i++; continue; }
+        if (i == t.n || t.s[i++] != s.s[k++]) return 0;
     }
+    return i == t.n || t.s[i] == '\n' || t.s[i] == '\r' ? i : 0;
+}
+
+/* Write the document with `text` in place of the body [from,to) of the section whose heading
+ * starts at `head`. The blank lines around the old body stay, or one is made. The text may
+ * bring the heading along, as the section is read: the same line again could not be part of
+ * the body, because it would start another section. Returns 0 / -1. */
+static int replace_body(Buf *b, const char *src, size_t head, size_t from, size_t to, size_t len, const char *text) {
+    Span old = core(src + from, to - from), new = core(text, strlen(text));
+    size_t title = same_start(new, core(src + head, from - head));
+    if (title) new = core(new.s + title, new.n - title);
+    if (same_start(new, old) == new.n && (old.n || !new.n)) return buf_add(b, src, len);
+
+    size_t at = (size_t)(old.s - src), rest = at + old.n;
+    while (rest < to && src[rest-1] != '\n' && old.n) rest++;       /* past its line ending */
+    if (buf_add(b, src, at) || (b->p[at-1] != '\n' && buf_str(b, b->eol)) || (at == from && buf_str(b, b->eol))) return -1;
+    char *body = malloc(new.n + 1);
+    if (!body) return -1;
+    memcpy(body, new.s, new.n);
+    body[new.n] = '\0';
+    int bad = buf_text(b, body) || (new.n && buf_str(b, b->eol)) || (rest == to && buf_str(b, b->eol));
+    free(body);
+    return bad || buf_add(b, src + rest, len - rest) ? -1 : 0;
 }
 
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
@@ -124,7 +162,7 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     src += bom; len -= bom;
     Source in;
     int bad = source_open(&in, src, len);
-    if (!bad) match_heads(in.head, in.nhead, anchor, m, &t);
+    if (!bad) m->n = heads_match(in.head, in.nhead, anchor, &t, 1);
     if (m->n == 1 && in.head[t].depth) { m->n = 0; m->why = "heading is inside a quote or a list"; }
     if (bad) m->why = "out of memory";
     int target = 0, tspan = 0, end = 0;    /* the section, in source lines from 0 */
@@ -141,21 +179,23 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     if (!L) return NULL;
     if (end > nline) end = nline;
 
-    /* The line index before which the payload is inserted, and the body range
-     * that REPLACE drops. A title underlined with === occupies tspan (2) lines. */
+    /* The line index before which the payload is inserted. A title underlined with ===
+     * occupies tspan (2) lines. */
     int insert_at = (op == EDIT_INSERT) ? target + tspan
                   : (op == EDIT_BEFORE) ? target : end;           /* APPEND uses end */
-    int drop_from = -1, drop_to = -1;
-    if (op == EDIT_REPLACE) { drop_from = target + tspan; drop_to = end; insert_at = target + tspan; }
 
     Buf b = { .eol = doc_eol(src, len) };
     int ok = 0;
-    for (int i = 0; i <= nline; i++) {
+    if (op == EDIT_REPLACE) {
+        int body = target + tspan;
+        size_t head = L[target].off, from = body < nline ? L[body].off : len, to = end < nline ? L[end].off : len;
+        if (replace_body(&b, src, head, from, to, len, text)) goto done;
+    }
+    for (int i = 0; op != EDIT_REPLACE && i <= nline; i++) {
         if (i == insert_at) {
             if (emit_block(&b, text)) goto done;
         }
         if (i == nline) break;
-        if (op == EDIT_REPLACE && i >= drop_from && i < drop_to) continue;   /* drop old body */
         if (buf_add(&b, src + L[i].off, L[i].full)) goto done;
     }
     ok = 1;
@@ -207,35 +247,90 @@ static int fm_value_end(const char *src, const Ln *L, int i, int close) {
     return end;
 }
 
-/* Write a "key: value\n" frontmatter line into b, double-quoting the value when
- * it would otherwise be misparsed as YAML (a colon, a '#', leading/trailing
- * space, empty, or a leading indicator character). Returns 0 / -1. The value is
- * already known to be newline-free. */
-static int fm_pair(Buf *b, const char *key, const char *value) {
-    if (buf_str(b, key) || buf_str(b, ": ")) return -1;
-    int quote = value[0] == '\0';
-    for (const char *p = value; *p && !quote; p++)
-        if (*p == ':' || *p == '#' || *p == '"' || *p == '\\' || *p == '\t') quote = 1;
+/* The bytes of the character at p when YAML does not allow it as it is or takes it for the
+ * end of a line, which would let a value start a line of its own; else 0. */
+static int fm_odd(const char *p, unsigned *cp) {
+    const unsigned char *u = (const unsigned char *)p;
+    *cp = u[0];
+    if ((u[0] < 0x20 && u[0] != '\t') || u[0] == 0x7F) return 1;
+    if (u[0] == 0xC2 && u[1] >= 0x80 && u[1] < 0xA0) { *cp = u[1]; return 2; }
+    if (u[0] == 0xE2 && u[1] == 0x80 && (u[2] == 0xA8 || u[2] == 0xA9)) { *cp = 0x2000 + (u[2] & 0x3F); return 3; }
+    if (!strncmp(p, BOM, 3)) { *cp = 0xFEFF; return 3; }
+    return 0;
+}
+
+/* Is there such a character anywhere in s? */
+static int fm_has_odd(const char *s) {
+    unsigned cp;
+    while (*s && !fm_odd(s, &cp)) s++;
+    return *s != '\0';
+}
+
+/* Would YAML read the text s in a list as something else than text, or as two items? */
+static int fm_not_text(const char *s) {
+    static const char *const words[] = { "null", "true", "false", "yes", "no", "on", "off", "y", "n" };
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (!strcasecmp(s, words[i])) return 1;
+    return strchr("0123456789+-.~<=", s[0]) || strpbrk(s, ",[]{}?");
+}
+
+/* Write a string as a YAML scalar, double-quoting it when it would otherwise be misparsed
+ * (a colon, a '#', leading/trailing space, empty, a leading indicator character) and, for
+ * an item of a list, when it would not stay one piece of text. Returns 0 / -1. The string
+ * is already known to be newline-free. */
+static int fm_string(Buf *b, const char *value, int item) {
+    int quote = value[0] == '\0' || strpbrk(value, ":#\"\\\t") || fm_has_odd(value) || (item && fm_not_text(value));
     if (!quote) {
         size_t n = strlen(value);
         if (value[0] == ' ' || value[n-1] == ' ' || strchr("[]{}&*!|>'%@`,?-", value[0])) quote = 1;
     }
-    if (!quote) return buf_str(b, value) || buf_str(b, b->eol);
+    if (!quote) return buf_str(b, value);
     if (buf_str(b, "\"")) return -1;
-    for (const char *p = value; *p; p++) {
-        if ((*p == '"' || *p == '\\') && buf_add(b, "\\", 1)) return -1;
-        if (buf_add(b, p, 1)) return -1;
+    for (const char *p = value; *p; ) {
+        unsigned cp;
+        char esc[8];
+        int odd = fm_odd(p, &cp);
+        if (odd) snprintf(esc, sizeof esc, cp < 0x100 ? "\\x%02X" : "\\u%04X", cp);
+        else snprintf(esc, sizeof esc, "%s%c", *p == '"' || *p == '\\' ? "\\" : "", *p);
+        if (buf_str(b, esc)) return -1;
+        p += odd ? odd : 1;
     }
-    return buf_str(b, "\"") || buf_str(b, b->eol);
+    return buf_str(b, "\"");
 }
 
-char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
+/* Can `v` be written on the line of a key? NULL, or why not. */
+static const char *fm_refuse(const Json *v, int item) {
+    if (v && v->type == JSON_STR) return strpbrk(v->str, "\n\r") ? "the value must be a single line" : NULL;
+    if (v && (v->type == JSON_NUM || v->type == JSON_BOOL)) return NULL;
+    if (!v || v->type != JSON_ARR || item) return "the value must be text, a number, true or false, or a list of these";
+    for (int i = 0; i < v->n; i++) {
+        const char *why = fm_refuse(v->items[i], 1);
+        if (why) return why;
+    }
+    return NULL;
+}
+
+/* Write a value fm_refuse accepts; `item` when it is in a list. Returns 0 / -1. */
+static int fm_value(Buf *b, const Json *v, int item) {
+    if (v->type == JSON_STR) return fm_string(b, v->str, item);
+    if (v->type == JSON_NUM) return buf_str(b, v->str);
+    if (v->type == JSON_BOOL) return buf_str(b, v->boolean ? "true" : "false");
+    if (buf_str(b, "[")) return -1;
+    for (int i = 0; i < v->n; i++)
+        if ((i && buf_str(b, ", ")) || fm_value(b, v->items[i], 1)) return -1;
+    return buf_str(b, "]");
+}
+
+/* Write a "key: value\n" frontmatter line into b. Returns 0 / -1. */
+static int fm_pair(Buf *b, const char *key, const Json *value) {
+    return buf_str(b, key) || buf_str(b, ": ") || fm_value(b, value, 0) || buf_str(b, b->eol) ? -1 : 0;
+}
+
+char *edit_frontmatter(const char *src, size_t len, const char *key, const Json *value,
                        size_t *out_len, const char **why) {
     *why = "the key is not a plain YAML key";
-    if (!key || !*key || strpbrk(key, "\n\r:") || strchr(" \t#-?[]{},&*!|>%@`", key[0]) || strstr(key, " #"))
-        return NULL;
-    *why = "the value must be a single line";  /* a newline would corrupt the YAML */
-    if (!value || strpbrk(value, "\n\r")) return NULL;
+    if (!key || !*key || strpbrk(key, "\n\r:") || strchr(" \t#-?[]{},&*!|>%@`", key[0]) || strstr(key, " #") ||
+        fm_has_odd(key)) return NULL;
+    if ((*why = fm_refuse(value, 0))) return NULL;
     *why = "out of memory";
 
     int nline;

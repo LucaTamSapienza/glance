@@ -29,7 +29,7 @@ def run(t):
     tools = {x["name"]: x for x in by_id[2]["result"]["tools"]}
     expected = {"vault_context", "vault_section", "vault_outline", "vault_neighbors",
                 "vault_backlinks", "vault_since", "vault_links", "vault_graph",
-                "vault_doctor", "vault_seed", "vault_edit", "vault_set_frontmatter"}
+                "vault_doctor", "vault_seed", "vault_create", "vault_edit", "vault_set_frontmatter"}
     t.check("AGT-MCP-2", set(tools) == expected and all("inputSchema" in x for x in tools.values()))
     t.check("AGT-MCP-3", by_id[3]["error"]["code"] == -32601 and by_id[4]["error"]["code"] == -32602)
 
@@ -73,7 +73,8 @@ def run(t):
     def answers(*requests, root=None):
         """id -> (isError, text) of each tool call."""
         replies, _ = t.mcp(*requests, root=root)
-        return {r["id"]: (r["result"]["isError"], r["result"]["content"][0]["text"]) for r in replies}
+        return {r["id"]: (r["result"]["isError"], r["result"]["content"][0]["text"]) if "result" in r else (True, r["error"]["message"])
+                for r in replies}
 
     gone = str(t.dir / "gone")
     dirs = {"vault_context": {"query": "x"}, "vault_neighbors": {"note": "a"}, "vault_backlinks": {"note": "a"},
@@ -92,7 +93,7 @@ def run(t):
     edit = dict(file=str(note), heading="Tasks", op="replace")
     got = answers(call(1, "vault_edit", **edit), call(2, "vault_edit", text=["x"], **edit), call(3, "vault_edit", text=None, **edit),
                   call(4, "vault_edit", file=str(note), heading="Tasks", op=2, text="x"),
-                  call(5, "vault_set_frontmatter", file=str(note), key="k", value=5),
+                  call(5, "vault_set_frontmatter", file=str(note), key="k", value={"a": 1}),
                   call(6, "vault_set_frontmatter", file=str(note), value="v"),
                   {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "vault_edit", "arguments": [1]}})
     t.check("AGT-MCP-12", len(got) == 7 and all(err for err, _ in got.values()) and note.read() == before
@@ -186,3 +187,111 @@ def run(t):
     ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
     unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))
     t.check("AGT-MCP-25", unsaid.code == 2 and not unsaid.out and "--root DIR" in unsaid.err and said.code == 0 and '"result"' in said.out)
+
+    # The filters of vault_context, as a client sends them.
+    t.note("facts/dec/new.md", "---\nstatus: accepted\ndate: 2026-10-01\ntags: [api]\n---\n# Cache\n\ncache redis\n")
+    t.note("facts/dec/old.md", "---\nstatus: superseded\ndate: 2026-08-01\ntags: [api]\n---\n# Cache\n\ncache redis\n")
+    t.note("facts/other.md", "# Cache\n\ncache redis\n")
+    facts = t.dir / "facts"
+
+    def ask(**filters):
+        """Ask vault_context about the cache; returns (isError, its answer)."""
+        payload, result = t.tool("vault_context", dir=str(facts), query="cache", **filters)
+        return result["isError"], payload
+
+    same = [(dict(where=["tags=api", "status=accepted"]), ["--where", "tags=api", "--where", "status=accepted"]),
+            (dict([("in", "dec")]), ["--in", "dec"]), (dict(since="2026-09-01"), ["--since", "2026-09-01"]),
+            (dict([("in", "dec")], where=["statu=x"], budget=300), ["--in", "dec", "--where", "statu=x", "--budget", 300])]
+    got = [(ask(**f), t.glance("--context", "cache", facts, *a).json()) for f, a in same]
+    t.check("AGT-MCP-50", all(tool == (False, cli) for tool, cli in got) and [len(cli["chunks"]) for _, cli in got] == [1, 2, 2, 0], got)
+    bad = [ask(**f) for f in (dict(where="status=accepted"), dict(where=["status"]), dict(where=[1]), dict(where={"status": "accepted"}),
+                              dict(since=1767225600), dict(since="soon"), dict([("in", "nowhere")]), dict([("in", 3)]))]
+    free = [ask(**f) for f in ({}, dict([("in", None)], where=None, since=None), dict(where=[]))]
+    t.check("AGT-MCP-51", all(err and p["ok"] is False and p["error"] for err, p in bad)
+            and all(not err and len(p["chunks"]) == 3 for err, p in free) and free[0] == free[1] == free[2], bad)
+    ways = ["../private", str(t.dir / "private"), "door", "../none", str(t.dir / "none"), "none"]
+    got = [answers(call(1, "vault_context", **{"dir": ".", "query": "secret", "in": w}), root=kept)[1] for w in ways]
+    t.check("AGT-MCP-52", all(err and "s.md" not in text for err, text in got)
+            and [text for _, text in got[:2]] == [text for _, text in got[3:5]] and got[2][1].replace("door", "none") == got[5][1], got)
+
+    # A new note: the same answer and the same file as on the command line, and never outside the folder.
+    made = answers(call(1, "vault_create", file="new/one.md", text="# One\n\nx"), call(2, "vault_create", file="new/one.md", text="other"),
+                   call(3, "vault_create", file="new/two.md"), root=kept)
+    told = t.glance("--create", t.dir / "cli/one.md", "# One\n\nx", code=None)
+    t.check("AGT-MCP-35", made[1][0] is False and dict(json.loads(made[1][1]), file="") == dict(told.json(), file="")
+            and (kept / "new/one.md").read_bytes() == (t.dir / "cli/one.md").read_bytes() == b"# One\n\nx\n"
+            and made[2][0] and "already exists" in made[2][1] and made[3][0] and "missing argument: text" in made[3][1])
+    (kept / "nowhere").symlink_to(t.dir / "private/later")
+    before = tree()
+    ways = [str(t.dir / "private/n.md"), "../private/n.md", "door/n.md", "door/sub/n.md", "new.md", "link.md", "nowhere/n.md",
+            "none/../../private/n.md", "none/../../n.md", "../kept-too/n.md", str(t.dir / "n.md")]
+    got = answers(*[call(w, "vault_create", file=w, text="x") for w in ways], root=kept)
+    t.check("AGT-MCP-36", len(got) == len(ways) and tree() == before
+            and all(err and (refusal in text or "goes up" in text) for err, text in got.values()), got)
+
+    # A frontmatter value keeps its type.
+    typed = t.note("vault/typed.md", "# T\n")
+    values = [["a", "b"], [], ["x, y", True, 2, "2"], 5, 1.50, False, "[a]"]
+    lines = ["[a, b]", "[]", '["x, y", true, 2, "2"]', "5", "1.5", "false", '"[a]"']
+    seen = []
+    for value, line in zip(values, lines):
+        payload, result = t.tool("vault_set_frontmatter", file=str(typed), key="k", value=value)
+        seen.append(not result["isError"] and payload["value"] == value and typed.read() == "---\nk: %s\n---\n\n# T\n" % line)
+    before = typed.read()
+    got = answers(*[call(i, "vault_set_frontmatter", file=str(typed), key="k", value=v)
+                    for i, v in enumerate(({"a": "b"}, [["a"]], [{"a": "b"}], [None], ["a\nevil: 1"], "a\nevil: 1"))])
+    t.check("AGT-MCP-37", all(seen) and len(got) == 6 and all(err and "value must be" in text for err, text in got.values())
+            and typed.read() == before, seen)
+
+    # Two clients read the same section; the second to write is told, instead of undoing the first.
+    shared = t.note("vault/shared.md", "# S\n\n## Plan\n\nold\n")
+    rev = t.tool("vault_section", file=str(shared), heading="Plan")[0].get("rev")
+    first, _ = t.tool("vault_edit", file=str(shared), heading="Plan", op="replace", text="first", if_rev=rev)
+    after = shared.read()
+    late = answers(call(1, "vault_edit", file=str(shared), heading="Plan", op="replace", text="second", if_rev=rev),
+                   call(2, "vault_set_frontmatter", file=str(shared), key="k", value="v", if_rev=rev),
+                   call(3, "vault_edit", file=str(shared), heading="Plan", op="replace", text="second", if_rev=5))
+    kept_first = shared.read() == after
+    second, _ = t.tool("vault_set_frontmatter", file=str(shared), key="k", value="v", if_rev=first.get("rev"))
+    t.check("AGT-MCP-38", first["ok"] and "first" in after and all(late[i][0] and "read it again" in late[i][1] for i in (1, 2))
+            and late[3][0] and kept_first and second["ok"] and second["rev"] == t.glance("--section", shared).json()["rev"])
+
+    own = t.dir / "own.md"
+    own.write_bytes(b"---\r\nk: v\r\n---\r\n# A\r\n[x](y.md) [[n|m]]\r\n\r\n| `a` |\r\n|---|\r\n\r\n\r\n## B\r\n\r\n**b**")
+    whole = own.read_bytes()
+    reads = {h: t.tool("vault_section", file=str(own), heading=h)[0] for h in ("A", "B")}
+    wrote = [t.tool("vault_edit", file=str(own), heading=h, op="replace", text=r["text"])[0] for h, r in reads.items()]
+    t.check("AGT-MCP-45", own.read_bytes() == whole and all(r == t.glance("--section", "%s#%s" % (own, h)).json() for h, r in reads.items())
+            and [w["section"] for w in wrote] == [r["text"] for r in reads.values()] == [whole[whole.index(b"# A"):].decode(), "## B\r\n\r\n**b**"], (reads, wrote))
+
+    # A list is as long as the command line makes it, by default and with a limit.
+    for i in range(300):
+        t.note("wide/some-folder/leaf-%03d.md" % i, "# L\n\n[[hub]] and [[leaf-%03d]] in a few more words\n" % (i // 2))
+    hub = t.note("wide/hub.md", "".join("## Part %d of the hub\n\n[[leaf-%03d]] [[gone-%d]]\n\n" % (i, i % 300, i) for i in range(600)))
+    wide = str(t.dir / "wide")
+    pairs = {"vault_graph": (dict(dir=wide), ["--graph", wide]), "vault_doctor": (dict(dir=wide), ["--doctor", wide]),
+             "vault_backlinks": (dict(dir=wide, note="hub", context=True), ["--backlinks", "hub", wide, "--context"]),
+             "vault_neighbors": (dict(dir=wide, note="hub"), ["--neighbors", "hub", wide]),
+             "vault_since": (dict(dir=wide, since=0), ["--since", 0, wide]),
+             "vault_links": (dict(file=str(hub)), ["--links", hub]), "vault_outline": (dict(file=str(hub)), ["--outline", hub])}
+    got = answers(*[call("%s %s" % (n, k), n, **a, **({} if k is None else {"limit": k})) for n, (a, _) in pairs.items() for k in (None, 0, 3)])
+    same = {"%s %s" % (n, k): t.glance(*c, *([] if k is None else ["--limit", k]), code=None).out for n, (_, c) in pairs.items() for k in (None, 0, 3)}
+    t.check("AGT-MCP-30", all(got[k] == (False, text) for k, text in same.items()) and all('"total":' in text for k, text in same.items() if k.endswith("3"))
+            and all(len(text.encode()) <= 4 * 4000 for k, text in same.items() if k.endswith("None")), [k for k in same if got[k][1] != same[k]])
+    got = answers(*[call("%s %s" % (n, k), n, limit=k, **a) for n, (a, _) in pairs.items() for k in (-1, 1.5, "3", None)])
+    t.check("AGT-MCP-31", all(err is (not k.endswith("None")) and (not err or "limit must be a whole number, 0 or more" in text)
+                              for k, (err, text) in got.items()) and all(got[n + " None"][1] == same[n + " None"] for n in pairs))
+
+    # What a name means, and the refusal when it means several things, is the command line's answer.
+    t.note("twins/a/status.md", "# S\n\n## Now\n\n### Open\n\none\n\n## Then\n\n### Open\n\ntwo\n")
+    t.note("twins/b/status.md", "# S\n\n[[status]]\n")
+    twins, one = str(t.dir / "twins"), str(t.dir / "twins/a/status.md")
+    pairs = [(("vault_backlinks", dict(dir=twins, note=n)), ("--backlinks", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_neighbors", dict(dir=twins, note=n)), ("--neighbors", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_section", dict(file=one, heading=h)), ("--section", "%s#%s" % (one, h))) for h in ("Open", "Then > Open")]
+    got = answers(*[call(i, tool, **a) for i, ((tool, a), _) in enumerate(pairs)])
+    cli = [t.glance(*argv, code=None) for _, argv in pairs]
+    before = open(one).read()
+    edits = answers(*[call(h, "vault_edit", file=one, heading=h, op="replace", text="new") for h in ("Open", "Then > Open")])
+    t.check("AGT-MCP-40", all(got[i] == (r.code == 1, r.out) for i, r in enumerate(cli)) and [r.code for r in cli] == [1, 0] * 3
+            and edits["Open"][0] and not edits["Then > Open"][0] and open(one).read().rstrip() == before.replace("two", "new").rstrip(), got)
