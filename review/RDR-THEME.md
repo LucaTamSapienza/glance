@@ -14,13 +14,14 @@ Basis: docs/specs/2026-06-17-theme-picker-design.md and 2026-06-17-themes-design
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest). [gap] marks behaviour the judgment asks for and glance does not have yet.
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill. [manual] ones need `verify-glance`.
 
-- RDR-THEME-1 [manual]  `glance --list-themes` prints the twelve names including `auto-dark` and `auto-light`.
-- RDR-THEME-2 [manual]  `glance --theme nord FILE` opens with that palette.
-- RDR-THEME-3 [manual]  `T` recolours the page live while browsing; Enter keeps it and writes it to the config; `Esc` reverts. ("the page changes colour as I go")
-- RDR-THEME-4 [manual]  A `theme =` line in `~/.config/glance/config` is used at start, and a `[theme:mine]` section defines a custom palette.
-- RDR-THEME-5 [manual]  An unknown theme name opens with the automatic theme and no error screen.
-- RDR-THEME-6 [manual]  `auto` picks the dark or light palette to match the terminal background.
+- RDR-THEME-1  `glance --list-themes` prints the twelve names including `auto-dark` and `auto-light`.
+- RDR-THEME-2  `glance --theme nord FILE` opens with that palette.
+- RDR-THEME-3  `T` recolours the page live while browsing; Enter keeps it and writes it to the config; `Esc` reverts. ("the page changes colour as I go")
+- RDR-THEME-4  A `theme =` line in `~/.config/glance/config` is used at start, and a `[theme:mine]` section defines a custom palette.
+- RDR-THEME-5  An unknown theme name opens with the automatic theme and no error screen.
+- RDR-THEME-6  `auto` picks the dark or light palette to match the terminal background.
 - RDR-THEME-7 [manual]  With `keyboard = enhanced` Option and Cmd chords move the cursor, and quitting leaves no stray escape sequences in either mode.
-- RDR-THEME-8 [manual]  Picking a theme keeps the comments and custom themes in the config file. ("wipes something else in my config file")
+- RDR-THEME-8  Picking a theme keeps the comments and custom themes in the config file. ("wipes something else in my config file")
+- RDR-THEME-9  When the config file cannot be read, picking a theme says it could not be saved and leaves the file alone. ("wipes something else in my config file")

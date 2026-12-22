@@ -1830,12 +1830,19 @@ static int save_default_theme(const char *name) {
 
     char *existing = NULL; size_t elen = 0;
     FILE *f = fopen(path, "rb");
-    if (f) { existing = read_file(f, &elen); fclose(f); }
-    char out[8192];
-    int n = theme_config_set_default(existing ? existing : "", name, out, sizeof out);
-    free(existing);
-    if (n < 0) return -1;
-    return atomic_write(path, out, (size_t)n);
+    if (!f && errno != ENOENT) return -1;    /* there, but unreadable: do not replace it */
+    if (f) {
+        existing = read_file(f, &elen);
+        int bad = !existing || ferror(f);
+        fclose(f);
+        if (bad) { free(existing); return -1; }
+    }
+    size_t cap = elen + 256;
+    char *out = malloc(cap);
+    int n = out ? theme_config_set_default(existing ? existing : "", name, out, cap) : -1;
+    int rc = n < 0 ? -1 : atomic_write(path, out, (size_t)n);
+    free(existing); free(out);
+    return rc;
 }
 
 /* Open the theme picker, remembering the current theme so Esc can revert. */
