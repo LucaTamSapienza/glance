@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — Search is measured with questions, and words are matched loosely
+
+46 questions with one checkable answer each, written from random sections of two real vaults (824 and 439 notes; private, so not in this repo), showed glance no better than plain BM25: 27 answers at 2,000 tokens and 31 at 4,000. Now 33 and 37. Tuned on 24 of them; on the 22 kept apart 12 became 14 and 14 became 17. Rewriting the vaults (note names in headings, one note per section) gained one or two, so notes keep their form and the search adapts. Endings are cut by a two-line rule and not a real stemmer: it needs no language detection.
+
 ## 2026-12-22 — MCP tools keep to one folder, by default the one glance starts in
 
 Luca's word ("ok" to the default). An agent reads notes it did not write, and a note can talk it into opening something else, so the limit is the server's and not the agent's. `--root DIR` names the folder and relative paths start there. A path is followed through its links and then compared by the identity of its folders, not by its spelling, which `..`, case and `/tmp` would fool. `vault_seed` is refused when the repository starts above the folder, rather than seeded somewhere else. Started in `/`, as Claude Desktop does, it refuses to run without `--root` (Luca, same day), because that default would be no limit at all; `--root /` is a choice and stays possible. The cost: a server started in one project no longer reaches a vault elsewhere without `--root`. The command line has no such limit: there the person, or the agent's own shell permissions, decides.

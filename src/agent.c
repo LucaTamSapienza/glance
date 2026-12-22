@@ -565,7 +565,7 @@ static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor,
 
 /* Share of a budget, as a divisor, that the list of left-out sections may take
  * from the sections that fit. */
-#define CTX_MANIFEST_SHARE 5
+#define CTX_MANIFEST_SHARE 12
 /* Cost of a part that could not be rendered: no budget takes it. */
 #define CTX_NO_COST ((size_t)-1)
 
@@ -674,6 +674,21 @@ static CtxPlan pack_bundle(const CtxCand *cand, int ncand, const size_t *list_co
     return plan;
 }
 
+/* Index a section as document `id`: its text and what it stands under, the note's path and
+ * the headings above heading `h` (-1 for none), because a section seldom repeats them. */
+static void index_section(Bm25 *ix, int id, const char *note, const TOC *t, int h, const char *text) {
+    char *all = NULL;
+    size_t n = 0;
+    FILE *f = text ? open_memstream(&all, &n) : NULL;
+    if (!f) return;
+    fprintf(f, "%.*s\n", (int)(strlen(note) - 3), note);          /* without its .md */
+    for (int i = h - 1, level = h < 0 ? 0 : t->v[h].level; i >= 0; i--)
+        if (t->v[i].level < level) { fprintf(f, "%s\n", t->v[i].title); level = t->v[i].level; }
+    fputs(text, f);
+    if (fclose(f) == 0) bm25_add(ix, id, all, n);
+    free(all);
+}
+
 int agent_context(const char *dir, const char *query, size_t budget, int semantic) {
     DIR *probe = opendir(dir);
     if (!probe) return no_vault();
@@ -706,14 +721,14 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
             char *abst = section_abstract(d, 0, first_h);
             int id = nsec;
             sec_push(&sec, &nsec, &cap, k, strdup(""), full, abst);
-            bm25_add(ix, id, full, strlen(full));
+            index_section(ix, id, files.v[k], &t, -1, full);
         }
         for (int i = 0; i < t.n; i++) {
             char *full = section_text(d, t.v[i].line, t.v[i].end);
             char *abst = section_abstract(d, t.v[i].line, t.v[i].end);
             int id = nsec;
             sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, abst);
-            bm25_add(ix, id, full, strlen(full));
+            index_section(ix, id, files.v[k], &t, i, full);
         }
         toc_free(&t);
         doc_free(d);

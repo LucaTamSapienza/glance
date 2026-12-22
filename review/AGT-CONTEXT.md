@@ -24,3 +24,7 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-8  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget; only an answer without sections, the least glance can print, may exceed a budget smaller than itself. ("the receipt has to match it")
 - AGT-CONTEXT-9  A budget too small for any match says so instead of `no results`, and still accounts for every match. ("dropped without being listed")
 - AGT-CONTEXT-10  A section that matches is returned whole at every budget its answer fits in, never refused as too large, and among equal sections a larger budget never returns fewer.
+- AGT-CONTEXT-11  Case, accents and a last vowel or plural do not hide an answer: "Qualita", "qualità" typed either way and "gara" for "gare" find it, and so does a word in Greek, Cyrillic or Chinese. ("whether the right section is there, near the top")
+- AGT-CONTEXT-12  Words that only hold the question together ("dove", "what", "is") find nothing by themselves while it has others, and a question made only of them is still looked up. ("whether the right section is there, near the top")
+- AGT-CONTEXT-13  A section is found also by the name and folder of its note and by the headings above it. ("whether the right section is there, near the top")
+- AGT-CONTEXT-14  Two sections of the note that answers best come before much weaker matches in other notes, while equal matches come from different notes first. ("whether the right section is there, near the top")

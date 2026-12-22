@@ -8,7 +8,7 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 12 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 278 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
+Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 12 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 282 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
 
 Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: releases behind the gate, splitting `tui.c`. Done: MCP tools that keep to one folder (`glance mcp --root DIR`, `fence.c`), fuzzed with hostile paths; one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
 
@@ -93,6 +93,8 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## Open
 
+- **MCP, what agents ask for (2026-12-22):** Claude, Codex and Gemini used the tools on brains of 600 to 824 notes and agree on, in order: (1) search, done (`terms.c`, soft diversity); (2) reads that keep the Markdown (`[t](u)` and `[[x]]` lose their target, a table can cost more than its source); (3) creating a note, YAML lists in `vault_set_frontmatter`, refusing an edit of a section that changed since it was read; (4) names that mean several things: `[[status]]` leads to another folder's note even with one beside it, `vault_neighbors` picks one of many silently, a repeated heading cannot be edited; (5) limits on `vault_graph`, `vault_doctor`, `vault_backlinks` (647,000 tokens for one graph); (6) filters by folder and frontmatter, with status and date on every chunk so that a superseded decision is seen as such; (7) `![[embeds]]` are not links to the parser, so the doctor misses broken ones.
+
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
 - **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; hard links break on save; `glance mcp` checks a path and then opens it, so a program that swaps a link in between could lead it out of its folder.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
@@ -107,9 +109,8 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   panels 256, 16 image planes).
 - **Agent-side:** the token receipt is a heuristic (`max(bytes/4, words)`) —
   a real tokenizer or a calibration would make the saved-% exact; the MCP
-  server advertises only `tools` (no `resources`/`prompts`); BM25 terms are
-  ASCII-only, so non-ASCII text is invisible to the lexical tier (the
-  `Embedder` seam is the planned way out); with `--semantic` nearly every
+  server advertises only `tools` (no `resources`/`prompts`); a question in
+  one language does not find an answer in the other; with `--semantic` nearly every
   section scores > 0, inflating `truncated_more`; `HL_TYPE` is never
   emitted (every `LangSpec.ty` is NULL) though every theme defines its color;
   brain-scaffold phase 2 is open — the plugin skill that executes seed's
