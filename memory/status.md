@@ -23,7 +23,7 @@ languages; bordered aligned tables; inline images with clipboard-image paste
 offset-based reader↔editor cursor sync; piped stdin renders to stdout;
 punctuation-aware word motion in editor **and** Reader; `keyboard = enhanced`
 opt-in (kitty protocol) with a stack-clearing teardown ([[lessons]]); HTML
-export (`glance-render --html`) and PDF via a detected converter
+export (`glance-render --html`), images embedded in the page, and PDF via a detected converter
 (`glance --export`).
 
 **Native macOS preview** (2026-09-16, PR #27): `glance FILE --ui` /

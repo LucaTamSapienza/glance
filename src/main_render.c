@@ -10,6 +10,7 @@
  */
 #include "render.h"
 #include "doc_html.h"
+#include "html_images.h"
 #include "theme.h"
 #include "util.h"
 
@@ -87,7 +88,7 @@ int main(int argc, char **argv) {
         f = fopen(argv[optind], "rb");
         if (!f) { perror(argv[optind]); return 1; }
         snprintf(dirbuf, sizeof dirbuf, "%s", argv[optind]);
-        base = dirname(dirbuf);   /* resolve relative image paths for sizing */
+        base = dirname(dirbuf);   /* resolve relative image paths */
     }
 
     size_t len = 0;
@@ -104,6 +105,7 @@ int main(int argc, char **argv) {
         }
         char *html = md_to_html(src, len, theme, title);
         free(src);
+        if (html) html = html_embed_images(html, base);
         if (!html) { fprintf(stderr, "html render failed\n"); return 1; }
         fputs(html, stdout);
         free(html);

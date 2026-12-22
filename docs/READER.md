@@ -143,13 +143,19 @@ anywhere in the tree. No `--init`, no index file.
 
 glance owns the renderer, so it can emit a **self-contained, themed HTML page**
 (semantic and reflowable, with the same syntax-highlighted code as the terminal —
-no JavaScript, no CDN):
+no JavaScript, no CDN, and the images are inside the page, so one file is all you
+send):
 
 ```sh
 glance-render --html notes.md > notes.html          # HTML to stdout
 glance --export notes.md                            # writes notes.html
 glance --export notes.md out.pdf                    # PDF (OUT ending in .pdf)
 ```
+
+Images are embedded whether written as `![alt](pic.png)` or as an `<img>` tag. A
+remote image keeps its URL, because glance does not go online for you, and so does a
+file that is missing or is not really an image; each one is named on stderr. The
+page grows by about a third more than the size of its images.
 
 PDF is produced by handing the HTML to the first converter found —
 **weasyprint**, **wkhtmltopdf**, or headless **Chrome/Chromium**; if none is

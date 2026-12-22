@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — An exported page carries its images
+
+Luca's answer to one of the two questions the stand-in left open: one file must be enough to send. `html_images.c` rewrites the finished page instead of the Markdown sink, so raw `<img>` tags are covered and the native preview, which shares the sink, still loads files. The type comes from the content, never the name, so a note cannot carry a private file into a page someone shares. Remote images stay links: glance does not go online on its own. How frontmatter should look in the Reader is still unanswered.
+
 ## 2026-12-21 — The receipt bills everything printed; ambiguity and unsaved edits are refused
 
 Luca's answers to the first gaps. (1) `used_tokens` now covers the whole `--context` line, JSON included, and the budget holds against that; before, 396 reported tokens cost about 2,200, nearly all of it the list of left-out sections. The list gets a fifth of the budget and names the best; `truncated_more` counts the rest, so nothing goes unmentioned. The price: a 400-token budget carries less text than it seemed to. (2) `Ctrl-C` with unsaved edits refuses like `:q`, and only closes an open prompt or panel; `tty_keys_raw` takes over line signals on every notcurses, so `Ctrl-Z` no longer suspends. (3) No match says `no results`, in the Reader and to the agent, distinct from a budget too small for any match. The packer renders, measures and packs again until the line fits, so no fixed allowance is wasted. An edit under a heading that appears twice is refused with the line numbers: the rendered document says which headings match, and the raw source also bounds a section, because the renderer shows neither dash-underlined nor empty headings and `replace` must not run past them; this follows STRATEGY.md's "rejected rather than guessed".
