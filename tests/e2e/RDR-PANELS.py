@@ -13,7 +13,7 @@ def legend(ui):
 def run(t):
     with Tui(t, NOTE, size=(80, 30)) as ui:
         full = ui.body
-        ui.keys("?").until(legend)
+        ui.keys("?").until(lambda u: legend(u) and "close" in legend(u)[-1])   # the last row drawn
         text = "".join(l[:50] for l in ui.lines[2:8]).split()
         t.check("RDR-PANELS-1", bool(legend(ui)) and text[:16] == ("line 0 " + "word " * 14).split()
                 and max(len(l[:50].rstrip()) for l in ui.lines[2:8]) <= 50 and "close" in legend(ui)[-1])
