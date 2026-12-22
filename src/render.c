@@ -732,6 +732,23 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     return 0;
 }
 
+/* A link target or image source from md4c, with its character references decoded
+ * (`?a=1&amp;b=2`), or NULL when it is empty. */
+static char *attr_dup(const MD_ATTRIBUTE *a) {
+    char *out = a->size ? malloc(a->size + 1) : NULL;
+    size_t o = 0;
+    for (int i = 0; out && a->substr_offsets[i] < a->size; i++) {
+        const char *s = a->text + a->substr_offsets[i];
+        size_t n = a->substr_offsets[i+1] - a->substr_offsets[i], got = 0;
+        char dec[4];
+        if (a->substr_types[i] == MD_TEXT_ENTITY) got = u8_entity(s, n, dec);
+        memcpy(out + o, got ? dec : s, got ? got : n);
+        o += got ? got : n;
+    }
+    if (out) out[o] = '\0';
+    return out;
+}
+
 /* Open an inline span: push the style and apply the span's emphasis/colour. */
 static int cb_enter_span(MD_SPANTYPE type, void *detail, void *ud) {
     R *r = ud;
@@ -749,21 +766,21 @@ static int cb_enter_span(MD_SPANTYPE type, void *detail, void *ud) {
         case MD_SPAN_A: {
             MD_SPAN_A_DETAIL *d = detail;
             free(r->cur_link);
-            r->cur_link = d->href.size ? strndup(d->href.text, d->href.size) : NULL;
+            r->cur_link = attr_dup(&d->href);
             r->cur.underline = 1; r->cur.has_fg = 1; r->cur.fg = link_fg(r->theme);
             break;
         }
         case MD_SPAN_WIKILINK: {
             MD_SPAN_WIKILINK_DETAIL *d = detail;
             free(r->cur_link);
-            r->cur_link = d->target.size ? strndup(d->target.text, d->target.size) : NULL;
+            r->cur_link = attr_dup(&d->target);
             r->cur.underline = 1; r->cur.has_fg = 1; r->cur.fg = link_fg(r->theme);
             break;
         }
         case MD_SPAN_IMG: {
             MD_SPAN_IMG_DETAIL *d = detail;
             free(r->img_src);
-            r->img_src = d->src.size ? strndup(d->src.text, d->src.size) : NULL;
+            r->img_src = attr_dup(&d->src);
             r->img_alt_len = 0;
             r->in_image = 1;        /* alt text now flows into img_alt, not the line */
             break;
@@ -808,6 +825,9 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
             if (r->in_code && r->code_line_src == 0) r->code_line_src = sl;
         }
     }
+    char dec[4];
+    size_t got = type == MD_TEXT_ENTITY ? u8_entity(text, size, dec) : 0;
+    if (got) { text = dec; size = (MD_SIZE)got; }   /* an unknown name stays as typed */
     if (r->in_image) {   /* an image's alt text: collect it, don't lay it out */
         if (type == MD_TEXT_NORMAL || type == MD_TEXT_ENTITY || type == MD_TEXT_CODE)
             img_alt_append(r, text, size);

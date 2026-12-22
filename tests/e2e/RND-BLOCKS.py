@@ -98,3 +98,6 @@ def run(t):
     tl = [l.strip(" │") for l in plain(tags).split("\n") if l.strip()]
     t.check("RND-BLOCKS-17", tl[:4] == ["run <name> now a<br>b", "<div>", "kept words", "</div>"] and "<id>" in tl
             and tl[-1] == "end" and "2" in style_of(tags, "<name>").split(";"), tl)
+
+    refs = plain(t.render("-w", 60, stdin="R&amp;D &lt;b&gt; &egrave; &#8212; &#x41; &nope; end\n\n| a &gt; b |\n|---|\n| c |\n\n![x &amp; y](no.png)\n").out)
+    t.check("RND-BLOCKS-18", refs.split("\n")[0] == "R&D <b> è — A &nope; end" and "│ a > b │" in refs and "▦ x & y" in refs, refs[:200])

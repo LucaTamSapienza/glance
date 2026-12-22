@@ -107,6 +107,68 @@ char *u8_clean(const char *s, size_t n, size_t *out_len) {
     return out;
 }
 
+/* Names of the character references for U+00A0 to U+00FF, in order. */
+static const char *const latin1_names[96] = {
+    "nbsp", "iexcl", "cent", "pound", "curren", "yen", "brvbar", "sect", "uml", "copy",
+    "ordf", "laquo", "not", "shy", "reg", "macr", "deg", "plusmn", "sup2", "sup3", "acute",
+    "micro", "para", "middot", "cedil", "sup1", "ordm", "raquo", "frac14", "frac12",
+    "frac34", "iquest", "Agrave", "Aacute", "Acirc", "Atilde", "Auml", "Aring", "AElig",
+    "Ccedil", "Egrave", "Eacute", "Ecirc", "Euml", "Igrave", "Iacute", "Icirc", "Iuml",
+    "ETH", "Ntilde", "Ograve", "Oacute", "Ocirc", "Otilde", "Ouml", "times", "Oslash",
+    "Ugrave", "Uacute", "Ucirc", "Uuml", "Yacute", "THORN", "szlig", "agrave", "aacute",
+    "acirc", "atilde", "auml", "aring", "aelig", "ccedil", "egrave", "eacute", "ecirc",
+    "euml", "igrave", "iacute", "icirc", "iuml", "eth", "ntilde", "ograve", "oacute",
+    "ocirc", "otilde", "ouml", "divide", "oslash", "ugrave", "uacute", "ucirc", "uuml",
+    "yacute", "thorn", "yuml",
+};
+/* The other names people type: punctuation, arrows, mathematics and Greek. */
+static const struct { const char *name; uint16_t cp; } entity_names[] = {
+    {"quot",0x22}, {"amp",0x26}, {"lt",0x3C}, {"gt",0x3E}, {"apos",0x27}, {"OElig",0x152},
+    {"oelig",0x153}, {"Scaron",0x160}, {"scaron",0x161}, {"ensp",0x2002}, {"emsp",0x2003},
+    {"thinsp",0x2009}, {"zwnj",0x200C}, {"zwj",0x200D}, {"ndash",0x2013}, {"mdash",0x2014},
+    {"lsquo",0x2018}, {"rsquo",0x2019}, {"sbquo",0x201A}, {"ldquo",0x201C},
+    {"rdquo",0x201D}, {"bdquo",0x201E}, {"dagger",0x2020}, {"Dagger",0x2021},
+    {"bull",0x2022}, {"hellip",0x2026}, {"permil",0x2030}, {"prime",0x2032},
+    {"Prime",0x2033}, {"lsaquo",0x2039}, {"rsaquo",0x203A}, {"euro",0x20AC},
+    {"trade",0x2122}, {"larr",0x2190}, {"uarr",0x2191}, {"rarr",0x2192}, {"darr",0x2193},
+    {"harr",0x2194}, {"rArr",0x21D2}, {"lArr",0x21D0}, {"hArr",0x21D4}, {"forall",0x2200},
+    {"part",0x2202}, {"exist",0x2203}, {"empty",0x2205}, {"nabla",0x2207}, {"isin",0x2208},
+    {"notin",0x2209}, {"ni",0x220B}, {"prod",0x220F}, {"sum",0x2211}, {"minus",0x2212},
+    {"radic",0x221A}, {"infin",0x221E}, {"cap",0x2229}, {"cup",0x222A}, {"int",0x222B},
+    {"there4",0x2234}, {"sim",0x223C}, {"cong",0x2245}, {"asymp",0x2248}, {"ne",0x2260},
+    {"equiv",0x2261}, {"le",0x2264}, {"ge",0x2265}, {"sub",0x2282}, {"sup",0x2283},
+    {"oplus",0x2295}, {"otimes",0x2297}, {"perp",0x22A5}, {"sdot",0x22C5}, {"loz",0x25CA},
+    {"spades",0x2660}, {"clubs",0x2663}, {"hearts",0x2665}, {"diams",0x2666},
+    {"check",0x2713}, {"cross",0x2717}, {"Alpha",0x391}, {"Beta",0x392}, {"Gamma",0x393},
+    {"Delta",0x394}, {"Epsilon",0x395}, {"Zeta",0x396}, {"Eta",0x397}, {"Theta",0x398},
+    {"Iota",0x399}, {"Kappa",0x39A}, {"Lambda",0x39B}, {"Mu",0x39C}, {"Nu",0x39D},
+    {"Xi",0x39E}, {"Omicron",0x39F}, {"Pi",0x3A0}, {"Rho",0x3A1}, {"Sigma",0x3A3},
+    {"Tau",0x3A4}, {"Upsilon",0x3A5}, {"Phi",0x3A6}, {"Chi",0x3A7}, {"Psi",0x3A8},
+    {"Omega",0x3A9}, {"alpha",0x3B1}, {"beta",0x3B2}, {"gamma",0x3B3}, {"delta",0x3B4},
+    {"epsilon",0x3B5}, {"zeta",0x3B6}, {"eta",0x3B7}, {"theta",0x3B8}, {"iota",0x3B9},
+    {"kappa",0x3BA}, {"lambda",0x3BB}, {"mu",0x3BC}, {"nu",0x3BD}, {"xi",0x3BE},
+    {"omicron",0x3BF}, {"pi",0x3C0}, {"rho",0x3C1}, {"sigmaf",0x3C2}, {"sigma",0x3C3},
+    {"tau",0x3C4}, {"upsilon",0x3C5}, {"phi",0x3C6}, {"chi",0x3C7}, {"psi",0x3C8},
+    {"omega",0x3C9},
+};
+
+size_t u8_entity(const char *s, size_t n, char out[4]) {
+    uint32_t cp = 0;
+    if (n < 4 || s[0] != '&' || s[n-1] != ';') return 0;
+    if (s[1] == '#') {
+        int hex = s[2] == 'x' || s[2] == 'X';
+        cp = (uint32_t)strtoul(s + 2 + hex, NULL, hex ? 16 : 10);   /* the parser caps the digits */
+        if (cp == '\n' || cp == '\t' || cp == '\r') cp = ' ';
+        cp = cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0xFFFD : printable(cp);
+        return (size_t)u8_encode(cp, out);
+    }
+    for (size_t i = 0; !cp && i < 96; i++)
+        if (!strncmp(latin1_names[i], s + 1, n - 2) && !latin1_names[i][n-2]) cp = 0xA0 + (uint32_t)i;
+    for (size_t i = 0; !cp && i < sizeof entity_names / sizeof *entity_names; i++)
+        if (!strncmp(entity_names[i].name, s + 1, n - 2) && !entity_names[i].name[n-2]) cp = entity_names[i].cp;
+    return cp ? (size_t)u8_encode(cp, out) : 0;
+}
+
 /* Walk the span codepoint by codepoint, up to `cols` terminal columns. A lead
  * byte without its full sequence counts one column and a stray continuation
  * byte none, the same as u8_width, so malformed input never widens a line.
