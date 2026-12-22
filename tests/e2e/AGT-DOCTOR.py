@@ -52,3 +52,22 @@ def run(t):
     before = state()
     r = t.glance("--doctor", t.dir / "x", code=None)
     t.check("AGT-DOCTOR-7", r.code == 2 and state() == before)
+
+    t.note("y/a.md", "# A\n\nWe mark with `TODO:` here. METODO: uno.\n\n    TODO: indented code\n\n- ```\n  TODO: in a list\n  ```\n\n[[b]]\n")
+    t.note("y/b.md", "# B\n\n[[a]] <!-- TODO: hidden -->\n\n- FIXME(luca): item\n")
+    rep = t.glance("--doctor", t.dir / "y", code=None).json()
+    t.check("AGT-DOCTOR-8", note(rep, "a.md")["todos"] == 0 and note(rep, "b.md")["todos"] == 2)
+
+    t.note("z/a.md", "# A\n\n[b](my%20note.md#top) and [c](sub/my%20note.md)\n")
+    t.note("z/my note.md", "# B\n\n[[a]]\n")
+    t.note("z/sub/my note.md", "# C\n\n[gone](no%20note.md)\n")
+    rep = t.glance("--doctor", t.dir / "z", code=None).json()
+    t.check("AGT-DOCTOR-9", note(rep, "a.md")["dangling"] == [] and note(rep, "sub/my note.md")["inbound"] == 1
+            and note(rep, "sub/my note.md")["dangling"] == ["no%20note.md"])
+
+    # Reading the folder again for every link took 10 s here.
+    for i in range(500):
+        t.note("many/d%d/n%d.md" % (i % 20, i), "# N\n\n" + " ".join("[[n%d]]" % ((i * 7 + k * 13) % 500) for k in range(10)))
+    start = time.time()
+    rep = t.glance("--doctor", t.dir / "many").json()
+    t.check("AGT-DOCTOR-10", time.time() - start < 4 and rep["summary"]["notes"] == 500 and note(rep, "d0/n0.md")["inbound"] == 9)
