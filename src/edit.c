@@ -104,6 +104,55 @@ static int blank_src(const char *s, size_t n) {
     return 1;
 }
 
+/* A piece of text, without the blank lines around it. */
+typedef struct { const char *s; size_t n; } Span;
+
+/* The span of n bytes at s without the blank lines before and after its text, and without
+ * the line ending after it. */
+static Span core(const char *s, size_t n) {
+    size_t a = 0;
+    for (size_t i = 0; i < n && strchr(" \t\r\n", s[i]) && s[i]; i++) if (s[i] == '\n') a = i + 1;
+    size_t e = n;
+    while (e > a && s[e-1] && strchr(" \t\r\n", s[e-1])) e--;
+    const char *nl = memchr(s + e, '\n', n - e);       /* blanks at the end of a line are text */
+    if (e > a) { e = nl ? (size_t)(nl - s) : n; if (nl && e > a && s[e-1] == '\r') e--; }
+    return (Span){ s + a, e - a };
+}
+
+/* How many bytes of `t` say the same as all of `s`, whatever the line endings of the two,
+ * up to the end of a line of `t`; 0 when it does not start so. */
+static size_t same_start(Span t, Span s) {
+    size_t i = 0, k = 0;
+    while (k < s.n) {
+        if (s.s[k] == '\r' && k + 1 < s.n && s.s[k+1] == '\n') { k++; continue; }
+        if (i + 1 < t.n && t.s[i] == '\r' && t.s[i+1] == '\n') { i++; continue; }
+        if (i == t.n || t.s[i++] != s.s[k++]) return 0;
+    }
+    return i == t.n || t.s[i] == '\n' || t.s[i] == '\r' ? i : 0;
+}
+
+/* Write the document with `text` in place of the body [from,to) of the section whose heading
+ * starts at `head`. The blank lines around the old body stay, or one is made. The text may
+ * bring the heading along, as the section is read: the same line again could not be part of
+ * the body, because it would start another section. Returns 0 / -1. */
+static int replace_body(Buf *b, const char *src, size_t head, size_t from, size_t to, size_t len, const char *text) {
+    Span old = core(src + from, to - from), new = core(text, strlen(text));
+    size_t title = same_start(new, core(src + head, from - head));
+    if (title) new = core(new.s + title, new.n - title);
+    if (same_start(new, old) == new.n && (old.n || !new.n)) return buf_add(b, src, len);
+
+    size_t at = (size_t)(old.s - src), rest = at + old.n;
+    while (rest < to && src[rest-1] != '\n' && old.n) rest++;       /* past its line ending */
+    if (buf_add(b, src, at) || (b->p[at-1] != '\n' && buf_str(b, b->eol)) || (at == from && buf_str(b, b->eol))) return -1;
+    char *body = malloc(new.n + 1);
+    if (!body) return -1;
+    memcpy(body, new.s, new.n);
+    body[new.n] = '\0';
+    int bad = buf_text(b, body) || (new.n && buf_str(b, b->eol)) || (rest == to && buf_str(b, b->eol));
+    free(body);
+    return bad || buf_add(b, src + rest, len - rest) ? -1 : 0;
+}
+
 /* Which headings match the anchor. A match by text outranks matches by slug only. */
 static void match_heads(const Head *h, int n, const char *anchor, EditMatch *m, int *target) {
     int best = 0;
@@ -143,21 +192,23 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     if (!L) return NULL;
     if (end > nline) end = nline;
 
-    /* The line index before which the payload is inserted, and the body range
-     * that REPLACE drops. A title underlined with === occupies tspan (2) lines. */
+    /* The line index before which the payload is inserted. A title underlined with ===
+     * occupies tspan (2) lines. */
     int insert_at = (op == EDIT_INSERT) ? target + tspan
                   : (op == EDIT_BEFORE) ? target : end;           /* APPEND uses end */
-    int drop_from = -1, drop_to = -1;
-    if (op == EDIT_REPLACE) { drop_from = target + tspan; drop_to = end; insert_at = target + tspan; }
 
     Buf b = { .eol = doc_eol(src, len) };
     int ok = 0;
-    for (int i = 0; i <= nline; i++) {
+    if (op == EDIT_REPLACE) {
+        int body = target + tspan;
+        size_t head = L[target].off, from = body < nline ? L[body].off : len, to = end < nline ? L[end].off : len;
+        if (replace_body(&b, src, head, from, to, len, text)) goto done;
+    }
+    for (int i = 0; op != EDIT_REPLACE && i <= nline; i++) {
         if (i == insert_at) {
             if (emit_block(&b, text)) goto done;
         }
         if (i == nline) break;
-        if (op == EDIT_REPLACE && i >= drop_from && i < drop_to) continue;   /* drop old body */
         if (buf_add(&b, src + L[i].off, L[i].full)) goto done;
     }
     ok = 1;

@@ -71,9 +71,9 @@ section.
 
 | Tool | Arguments | Returns |
 |------|-----------|---------|
-| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
-| `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt and `rev`, the revision of the whole note; `found` is false when the heading is missing. A heading's exact text wins over its slug |
-| `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
+| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; a `section` chunk is the note's own lines, an `abstract` is plain text without links; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
+| `vault_section`   | `file`, `heading?`        | one heading's subtree as the note's own lines, `start_line` to `end_line` of the file (from 1), + a token receipt and `rev`, the revision of the whole note; without `heading`, the whole file; `found` is false when the heading is missing. A heading's exact text wins over its slug |
+| `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, each heading with its `line` in the file (from 1), optional per-heading abstract in plain text |
 | `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
 | `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line |
 | `vault_since`     | `dir`, `since`            | notes modified after a Unix timestamp |
@@ -82,7 +82,7 @@ section.
 | `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_create`    | `file`, `text`            | a new note holding `text`, its last line ended, and the folders missing on the way; refuses a path where something is, a name that does not end in `.md`, and hidden names; returns its `rev` |
-| `vault_edit`      | `file`, `heading`, `text`, `op?`, `if_rev?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section and `rev`; refuses a heading that is missing or appears twice |
+| `vault_edit`      | `file`, `heading`, `text`, `op?`, `if_rev?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section and `rev`; `replace` keeps the heading, which `text` may bring along; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value`, `if_rev?` | set a YAML frontmatter key, saved atomically; `value` is text, a number, true, false or a JSON list of these; returns the new `rev` |
 
 ### Asking only some notes
@@ -119,6 +119,11 @@ corresponding `glance --…` command prints, so an agent can parse it directly.
   `-32603` no room for the answer. A tool that fails, or gets a missing or
   mistyped argument, answers with `isError: true` and the reason, and a mistyped
   write changes nothing.
+- **Text comes back as it is in the file:** a section keeps its links, markers, tables and
+  line endings, so what `vault_section` returns can be changed and given back to `vault_edit`
+  with `op` = replace; given back unchanged it leaves the file byte-identical. Only a byte
+  that is not UTF-8 cannot travel in JSON: it comes back as U+FFFD, so do not write such a
+  section back. A byte order mark is left out.
 - **Writes are surgical:** `vault_edit` / `vault_set_frontmatter` change a
   section or a frontmatter key in place (formatting preserved) and save
   atomically — the agent never rewrites a whole file. Writers of the same note take

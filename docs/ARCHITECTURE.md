@@ -20,7 +20,7 @@ src/
   doc_html.c     Markdown -> self-contained themed HTML (md4c SAX sink; reuses highlight.c)
   doc_cols.c     places in a Doc: character <-> screen column, Doc line <-> source line
   export.c       export a file to HTML, or PDF via a detected external converter
-  source.c       the one reading of a note: clean, fix up, parse; its list of headings
+  source.c       the one reading of a note: clean, fix up, parse; its headings and the lines of their sections
   preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, `---` under text stays a rule), never in code
   search.c       case-insensitive full-text search over a Doc
   toc.c          table of contents from the headings of a Doc
@@ -46,7 +46,7 @@ src/
   vault.c        vault scan + wikilink resolution (the folder is the vault)
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
   # agent-memory layer:
-  section.c      heading anchor -> subtree + abstract projection (bounded reads)
+  section.c      heading anchor -> subtree, in Doc and source lines, + abstract projection
   receipt.c      token-cost estimate + saved-% receipt
   bm25.c         Okapi BM25 lexical ranking index (the retrieval core)
   embed.c        embedding seam: Embedder interface + a hashing default + cosine
@@ -111,6 +111,10 @@ testdata/        sample.md showcase + an example vault/
   where its visible text is: a picture shows none. A heading in a quote or a list item
   belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
   reads them from the source as it is.
+- **An agent gets the file's own bytes.** A section goes out as `source_lines` of
+  `Head.line` to `Head.last`, never as drawn text, and JSON escapes its control characters
+  (`json_text`). What is searched stays the drawn text. Line numbers in an answer are lines
+  of the file, from 1.
 - **The renderer draws only from a clean copy.** `source_open` first copies the
   note through `u8_clean`, so no control byte, NUL or broken UTF-8 reaches a sink.
   Text that enters a run any other way (a decoded character reference) goes through

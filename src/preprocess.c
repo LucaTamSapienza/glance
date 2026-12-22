@@ -77,6 +77,7 @@ typedef struct {
     int fresh;                 /* no paragraph is open: the next line starts a block */
     int indented;              /* the last line was indented code */
     int began;                 /* the last line did not go on with a paragraph */
+    int held;                  /* how many of the blocks open above it the last line went on with */
     size_t body;               /* where its text starts, if it goes on with every open block, else 0 */
 } Blocks;
 
@@ -154,12 +155,14 @@ static int is_code(Blocks *b, const char *line, size_t n) {
     int left = (int)(hi - a.i), blank = left == 0;
     b->began = b->fresh;
     b->body = k == b->n ? a.i : 0;
+    b->held = k;
     if (k == b->n && b->fence) {
         if (a.indent < 4 && fence_at(s, (size_t)left, b->fence, b->fence_len)) { b->fence = 0; b->fresh = 1; }
         return 1;
     }
     if (blank) {
         while (k < b->n && b->item[k]) k++;           /* a blank line ends a quote, not a list */
+        b->held = k;
         if (k < b->n) { b->n = k; b->fence = 0; b->indented = 0; }
         b->fresh = 1;
         return b->indented;
@@ -167,7 +170,7 @@ static int is_code(Blocks *b, const char *line, size_t n) {
     int starts = a.indent < 4 && (*s == '>' || *s == '#' || item_marker(s, (size_t)left) ||
                                   is_thematic_break(s, (size_t)left) || fence_at(s, (size_t)left, 0, 0));
     if (k < b->n) {
-        if (!b->fresh && !starts && !b->fence) return 0;   /* the open paragraph runs on */
+        if (!b->fresh && !starts && !b->fence) { b->held = b->n; return 0; }   /* the open paragraph runs on */
         b->began = 1;
         b->n = k; b->fence = 0; b->indented = 0;
         b->fresh = 1;
@@ -285,13 +288,13 @@ static void map_push(int **map, size_t *n, size_t *cap, int src_line) {
 }
 
 char *preprocess(const char *src, size_t len, size_t *out_len,
-                 int **out_map, int **out_began, int *out_n) {
+                 int **out_map, int **out_began, int **out_held, int *out_n) {
     SB out = {0};
     Blocks blocks = { .fresh = 1 };
     int prev_nonblank = 0;
     size_t i = 0;
-    int *map = NULL, *began = NULL;
-    size_t mn = 0, mcap = 0, bn = 0, bcap = 0;
+    int *map = NULL, *began = NULL, *held = NULL;
+    size_t mn = 0, mcap = 0, bn = 0, bcap = 0, hn = 0, hcap = 0;
     int src_line = 0;                         /* 0-based original source line */
     while (i <= len) {
         size_t start = i;
@@ -312,9 +315,11 @@ char *preprocess(const char *src, size_t len, size_t *out_len,
             sb_putc(&out, '\n');
             map_push(&map, &mn, &mcap, src_line);   /* the inserted blank pp line */
             map_push(&began, &bn, &bcap, 1);
+            map_push(&held, &hn, &hcap, blocks.held);
         }
         map_push(&map, &mn, &mcap, src_line);       /* this source line's pp line */
         map_push(&began, &bn, &bcap, apart || blocks.began);
+        map_push(&held, &hn, &hcap, blocks.held);
 
         if (code) sb_putn(&out, line, llen);
         else      tighten_line(&out, line, llen);
@@ -329,8 +334,10 @@ char *preprocess(const char *src, size_t len, size_t *out_len,
     if (!out.data) out.data = calloc(1, 1);
     if (out_len) *out_len = out.len;
     if (bn != mn) { free(began); began = NULL; }        /* memory ran out */
+    if (hn != mn) { free(held); held = NULL; }
     if (out_map) *out_map = map; else free(map);
     if (out_began) *out_began = began; else free(began);
+    if (out_held) *out_held = held; else free(held);
     if (out_n) *out_n = (int)mn;
     return out.data;
 }

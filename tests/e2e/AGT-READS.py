@@ -121,4 +121,57 @@ def run(t):
 
     (t.dir / "wide.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x64\0\0\x03\xe8\x08\x02\0\0\0")
     text = [t.glance("--section", t.note("pic%s" % name, "# P\n\n![alt](%s)\n\nafter\n" % name)).json()["text"] for name in ("wide.png", "none.png")]
-    t.check("AGT-READS-21", text[0] == text[1] and "alt\n\nafter" in text[0], text)
+    t.check("AGT-READS-21", text == ["# P\n\n![alt](%s)\n\nafter\n" % name for name in ("wide.png", "none.png")], text)
+
+    # A section is the note's own lines: nothing is lost on the way out, or on the way back in.
+    front = "---\ntags: [x]\n---\n\nintro [a](u.md)\n\n"
+    parts = {"One": "# One\n\nsee [the *plan*](plan.md \"t\") and [[note#h|label]], **bold** `code` &amp; \\*\n",
+             "Table": "## Table\n| k | v |\n|---|:-:|\n| [x](y.md) | `z` |\n\n\n",
+             "Lists": "## Lists ##\n\n- a\n    - b\n\n      c  \n1) d\n\n",
+             "Fence": "## Fence\n\n```sh\n# not a heading\n```\n",
+             "Under Line": "Under\nLine\n=====\nx\n\n",
+             "Last": "## Last\n\n\u00e8 [r][1]\n\n[1]: http://e.com/a_b"}
+    ends = {"One": "Fence", "Under Line": "Last"}          # the last part each one holds, when not itself
+    wrong, back, lines = [], [], []
+    for eol in ("\n", "\r\n"):
+        whole = (front + "".join(parts.values())).replace("\n", eol).encode()
+        f = t.dir / ("own%d.md" % len(eol))
+        f.write_bytes(whole)
+        names = list(parts)
+        listed = {h["title"]: h["line"] for h in t.glance("--outline", f).json()}
+        for i, name in enumerate(names):
+            want = "".join(parts[n] for n in names[i:names.index(ends.get(name, name)) + 1]).replace("\n", eol)
+            s = t.glance("--section", "%s#%s" % (f, name)).json()
+            wrong += [] if s["text"] == want else [(name, s["text"], want)]
+            cut = b"".join(whole.splitlines(True)[s["start_line"] - 1:s["end_line"]])
+            lines += [] if cut == want.encode() and listed[name] == s["start_line"] else [(name, s["start_line"], s["end_line"], listed[name])]
+            title = 3 if name == "Under Line" else 1
+            for text in (want, want.strip(), "".join(want.splitlines(True)[title:]), want.replace("\r", "")):
+                r = t.glance("--edit", f, "replace", name, text)
+                back += [] if f.read_bytes() == whole and r.json()["section"] == want else [(name, text)]
+                f.write_bytes(whole)
+        s = t.glance("--section", f).json()
+        wrong += [] if s["text"].encode() == whole and s["start_line"] == 1 and s["end_line"] == len(whole.splitlines()) else [s]
+    t.check("AGT-READS-50", not wrong, wrong[:2])
+    t.check("AGT-READS-51", not back, back[:2])
+    t.check("AGT-READS-52", not lines, lines)
+
+    f = t.note("word.md", "# T\n\n\n## A\n\n\nsee [x](y.md) now\n\n- b\n\n\n\n## B\n\nb\n")
+    before = f.read()
+    t.glance("--edit", f, "replace", "A", t.glance("--section", "%s#A" % f).json()["text"].replace("now", "later"))
+    t.check("AGT-READS-53", f.read() == before.replace("now", "later"), f.read())
+
+    held = "# T\n\n> ## ![](p.png)\n> w1\n> ```\n> w2\n> ```\n\n- ## L\n  w3\n\n  ---\n- w4\n\n> ![](q.png)\n> ===\n> w5\nw6\n\nw7\n"
+    f = t.note("inner.md", held)
+    got = {a: t.glance("--section", "%s#%s" % (f, a)).json() for a in ("p.png", "L", "q.png")}
+    t.check("AGT-READS-54", {a: (s["start_line"], s["end_line"]) for a, s in got.items()} == {"p.png": (3, 7), "L": (9, 12), "q.png": (15, 18)}
+            and all(s["text"] == "".join(held.splitlines(True)[s["start_line"] - 1:s["end_line"]]) for s in got.values()), got)
+
+    wide = "# T\n\n## Prices\n\n| a | b |\n|---|---|\n" + "| x | y |\n" * 40 + "| %s | z |\n" % ("long " * 30) + "\n## Other\n\nw\n"
+    s = t.glance("--section", "%s#Prices" % t.note("prices.md", wide)).json()
+    est = lambda text: max(-(-len(text.encode()) // 4), len(text.split()))
+    t.check("AGT-READS-55", s["receipt"]["used_tokens"] == est(s["text"]) < s["receipt"]["raw_tokens"] == est(wide), s["receipt"])
+
+    raw = "# A\n\nx\0y \x1b[31m \x7f \u009b1m\n"
+    r = t.glance("--section", "%s#A" % t.note("control.md", raw))
+    t.check("AGT-READS-56", r.json()["text"] == raw and not any(c in r.out for c in "\0\x1b\x7f\u009b"), r.out)

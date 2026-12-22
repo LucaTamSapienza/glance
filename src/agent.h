@@ -12,7 +12,8 @@
  * without rendering or a server — just `glance --graph .`. The ones over a vault print
  * {ok:false,error} and return 1 when its folder cannot be read. */
 
-/* Print the heading outline of `src` as a JSON array of {level,title,line}. */
+/* Print the heading outline of `src` as a JSON array of {level,title,line}, the line
+ * being the heading's in the file, from 1. */
 void agent_outline(const char *src, size_t len);
 
 /* Like agent_outline, but bounded and richer: `depth` > 0 keeps only headings of
@@ -28,9 +29,9 @@ int agent_neighbors(const char *dir, const char *note, int depth);
 
 /* Print the section of `src` addressed by `anchor` (a heading text or slug; NULL
  * = whole document) as a JSON object {anchor,found[,rev,level,start_line,
- * end_line,text,receipt]}, where rev is the revision of the whole note, for a write that
- * must not undo somebody else's, and receipt accounts the section's tokens versus a whole-file
- * read. This is the token-cheap bounded read behind `glance --section`. */
+ * end_line,text,receipt]}: text is lines start_line to end_line of the file, from 1, as they are,
+ * and rev is the revision of the whole note, for a write that
+ * must not undo somebody else's, and receipt accounts their tokens versus a whole-file read. This is the token-cheap bounded read behind `glance --section`. */
 void agent_section(const char *src, size_t len, const char *anchor);
 
 /* Print the links in `src` as a JSON array of {target,wiki}. */
@@ -96,7 +97,8 @@ int agent_graph(const char *dir);
  * rank note sections (BM25 + a graph prior; with `semantic`, fused with an
  * embedding cosine), select under `budget` tokens (0 = no cap), and print
  * {query,budget_tokens,semantic,chunks,truncated,receipt} as JSON. `chunks` are
- * the included sections (full or, coarse-to-fine, abstract); `truncated` names the
+ * the included sections (whole, as the note's own lines, or, coarse-to-fine, an abstract
+ * in plain text); `truncated` names the
  * best sections left out and `truncated_more` counts the others. The budget and the
  * receipt cover the whole printed line; one too small for the bare frame yields no
  * chunks and a receipt above it. With no chunks, `message` says why. A chunk carries what

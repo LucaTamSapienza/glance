@@ -255,3 +255,11 @@ def run(t):
     second, _ = t.tool("vault_set_frontmatter", file=str(shared), key="k", value="v", if_rev=first.get("rev"))
     t.check("AGT-MCP-38", first["ok"] and "first" in after and all(late[i][0] and "read it again" in late[i][1] for i in (1, 2))
             and late[3][0] and kept_first and second["ok"] and second["rev"] == t.glance("--section", shared).json()["rev"])
+
+    own = t.dir / "own.md"
+    own.write_bytes(b"---\r\nk: v\r\n---\r\n# A\r\n[x](y.md) [[n|m]]\r\n\r\n| `a` |\r\n|---|\r\n\r\n\r\n## B\r\n\r\n**b**")
+    whole = own.read_bytes()
+    reads = {h: t.tool("vault_section", file=str(own), heading=h)[0] for h in ("A", "B")}
+    wrote = [t.tool("vault_edit", file=str(own), heading=h, op="replace", text=r["text"])[0] for h, r in reads.items()]
+    t.check("AGT-MCP-45", own.read_bytes() == whole and all(r == t.glance("--section", "%s#%s" % (own, h)).json() for h, r in reads.items())
+            and [w["section"] for w in wrote] == [r["text"] for r in reads.values()] == [whole[whole.index(b"# A"):].decode(), "## B\r\n\r\n**b**"], (reads, wrote))

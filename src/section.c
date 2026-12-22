@@ -5,6 +5,7 @@
 #include "util.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -121,8 +122,8 @@ int section_matches(const char *title, const char *raw, const char *anchor) {
 }
 
 Section section_find(const Doc *d, const char *anchor) {
-    if (!anchor || !*anchor) return (Section){ 0, (int)d->nline, 0, 1 };
-    Section r = {0, 0, 0, 0};
+    if (!anchor || !*anchor) return (Section){ 0, (int)d->nline, 1, INT_MAX, 0, 1 };
+    Section r = {0};
     TOC t = {0};
     toc_build(d, &t);
     int best = 0;                          /* the first by text, else the first by slug */
@@ -130,7 +131,7 @@ Section section_find(const Doc *d, const char *anchor) {
         int how = section_matches(t.v[i].title, t.v[i].raw, anchor);
         if (how <= best) continue;
         best = how;
-        r = (Section){ t.v[i].line, t.v[i].end, t.v[i].level, 1 };
+        r = (Section){ t.v[i].line, t.v[i].end, t.v[i].first, t.v[i].last, t.v[i].level, 1 };
     }
     toc_free(&t);
     return r;

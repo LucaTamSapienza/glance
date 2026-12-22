@@ -29,7 +29,7 @@ much you saved.
 |------|---------|
 | Best context for a query, under a token budget | `glance --context "Q" DIR --budget 4000` |
 | …only in a folder, by frontmatter value or by date | add `--in FOLDER`, `--where status=accepted` (repeatable), `--since 2026-11-01` |
-| One heading's subtree (+ receipt) | `glance --section "FILE#Heading"` |
+| One heading's subtree, the file's own Markdown (+ receipt) | `glance --section "FILE#Heading"` |
 | Heading tree, bounded | `glance --outline FILE --depth 2 --abstract` |
 | Link-graph neighbourhood | `glance --neighbors "Note" DIR --depth 2` |
 | Who links here (+ the citing line) | `glance --backlinks "Note" DIR --context` |
@@ -61,6 +61,8 @@ embedding score for fuzzy matches.
    its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
    When the new text depends on what you read, add `--if-rev` with the `rev` that `--section`
    printed: a note changed since then is refused, so read it again and redo the edit.
+   To change part of a section, read it with `--section` and give the changed text to
+   `replace`: links and formatting survive the trip.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

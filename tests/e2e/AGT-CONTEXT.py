@@ -123,6 +123,18 @@ def run(t):
     t.check("AGT-CONTEXT-14", {n.split("#")[0] for n in found("best", "zebra quagga savana", 0)[:2]} == {"answer.md"}
             and len(ties) == 12 and len({n.split("#")[0] for n in ties_small}) == min(6, len(ties_small)) > 2, (ties, ties_small))
 
+    pre = "---\nstatus: open\n---\n\nokapi [first](one.md)\n\n"
+    own = "# Okapi\r\n\r\nsee [the plan](archive/zanzibar.md), [[note|label]] and **bold**\r\n\r\n| a | b |\r\n|---|---|\r\n| `1` | 2 |\r\n\r\n"
+    tail = "```\r\n# okapi\r\n```\r\n" + "okapi parole \r\n" * 60
+    (t.dir / "own").mkdir()
+    (t.dir / "own/n.md").write_bytes((pre + own + tail).encode())
+    got = {c["anchor"]: c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
+    t.check("AGT-CONTEXT-20", {a: c["text"] for a, c in got.items()} == {"": pre, "Okapi": own + tail}
+            and all(c["tokens"] == cost(c["text"]) for c in got.values()), got)
+    brief = [c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 180).json()["chunks"] if c["anchor"]]
+    t.check("AGT-CONTEXT-21", [c["granularity"] for c in brief] == ["abstract"] and "see the plan, label and bold" in brief[0]["text"], brief)
+    t.check("AGT-CONTEXT-22", t.glance("--context", "zanzibar", t.dir / "own").json().get("message") == "no results"
+            and found("own", "plan label") == ["n.md#Okapi"])
     filters(t)
 
 

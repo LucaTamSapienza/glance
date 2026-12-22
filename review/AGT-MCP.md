@@ -48,3 +48,4 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-36  `vault_create` makes no file and no folder outside `DIR`, whether the way out is an absolute path, `..`, a linked folder, a link that leads nowhere or `..` after a folder that does not exist. ("treat the other end as hostile")
 - AGT-MCP-37  `vault_set_frontmatter` writes a list, a number and a boolean as such; an object, a list in a list, a null or a line break in an item is refused and leaves the note byte-identical.
 - AGT-MCP-38  `vault_edit` and `vault_set_frontmatter` with an `if_rev` the note no longer has are flagged and change nothing; the `rev` a write returns is good for the next. ("a failure comes back looking like a success")
+- AGT-MCP-45  `vault_section` answers as `glance --section` does, and its text given back to `vault_edit` with `op` = replace leaves the note byte-identical, CRLF included. ("same command, same answer")

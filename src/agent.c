@@ -15,6 +15,7 @@
 #include "util.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,24 +49,29 @@ static int utf8_len(const char *s) {
     return cp < min_cp[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : n;
 }
 
-void json_str_to(FILE *f, const char *s) {
+void json_text(FILE *f, const char *s, size_t len) {
     fputc('"', f);
-    for (; *s; s++) {
+    for (const char *end = s + len; s < end; s++) {
         unsigned char c = (unsigned char)*s;
         if (c >= 0x80) {
             int n = utf8_len(s);
-            if (n) { fwrite(s, 1, (size_t)n, f); s += n - 1; }
+            if (c == 0xC2 && n && (unsigned char)s[1] < 0xA0) fprintf(f, "\\u%04x", (unsigned char)s[1]);
+            else if (n) fwrite(s, 1, (size_t)n, f);
             else fputs("\xEF\xBF\xBD", f);
+            s += n ? n - 1 : 0;
             continue;
         }
         if (c == '"' || c == '\\') { fputc('\\', f); fputc((char)c, f); }
         else if (c == '\n') fputs("\\n", f);
+        else if (c == '\r') fputs("\\r", f);
         else if (c == '\t') fputs("\\t", f);
-        else if (c < 0x20) fprintf(f, "\\u%04x", c);
+        else if (c < 0x20 || c == 0x7F) fprintf(f, "\\u%04x", c);
         else fputc((char)c, f);
     }
     fputc('"', f);
 }
+
+void json_str_to(FILE *f, const char *s) { json_text(f, s, strlen(s)); }
 
 /* Print s as a JSON string literal. */
 static void json_str(const char *s) { json_str_to(stdout, s); }
@@ -96,7 +102,7 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
         if (depth > 0 && t.v[i].level > depth) continue;   /* bounded depth */
         printf("%s{\"level\":%d,\"title\":", first ? "" : ",", t.v[i].level);
         json_str(t.v[i].title);
-        printf(",\"line\":%d", t.v[i].line);
+        printf(",\"line\":%d", t.v[i].first);
         if (abstract) {
             char *ab = section_abstract(d, t.v[i].line, t.v[i].end);
             char *body = ab;   /* drop the heading line (already in "title") */
@@ -129,20 +135,18 @@ void agent_section(const char *src, size_t len, const char *anchor) {
     json_str(anchor ? anchor : "");
     printf(",\"found\":%s", s.found ? "true" : "false");
 
-    if (s.found) {
+    if (s.found && !s.first) printf(",\"error\":\"cannot tell which lines the section takes\"");
+    else if (s.found) {
         print_rev(src, len);
-        char *text = section_text(d, s.start, s.end);
-        Receipt r = {
-            text ? receipt_estimate_tokens(text, strlen(text)) : 0,
-            receipt_estimate_tokens(src, len),
-        };
+        size_t n;
+        const char *text = source_lines(src, len, s.first, &s.last, &n);
+        Receipt r = { receipt_estimate_tokens(text, n), receipt_estimate_tokens(src, len) };
         char rj[160];
         receipt_to_json(rj, sizeof rj, &r);
         printf(",\"level\":%d,\"start_line\":%d,\"end_line\":%d,\"text\":",
-               s.level, s.start, s.end);
-        json_str(text ? text : "");
+               s.level, s.first, s.last);
+        json_text(stdout, text, n);
         printf(",\"receipt\":%s", rj);
-        free(text);
     }
     puts("}");
     doc_free(d);
@@ -613,7 +617,8 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text, c
     /* Confirm by echoing the updated section back. */
     Doc *d = render_doc(out, len, RENDER_TEXT_WIDTH, 1);
     Section s = section_find(d, anchor);
-    char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
+    size_t took = 0;
+    const char *now = s.found ? source_lines(out, len, s.first, &s.last, &took) : "";
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"anchor\":");
@@ -621,9 +626,9 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text, c
     printf(",\"bytes\":%zu", len);
     print_rev(out, len);
     printf(",\"section\":");
-    json_str(sectext ? sectext : "");
+    json_text(stdout, now, took);
     puts("}");
-    free(sectext); doc_free(d); free(out);
+    doc_free(d); free(out);
     return 0;
 }
 

@@ -14,6 +14,7 @@
 #include "meta.h"
 
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,23 +25,29 @@
 typedef struct {
     int    note;             /* file index (note_id for diversity) */
     char  *anchor;           /* heading text, or "" for the preamble (owned) */
-    char  *full;             /* full section text (owned) */
-    char  *abstract;         /* abstract projection (owned) */
+    const char *full;        /* its own lines, inside the note's source */
+    size_t full_len;
+    char  *plain;            /* the same as drawn, without link addresses: what is searched (owned) */
+    char  *abstract;         /* abstract projection, as drawn (owned) */
     size_t full_tokens;
     size_t abstract_tokens;
     double score;            /* BM25 base, with the graph prior folded in */
 } Sec;
 
-/* Append a section unit to a growable array. Takes ownership of anchor/full/abs. */
-static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor,
-                     char *full, char *abstract) {
+/* Append a section unit to a growable array. Takes ownership of anchor/plain/abstract; the
+ * note's source, which `full` points into, must outlive it. */
+static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor, const char *full,
+                     size_t full_len, char *plain, char *abstract) {
     if (*n == *cap) { *cap = *cap ? *cap * 2 : 64; *v = realloc(*v, (size_t)*cap * sizeof **v); }
     Sec *s = &(*v)[(*n)++];
+    if (!full_len) { full = plain; full_len = strlen(plain); }   /* lines unknown: as drawn */
     s->note = note;
     s->anchor = anchor;
     s->full = full;
+    s->full_len = full_len;
+    s->plain = plain;
     s->abstract = abstract;
-    s->full_tokens = receipt_estimate_tokens(full, strlen(full));
+    s->full_tokens = receipt_estimate_tokens(full, full_len);
     s->abstract_tokens = receipt_estimate_tokens(abstract, strlen(abstract));
     s->score = 0.0;
 }
@@ -78,7 +85,7 @@ static char *chunk_json(const char *note, const NoteMeta *m, const Sec *s, int a
     fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
     meta_json(f, m);
     fprintf(f, ",\"granularity\":\"%s\",\"score\":%.3f,\"text\":", abstract ? "abstract" : "section", s->score);
-    json_str_to(f, abstract ? s->abstract : s->full);
+    json_text(f, abstract ? s->abstract : s->full, abstract ? strlen(s->abstract) : s->full_len);
     fprintf(f, ",\"tokens\":%zu},", abstract ? s->abstract_tokens : s->full_tokens);
     return stream_done(f, &out);
 }
@@ -250,15 +257,16 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     int    nsec = 0, cap = 0;
     size_t raw_tokens = 0;
     Bm25  *ix = bm25_new();
+    char **srcs = calloc((size_t)(files.n ? files.n : 1), sizeof *srcs);
 
     /* Split every note into sections (preamble + each heading subtree) and index
-     * each section's full text for BM25. */
-    for (int k = 0; k < files.n; k++) {
-        size_t len;
-        char *src = filter_in(only, files.v[k]) ? vault_read(dir, files.v[k], &len) : NULL;
+     * each section's text as drawn for BM25. */
+    for (int k = 0; srcs && k < files.n; k++) {
+        size_t len, n;
+        char *src = srcs[k] = filter_in(only, files.v[k]) ? vault_read(dir, files.v[k], &len) : NULL;
         if (!src) continue;
         meta_read(src, len, &meta[k]);
-        if (filtered && !note_passes(only, dir, files.v[k], src, len, &meta[k], seen)) { free(src); continue; }
+        if (filtered && !note_passes(only, dir, files.v[k], src, len, &meta[k], seen)) { free(src); srcs[k] = NULL; continue; }
         if (filtered) kept.notes++;
         raw_tokens += receipt_estimate_tokens(src, len);
 
@@ -268,22 +276,23 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
 
         int first_h = (t.n > 0) ? t.v[0].line : (int)d->nline;
         if (first_h > 0) {   /* preamble before the first heading */
-            char *full = section_text(d, 0, first_h);
+            char *plain = section_text(d, 0, first_h);
             char *abst = section_abstract(d, 0, first_h);
-            int id = nsec;
-            sec_push(&sec, &nsec, &cap, k, strdup(""), full, abst);
-            index_section(ix, id, files.v[k], &t, -1, full);
+            int id = nsec, last = t.n > 0 ? t.v[0].first - 1 : INT_MAX;
+            const char *full = source_lines(src, len, 1, &last, &n);
+            sec_push(&sec, &nsec, &cap, k, strdup(""), full, n, plain, abst);
+            index_section(ix, id, files.v[k], &t, -1, plain);
         }
         for (int i = 0; i < t.n; i++) {
-            char *full = section_text(d, t.v[i].line, t.v[i].end);
+            char *plain = section_text(d, t.v[i].line, t.v[i].end);
             char *abst = section_abstract(d, t.v[i].line, t.v[i].end);
             int id = nsec;
-            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, abst);
-            index_section(ix, id, files.v[k], &t, i, full);
+            const char *full = source_lines(src, len, t.v[i].first, &t.v[i].last, &n);
+            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, n, plain, abst);
+            index_section(ix, id, files.v[k], &t, i, plain);
         }
         toc_free(&t);
         doc_free(d);
-        free(src);
     }
     bm25_finalize(ix);
     for (int i = only->nwhere - 1; i >= 0; i--) if (!seen[i]) kept.no_key = only->where[i];
@@ -310,7 +319,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
                 for (int s = 0; s < nsec; s++) if (sec[s].score > maxb) maxb = sec[s].score;
                 for (int s = 0; s < nsec; s++) {
                     double bn = (maxb > 0.0) ? sec[s].score / maxb : 0.0;
-                    emb->embed(emb, sec[s].full, strlen(sec[s].full), sv);
+                    emb->embed(emb, sec[s].plain, strlen(sec[s].plain), sv);
                     double cos = embed_cosine(qv, sv, dim);
                     if (cos < 0.0) cos = 0.0;
                     sec[s].score = bn + CTX_SEMANTIC_LAMBDA * cos;
@@ -364,7 +373,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     CtxCand *cand = malloc(room * sizeof *cand);
     int    *cand2sec = malloc(room * sizeof *cand2sec);
     size_t *list_cost = malloc(room * sizeof *list_cost);
-    int     ncand = 0, ok = cand && cand2sec && list_cost;
+    int     ncand = 0, ok = srcs && cand && cand2sec && list_cost;
     for (int s = 0; s < nsec && ok; s++) {
         if (sec[s].score <= 0.0) continue;
         const char *note = files.v[sec[s].note];
@@ -414,8 +423,10 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     free(cand); free(cand2sec);
     free(file_best); free(file_bonus); free(file2node); free(node2file);
     graph_free(&g);
-    for (int s = 0; s < nsec; s++) { free(sec[s].anchor); free(sec[s].full); free(sec[s].abstract); }
+    for (int s = 0; s < nsec; s++) { free(sec[s].anchor); free(sec[s].plain); free(sec[s].abstract); }
     free(sec);
+    for (int k = 0; srcs && k < files.n; k++) free(srcs[k]);
+    free(srcs);
     bm25_free(ix);
     for (int k = 0; k < files.n; k++) meta_free(&meta[k]);
     free(meta); free(seen);

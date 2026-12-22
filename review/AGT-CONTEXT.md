@@ -41,3 +41,6 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-40  A replaced note still comes first when it alone answers the question.
 - AGT-CONTEXT-41  A replaced note left out by the budget is marked in `truncated` too.
 - AGT-CONTEXT-42  Quoted values with commas, brackets and quotes are read as YAML does, and broken or nested frontmatter neither matches by accident nor breaks the answer.
+- AGT-CONTEXT-20  A `section` chunk is the note's own lines, byte for byte, the part above the first heading with its frontmatter included, and its `tokens` count that text. ("the receipt has to match it")
+- AGT-CONTEXT-21  An `abstract` chunk is plain text: the words of the first paragraph, without markers or link addresses.
+- AGT-CONTEXT-22  A link is found by the words it shows, not by its address. ("whether the right section is there, near the top")
