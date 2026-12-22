@@ -1,7 +1,7 @@
 /* editor.c — line-array text buffer with a rune-aware cursor.
  *
  * Pure model: split source into lines, edit them, serialize back. No terminal
- * dependency, which makes it unit-testable on its own. Display width comes from
+ * dependency. Display width comes from
  * util.h's u8_* helpers, so the editor and renderer agree on column counting.
  */
 #include "editor.h"

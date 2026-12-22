@@ -4,7 +4,7 @@
  * their document colors; the chrome colors are derived from polarity + accents
  * (see theme.c). Users can pick a preset by name (config / --theme / live
  * switch) and override any color, or define new named themes, via a small
- * config file. This module is pure (no notcurses, no md4c) and unit tested. */
+ * config file. This module is pure (no notcurses, no md4c). */
 #ifndef THEME_H
 #define THEME_H
 

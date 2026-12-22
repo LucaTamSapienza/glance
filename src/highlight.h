@@ -7,7 +7,7 @@
  *
  * The highlighter classifies spans of a code line into token kinds; it is
  * colour- and theme-agnostic on purpose, so the renderer owns the palette
- * (kind -> RGB) and the highlighter can be unit-tested on its own. A single
+ * (kind -> RGB). A single
  * generic tokenizer is driven by a per-language spec (keywords, comment and
  * string syntax, a few mode flags), which keeps the whole thing compact. */
 

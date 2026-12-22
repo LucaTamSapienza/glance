@@ -39,6 +39,10 @@ FENCES = {
     "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
                "read the Doc that render.c builds; add rendering features in render.c"),
 }
+# The one test built with the sources: it needs a real WebKit window (make test-ui).
+GUI_TEST = "tests/preview_ui_test.m"
+C_FAMILY = {".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp"}
+REACHES_IN = re.compile(r"#\s*include\b.*|\bsrc/|\$\(?SRC\)?|\b(?:ctypes|cffi|CDLL)\b")
 DRIVER = ".agents/skills/verify-glance/drive.py"
 FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;{]*(\{.*)?$")
 
@@ -142,9 +146,27 @@ def check_fences():
             for header, (allowed, instead) in FENCES.items():
                 if re.match(r"\s*#\s*include\s*<%s" % re.escape(header), line) and p.name not in allowed:
                     bad.append("src/%s:%d includes %s; %s" % (p.name, n, header, instead))
-    for p in sorted((ROOT / "tests").rglob("*.c")):
-        bad.append("%s: tests are end-to-end only; drive a built binary from tests/e2e instead"
-                   % p.relative_to(ROOT))
+    return bad
+
+
+def check_endtoend():
+    """No test compiles, links or includes the code it tests: each drives a built binary."""
+    ok, out = run("git", "ls-files", "--cached", "--others", "--exclude-standard")
+    if not ok:
+        return tail(out)
+    why = "tests are end-to-end only; drive a built binary from tests/e2e instead"
+    bad = []
+    for name in sorted(n for n in out.splitlines() if n != GUI_TEST and (ROOT / n).is_file()):
+        path = Path(name)
+        if path.suffix in C_FAMILY and ("tests" in path.parts or re.search(r"(^|_)tests?(_|$)", path.stem)):
+            bad.append("%s: %s" % (name, why))
+        elif path.parts[0] == "tests":
+            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+            bad += ["%s:%d reaches into src/ (%s); %s" % (name, n, m.group().strip(), why)
+                    for n, line in enumerate(text.split("\n"), 1) for m in [REACHES_IN.search(line)] if m]
+    recipes = (ROOT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ").split("\n")
+    bad += ["Makefile builds a test from source (%s); %s" % (line.strip()[:60], why) for line in recipes
+            if line.startswith("\t") and re.search(r"\btests/\S+\.\w+", line.replace(GUI_TEST, "")) and "$(CC)" in line]
     return bad
 
 
@@ -205,8 +227,8 @@ def check_commits():
 
 FIRST = {"build": check_build}      # the others need its binaries
 CHECKS = {"warnings": check_warnings, "tests": check_tests, "sanitizers": check_sanitizers, "tui": check_tui,
-          "memory": check_memory, "guide": check_guide, "fences": check_fences, "sizes": check_sizes, "comments": check_comments,
-          "commits": check_commits}
+          "memory": check_memory, "guide": check_guide, "fences": check_fences, "endtoend": check_endtoend, "sizes": check_sizes,
+          "comments": check_comments, "commits": check_commits}
 
 
 def timed(item):

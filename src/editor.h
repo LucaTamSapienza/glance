@@ -6,8 +6,7 @@
 /* A minimal line-array text buffer — glance's replacement for bubbles/textarea.
  * The document is an array of lines (raw UTF-8 bytes, no trailing newline).
  * The cursor is a (line, byte-offset) pair; movement is rune-aware. This holds
- * no terminal state: tui.c draws it and maps cursor/scroll to cells. Keeping it
- * notcurses-free makes it unit-testable on its own.
+ * no terminal state: tui.c draws it and maps cursor/scroll to cells.
  */
 
 typedef struct {

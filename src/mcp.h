@@ -13,7 +13,7 @@
 int mcp_serve(void);
 
 /* Parse and dispatch a single JSON-RPC line, writing any response to stdout.
- * The testable seam behind mcp_serve's loop. Returns 0, or -1 on a parse error
+ * The body of mcp_serve's loop. Returns 0, or -1 on a parse error
  * (after emitting the JSON-RPC parse-error response). */
 int mcp_handle_line(const char *line);
 
