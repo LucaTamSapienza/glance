@@ -218,3 +218,25 @@ def run(t):
     wrong = [[*a, "--limit", *n] for a in asks.values() for n in (["-1"], ["2.5"], ["x"], [])]
     got = [t.glance(*a, code=None) for a in wrong]
     t.check("AGT-READS-34", all(r.code == 2 and not r.out and "--limit needs a whole number" in r.err for r in got))
+
+    show = t.note("emb/show.md", "# Show\n\n![[pic.png|300]] ![alt](pic.png) ![x](data:image/png;base64,AAAA)\n\nfirst ![[other]]\n\n"
+                  "then ![[part#Head|see]]\n\n\\![[part]]\n\n| a |\n|---|\n| ![[pic.png\\|40]] |\n")
+    t.note("emb/part.md", "# Part\n\n## Head\n")
+    t.note("emb/other.md", "# Other\n")
+    t.note("emb/pic.png.md", "# About the picture\n")
+    t.note("emb/pic.png", "x")
+    emb = t.dir / "emb"
+    links = t.glance("--links", show).json()
+    shown = {"wiki": True, "embed": True}
+    t.check("AGT-READS-60", links == [{"target": "pic.png", **shown}, {"target": "pic.png", "wiki": False, "embed": True}, {"target": "other", **shown},
+                                      {"target": "part#Head", **shown}, {"target": "part", "wiki": True}, {"target": "pic.png", **shown}], links)
+    g = t.glance("--graph", emb).json()
+    near = t.glance("--neighbors", "other", emb).json()["neighbors"]
+    t.check("AGT-READS-61", set(g["nodes"]) == {"show.md", "part.md", "other.md", "pic.png.md"}
+            and [(e["to"], e.get("embed", False)) for e in g["edges"]] == [("other.md", True), ("part.md", True)]
+            and near == [{"note": "show.md", "distance": 1, "direction": "backlink"}], g)
+    back = t.glance("--backlinks", "part", emb, "--context").json()["backlinks"]
+    t.check("AGT-READS-62", back == [{"note": "show.md", "context": "then ![[part#Head|see]]"}], back)
+    (emb / "pic.png.md").unlink()
+    back = t.glance("--backlinks", "pic.png", emb).json()
+    t.check("AGT-READS-63", back == {"note": "pic.png", "found": False, "backlinks": [{"note": "show.md"}]}, back)

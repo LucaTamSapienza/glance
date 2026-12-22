@@ -37,8 +37,9 @@ int agent_neighbors(const char *dir, const char *note, int depth, long limit);
  * must not undo somebody else's, and receipt accounts their tokens versus a whole-file read. This is the token-cheap bounded read behind `glance --section`. */
 void agent_section(const char *src, size_t len, const char *anchor);
 
-/* Print the links in `src` as a JSON array of {target,wiki}, in the order of the note.
- * Cut by `limit`, it is {total,shown,links} instead of an array. */
+/* Print the links in `src` as a JSON array of {target,wiki[,embed]}, in the order of the
+ * note: `embed` is there, and true, for an ![[embed]] or an image. Cut by `limit`, it is
+ * {total,shown,links} instead of an array. */
 void agent_links(const char *src, size_t len, long limit);
 
 /* Print the notes in the vault at `dir` that link to `note` (resolved by stem)
@@ -55,7 +56,7 @@ int agent_since(const char *dir, long since, long limit);
 
 /* Print a hygiene report of the vault at `dir` as {vault,notes,summary,ok}:
  * per note, its size, age relative to `now` (Unix seconds), distinct link
- * degree, dangling links (wikilinks, embeds, relative .md links), TODO/FIXME
+ * degree, dangling links (wikilinks, embeds, images, relative .md links), TODO/FIXME
  * markers, and maintenance flags (unreadable/oversized/stale/orphan/
  * dangling-links) — the mechanical check behind a memory protocol. The
  * summary carries "clean" and, like the exit status, covers the whole vault whatever
@@ -92,9 +93,10 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text, c
 int agent_frontmatter(const char *file, const char *key, const Json *value, const char *if_rev);
 
 /* Scan `dir` for *.md files and print the link graph as {nodes,edges}. Edges
- * connect files via Markdown links and [[wikilinks]] resolved by base name, each pair once.
- * The most connected notes come first, with the links among them; `limit` holds for each
- * of the two lists, and total and shown are then {nodes,edges}. Returns 0 on success, non-zero if the directory can't be read. */
+ * connect notes via Markdown links, [[wikilinks]] and ![[embeds]], each pair once, with
+ * `wiki` and `embed` set when any of its links is one. The most connected notes come first,
+ * with the links among them; `limit` holds for each of the two lists, and total and shown
+ * are then {nodes,edges}. Returns 0 on success, non-zero if the directory can't be read. */
 int agent_graph(const char *dir, long limit);
 
 /* Token budget of a context query that names none. An explicit 0 lifts the cap. */

@@ -1,6 +1,6 @@
 /* doctor.c — vault hygiene facts (see doctor.h). */
 #include "doctor.h"
-#include "fence.h"
+#include "assets.h"
 #include "vault.h"
 #include "graph.h"
 #include "util.h"
@@ -37,29 +37,23 @@ static void count_markers(const char *t, size_t size, void *ud) {
         }
 }
 
-/* True if link target `t` in node `from` (as written, possibly "note#heading") leads to
- * something in the vault: a note, or — when the target carries an extension, e.g. an
- * image embed — a file relative to the linking note's directory or to the vault root. */
-static int target_resolves(const char *root, const Graph *g, int from, const char *t, int wiki) {
-    char clean[512], decoded[512];
-    snprintf(clean, sizeof clean, "%.*s", (int)strcspn(t, "#"), t);
-    if (!clean[0]) return 1;             /* a pure in-page anchor */
-    if (graph_resolve(g, from, t, wiki) >= 0) return 1;
-    if (!strchr(clean, '.')) return 0;   /* bare note name: the stem search decided */
-    struct stat st;
-    char path[4096];
-    const char *note = g->node[from], *slash = strrchr(note, '/');
-    for (int pass = 0; pass < 2; pass++) {
-        if (pass && !vault_decode(clean, decoded, sizeof decoded)) break;
-        const char *c = pass ? decoded : clean;
-        if (slash) {                     /* relative to the note's directory */
-            snprintf(path, sizeof path, "%s/%.*s/%s", root, (int)(slash - note), note, c);
-            if (!fence_allows(path) || stat(path, &st) == 0) return 1;   /* outside: not ours to tell */
-        }
-        snprintf(path, sizeof path, "%s/%s", root, c);   /* or to the root */
-        if (!fence_allows(path) || stat(path, &st) == 0) return 1;
-    }
-    return 0;
+/* Whether the doctor answers for link `l`: every [[wikilink]] and embed, and a Markdown
+ * link only when it is a relative .md path. A web address, data:, mailto: or an anchor in
+ * the page is never missing, and a plain link to another kind of file is not ours. */
+static int is_ours(const VLink *l) {
+    const char *t = l->target;
+    size_t n = strcspn(t, "#");
+    if (!n || strstr(t, "://") || !strncmp(t, "//", 2) || !strncasecmp(t, "data:", 5)) return 0;
+    if (l->wiki) return 1;
+    return !strchr(t, ':') && (l->embed || (n > 3 && !strncasecmp(t + n - 3, ".md", 3)));
+}
+
+/* Whether link `l` in node `from` leads to something in the vault: a note, or a file when
+ * the link is an image or names one, which takes an extension in a [[wikilink]]. */
+static int target_resolves(const char *root, const Graph *g, int from, const VLink *l, Assets *files) {
+    if (!vlink_is_file(l) && graph_resolve(g, from, l->target, l->wiki) >= 0) return 1;
+    if (l->wiki && !memchr(l->target, '.', strcspn(l->target, "#"))) return 0;
+    return assets_have(files, root, g, from, l);
 }
 
 /* Append `name` to the note's dangling list unless already recorded. */
@@ -95,6 +89,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
     out->v = calloc((size_t)g.nn, sizeof *out->v);
     if (!out->v) { graph_free(&g); return 1; }
     out->n = g.nn;
+    Assets files = {0};
 
     for (int i = 0; i < g.nn; i++) {
         DoctorNote *dn = &out->v[i];
@@ -112,24 +107,12 @@ int doctor_scan(const char *root, DoctorReport *out) {
         vault_text(src, len, count_markers, &dn->todos);
 
         /* Dangling links: extracted here rather than from the graph, because
-         * the graph only records links that resolved. Every [[wikilink]] is
-         * checked; a Markdown link only when it is a vault-relative .md path
-         * (URLs, mailto:, pure anchors and non-note assets are not ours). */
+         * the graph only records links that resolved. */
         VLinks links = {0};
         vault_links(src, len, &links);
-        for (int l = 0; l < links.n; l++) {
-            const char *t = links.v[l].target;
-            if (!links.v[l].wiki) {
-                if (strchr(t, ':') || t[0] == '#') continue;
-                char base[512];
-                snprintf(base, sizeof base, "%s", t);
-                char *h = strchr(base, '#');
-                if (h) *h = '\0';
-                size_t bn = strlen(base);
-                if (bn < 4 || strcasecmp(base + bn - 3, ".md") != 0) continue;
-            }
-            if (!target_resolves(root, &g, i, t, links.v[l].wiki)) push_dangling(dn, t);
-        }
+        for (int l = 0; l < links.n; l++)
+            if (is_ours(&links.v[l]) && !target_resolves(root, &g, i, &links.v[l], &files))
+                push_dangling(dn, links.v[l].target);
         vlinks_free(&links);
         free(src);
     }
@@ -146,6 +129,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
     }
 
     free(last);
+    assets_free(&files);
 
     if (out->n) qsort(out->v, (size_t)out->n, sizeof *out->v, note_cmp);
     graph_free(&g);

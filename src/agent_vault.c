@@ -38,7 +38,7 @@ int agent_graph(const char *dir, long limit) {
             fputs("{\"from\":", f);
             json_str_to(f, g.node[r.node[r.edge[e].from]]); fputs(",\"to\":", f);
             json_str_to(f, g.node[r.node[r.edge[e].to]]);
-            fprintf(f, ",\"wiki\":%s}", r.edge[e].wiki ? "true" : "false");
+            fprintf(f, ",\"wiki\":%s%s}", r.edge[e].wiki ? "true" : "false", r.edge[e].embed ? ",\"embed\":true" : "");
             list_done(&edges);
         }
         nodes.used = edges.used;

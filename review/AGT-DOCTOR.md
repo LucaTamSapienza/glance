@@ -29,3 +29,8 @@ Basis: memory/decisions.md 2026-07-11 and 2026-07-10; commit `3c00c8f` (false al
 - AGT-DOCTOR-22  Notes with something wrong come before clean ones: dead links, then `TODO:`, orphans and stale notes. ("it must name the right note")
 - AGT-DOCTOR-23  A note with more than 20 dead links lists 20 and gives their number in `dangling_total`, so the next note is still shown; `--limit 0` lists them all.
 - AGT-DOCTOR-24  `--doctor --limit N` without a folder reports on the current one; a bad limit or an unknown option exits 2 and prints no report.
+- AGT-DOCTOR-40  An embed of a missing note or file (`![[gone]]`, `![[gone.png|300]]`) and an image whose file is missing (`![alt](gone.png)`) are dangling on the note that shows them, and the exit code is 2. ("it must name the right note and exit 2")
+- AGT-DOCTOR-41  An attachment lying anywhere in the vault is found by its name or the end of its path, with a size, a page, `%20` or `?raw=true` after it and in a table; web addresses and `data:` are never missing. ("it complains about things that are fine")
+- AGT-DOCTOR-42  A note that is only embedded is no orphan, and a note named like a picture (`plan.png.md`) gains no link from `![[plan.png]]`.
+- AGT-DOCTOR-43  An embed in a code fence, in inline code or in an indented block counts for nothing. ("an example in a code block")
+- AGT-DOCTOR-44  Through MCP the report is the same whether or not a file outside the folder exists, whatever embed names it (`../`, a full path, a symlink), and still names a missing one inside.

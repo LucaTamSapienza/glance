@@ -47,8 +47,8 @@ is started in: Claude Code starts it in the project, while Claude Desktop starts
 where it refuses to run without `--root` (`--root /` still means the whole disk). Write the path in full there: `~` is
 expanded by a shell, not by a JSON file. Relative paths in a tool call start from that
 folder. `vault_seed` writes at the root of the repository, so it is refused when that lies
-above the folder. The doctor does not say whether a link that leads out has a file at its
-end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
+above the folder. The doctor does not say whether a link or an embed that leads out has a file
+at its end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
 
 ### Try it by hand
 The server is just stdio JSON-RPC, so you can drive it from a shell:
@@ -82,12 +82,12 @@ how many there are, and `shown`, how many are here; an answer without them is wh
 | `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; a `section` chunk is the note's own lines, an `abstract` is plain text without links; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree as the note's own lines, `start_line` to `end_line` of the file (from 1), + a token receipt and `rev`, the revision of the whole note; without `heading`, the whole file; `found` is false when the heading is missing. A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?`, `limit?` | the heading tree, depth-bounded, each heading with its `line` in the file (from 1), optional per-heading abstract in plain text |
-| `vault_neighbors` | `dir`, `note`, `depth?`, `limit?` | link-graph neighbourhood with direction, the nearest notes first, then the most connected |
-| `vault_backlinks` | `dir`, `note`, `context?`, `limit?` | who links here, optionally with the citing line, the most connected notes first |
+| `vault_neighbors` | `dir`, `note`, `depth?`, `limit?` | link-graph neighbourhood with direction (an embedded note is a link), the nearest notes first, then the most connected |
+| `vault_backlinks` | `dir`, `note`, `context?`, `limit?` | who links to or embeds this note, optionally with the citing line, the most connected notes first; with a picture's name, who shows it (`found` is false: it is no note) |
 | `vault_since`     | `dir`, `since`, `limit?`  | notes modified after a Unix timestamp, the newest first |
-| `vault_links`     | `file`, `limit?`          | a file's outbound links, in its order |
-| `vault_graph`     | `dir`, `limit?`           | the vault's link graph: the most connected notes first, and the links among the notes shown, one for each pair (`wiki` if any of its links is a `[[wikilink]]`). `limit` holds for `nodes` and for `edges`, and `total` and `shown` count both |
-| `vault_doctor`    | `dir`, `limit?`           | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean`. The notes with the worst problems come first; the summary covers the whole vault whatever is shown. A note with more than 20 dead links lists 20 and has `dangling_total`, unless `limit` is 0 |
+| `vault_links`     | `file`, `limit?`          | a file's outbound links, in its order; `embed` is true on an `![[embed]]` or an image, and a `data:` picture is left out |
+| `vault_graph`     | `dir`, `limit?`           | the vault's link graph: the most connected notes first, and the links among the notes shown, one for each pair (`wiki` if any of its links is a `[[wikilink]]`, `embed` if any is an `![[embed]]`); other files are not in it. `limit` holds for `nodes` and for `edges`, and `total` and `shown` count both |
+| `vault_doctor`    | `dir`, `limit?`           | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, images, relative `.md` links; a file is looked for next to the note, from the root, then by name in the whole vault), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean`. The notes with the worst problems come first; the summary covers the whole vault whatever is shown. A note with more than 20 dead links lists 20 and has `dangling_total`, unless `limit` is 0 |
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_create`    | `file`, `text`            | a new note holding `text`, its last line ended, and the folders missing on the way; refuses a path where something is, a name that does not end in `.md`, and hidden names; returns its `rev` |
 | `vault_edit`      | `file`, `heading`, `text`, `op?`, `if_rev?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section and `rev`; `replace` keeps the heading, which `text` may bring along; refuses a heading that is missing or appears twice |

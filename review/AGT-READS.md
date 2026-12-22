@@ -48,3 +48,7 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-32  `--graph` lists two linked notes once however many links join them, puts the most connected notes first, and when cut shows no edge to a note it does not list. ("nothing else")
 - AGT-READS-33  What comes first is what matters most: the nearest notes of `--neighbors`, then the most connected; the newest of `--since`; `--outline` keeps the order of the note.
 - AGT-READS-34  A `--limit` that is missing its number, negative or not a whole number exits 2 and prints no answer. ("a mistake looks like an empty result")
+- AGT-READS-60  `--links` lists `![[embeds]]` and images with `embed: true` and their target alone, without size or alias, also in a table; `\![[x]]` is a plain link, and a picture written out as `data:` is left out. ("cheaper than opening the file")
+- AGT-READS-61  An embedded note is an edge with `embed: true` in `--graph`, one edge even when the note is linked too, and a neighbour in `--neighbors`; an embedded picture is neither a node nor an edge.
+- AGT-READS-62  `--backlinks --context` lists a note that embeds this one, with the line that holds the embed, also after pictures and embeds of others.
+- AGT-READS-63  `--backlinks` with the name of a picture lists the notes that show it, with `found: false` because it is no note.

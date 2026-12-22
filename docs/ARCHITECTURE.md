@@ -43,7 +43,7 @@ src/
   fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
   tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
-  vault.c        vault scan + wikilink resolution (the folder is the vault)
+  vault.c        vault scan, links and embeds, wikilink resolution (the folder is the vault)
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
   # agent-memory layer:
   section.c      heading anchor -> subtree, in Doc and source lines, + abstract projection
@@ -56,6 +56,7 @@ src/
   edit.c         surgical source edits: section append/insert/replace, frontmatter values as YAML
   create.c       a new note: which names it may have, the folders on the way, nothing left on failure
   doctor.c       vault hygiene facts: note size/age, link degree, dangling links
+  assets.c       the files that are not notes: whether the one a link or embed names is there
   seed.c         brain scaffolding: vault note templates, repo facts, fill plan
   json.c         a small dependency-free JSON parser (for the MCP server)
   mcp.c          MCP server over stdio (JSON-RPC 2.0): the agent-memory tools
@@ -117,7 +118,8 @@ testdata/        sample.md showcase + an example vault/
   lines a title takes comes from where its paragraph began (`Source.began`), never from
   where its visible text is: a picture shows none. A heading in a quote or a list item
   belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
-  reads them from the source as it is.
+  reads them from the source as it is, but for the `!` of an `![[embed]]`, which md4c does
+  not know: it is masked in a copy of the same length.
 - **An agent gets the file's own bytes.** A section goes out as `source_lines` of
   `Head.line` to `Head.last`, never as drawn text, and JSON escapes its control characters
   (`json_text`). What is searched stays the drawn text. Line numbers in an answer are lines

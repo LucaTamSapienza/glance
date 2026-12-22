@@ -2,11 +2,11 @@
 #define GLANCE_GRAPH_H
 
 /* The link graph of a vault: nodes are .md files (paths relative to the vault
- * root), edges are resolved Markdown/[[wiki]] links between them. Built once and
+ * root), edges are resolved Markdown/[[wiki]] links and embeds between them. Built once and
  * shared by the JSON export (agent.c) and the in-terminal graph explorer
  * (tui.c). */
 
-typedef struct { int from, to, wiki; } GEdge;
+typedef struct { int from, to, wiki, embed; } GEdge;   /* wiki, embed: see VLink */
 
 typedef struct {
     char  **node;   /* node names (relative paths), owned */

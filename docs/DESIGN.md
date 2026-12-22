@@ -269,7 +269,7 @@ locked after an on-device latency/heat benchmark.**
 - **M5 — the protocol, mechanized: `--doctor` + `--seed`. ✅ shipped.** The
   memory protocol stopped being prose. `--doctor DIR` (`vault_doctor`) measures
   every note — size, age, distinct link degree, dangling links (wikilinks,
-  embeds, relative `.md` links), TODO/FIXME markers outside code fences — and
+  embeds, images, relative `.md` links), TODO/FIXME markers outside code fences — and
   flags unreadable/oversized/stale/orphaned notes. `--seed [DIR]` (`vault_seed`) gives
   any repo a brain in one command: it locates the root, additively scaffolds
   `memory/` (an index that doubles as the protocol, plus

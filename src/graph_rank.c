@@ -28,7 +28,7 @@ int graph_rank(const Graph *g, GRank *r) {
     qsort(r->edge, (size_t)g->ne, sizeof *r->edge, by_ends);      /* the same edge is now in one run */
     for (int e = 0; e < g->ne; e++) {
         GEdge *last = r->ne ? &r->edge[r->ne - 1] : NULL, now = r->edge[e];
-        if (last && last->from == now.from && last->to == now.to) last->wiki |= now.wiki;
+        if (last && last->from == now.from && last->to == now.to) { last->wiki |= now.wiki; last->embed |= now.embed; }
         else r->edge[r->ne++] = now;
     }
 

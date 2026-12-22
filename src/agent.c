@@ -168,7 +168,7 @@ void agent_links(const char *src, size_t len, long limit) {
         FILE *f = list_entry(&out);
         fputs("{\"target\":", f);
         json_str_to(f, l.v[i].target);
-        fprintf(f, ",\"wiki\":%s}", l.v[i].wiki ? "true" : "false");
+        fprintf(f, ",\"wiki\":%s%s}", l.v[i].wiki ? "true" : "false", l.v[i].embed ? ",\"embed\":true" : "");
         list_done(&out);
     }
     list_print_alone(&out, "links");
@@ -295,7 +295,7 @@ int agent_backlinks(const char *dir, const char *note, int want_context, long li
         vault_links(src, len, &l);
         int hit = -1;
         for (int i = 0; i < l.n && hit < 0; i++) {
-            int to = graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
+            int to = vlink_is_file(&l.v[i]) ? -1 : graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
             if (target < 0 ? vault_match(l.v[i].target, note)
                            : to == target || (any && to >= 0 && vault_match(g.node[to], note))) hit = i;
         }

@@ -60,7 +60,7 @@ GUI := $(SRC)/main.c $(SRC)/tui.c $(SRC)/editor.c $(SRC)/draft.c $(SRC)/fswatch.
        $(SRC)/clipboard.c $(SRC)/completion.c $(SRC)/agent.c $(SRC)/agent_context.c $(SRC)/meta.c $(SRC)/legend.c $(SRC)/doc_cols.c \
        $(SRC)/progress.c $(SRC)/section.c $(SRC)/receipt.c $(SRC)/bm25.c $(SRC)/terms.c \
        $(SRC)/context.c $(SRC)/embed.c $(SRC)/edit.c $(SRC)/create.c $(SRC)/json.c $(SRC)/mcp.c \
-       $(SRC)/export.c $(SRC)/fuzzy.c $(SRC)/doctor.c $(SRC)/seed.c $(SRC)/preview.c \
+       $(SRC)/export.c $(SRC)/fuzzy.c $(SRC)/doctor.c $(SRC)/assets.c $(SRC)/seed.c $(SRC)/preview.c \
        $(SRC)/agent_vault.c $(SRC)/limit.c $(SRC)/graph_rank.c
 glance: $(GUI) $(CORE) $(HDRS) | $(NATIVE_APP)
 	$(CC) $(CFLAGS) -o $@ $(GUI) $(CORE) $(MD4C_LIBS) $(NC_LIBS) -lm

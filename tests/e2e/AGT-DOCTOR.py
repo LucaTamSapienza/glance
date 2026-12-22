@@ -1,4 +1,5 @@
 """AGT-DOCTOR: the vault hygiene report and its exit codes."""
+import json
 import os
 import time
 
@@ -102,3 +103,46 @@ def run(t):
     bad = [t.glance("--doctor", *a, code=None) for a in ([t.dir / "v", "--limit", "x"], ["--limit"], ["--limt", "3"])]
     here = t.run("glance", "--doctor", "--limit", "1", cwd=t.dir / "v").json()
     t.check("AGT-DOCTOR-24", all(r.code == 2 and not r.out and r.err for r in bad) and here["vault"] == "." and here.get("shown") == 1)
+
+    t.note("e/a.md", "# A\n\n![[b]] ![[gone]] ![[gone.png|300]]\n\n![alt](lost.png)\n")
+    t.note("e/b.md", "# B\n\n[[a]]\n")
+    r = t.glance("--doctor", t.dir / "e", code=None)
+    rep = r.json()
+    t.check("AGT-DOCTOR-40", r.code == 2 and note(rep, "a.md")["dangling"] == ["gone", "gone.png", "lost.png"]
+            and note(rep, "b.md")["dangling"] == [] and rep["summary"]["dangling"] == 1, rep)
+
+    # One missing file among embeds that are all fine: only it is named.
+    t.note("f/notes/a.md", "# A\n\n![[deep.png]] ![[Deep.PNG|300]] ![[img/deep.png]] ![[doc.pdf#page=2]] ![x](my%20pic.png) ![x](my%20pic.png?raw=true)\n\n"
+           "![x](https://example.com/a.png) ![x](//example.com/a.png) ![x](data:image/png;base64,AAAA) ![[#A]] ![[../b]]\n\n"
+           "| a |\n|---|\n| ![[deep.png\\|300]] [[b\\|text]] |\n\n![[g/deep.png]]\n")
+    t.note("f/b.md", "# B\n\n[[a]]\n")
+    for name in ("files/img/deep.png", "files/doc.pdf", "files/my pic.png"):
+        t.note("f/" + name, "x")
+    rep = t.glance("--doctor", t.dir / "f", code=None).json()
+    t.check("AGT-DOCTOR-41", note(rep, "notes/a.md")["dangling"] == ["g/deep.png"], rep)
+
+    t.note("g/hub.md", "# Hub\n\n![[part#Some heading]] ![[plan.png]]\n")
+    t.note("g/part.md", "# Part\n")
+    t.note("g/plan.png.md", "# About the picture\n")
+    t.note("g/plan.png", "x")
+    rep = t.glance("--doctor", t.dir / "g", code=None).json()
+    t.check("AGT-DOCTOR-42", note(rep, "part.md")["inbound"] == 1 and note(rep, "part.md")["flags"] == []
+            and note(rep, "hub.md")["outbound"] == 1 and note(rep, "plan.png.md")["flags"] == ["orphan"], rep)
+
+    t.note("h/a.md", "# A\n\n```\n![[one.png]]\n![x](two.png)\n```\n\nWrite `![[three.png]]`.\n\n    ![[four.png]]\n\n![[five.png]]\n")
+    rep = t.glance("--doctor", t.dir / "h", code=None).json()
+    t.check("AGT-DOCTOR-43", note(rep, "a.md")["dangling"] == ["five.png"], rep)
+
+    out = t.dir / "outside"
+    t.note("k/sub/a.md", "# A\n\n![[../../outside/s.png]] ![x](../../outside/s.png) ![x](%s/s.png) ![[%s/s.png]] ![[link.png]] ![[door/s.png]] "
+           "![[../gone.png]] ![[gone.png]]\n" % (out, out))
+    (t.dir / "k/link.png").symlink_to(out / "s.png")
+    (t.dir / "k/door").symlink_to(out)
+    ask = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "vault_doctor", "arguments": {"dir": "."}}}
+    seen = []
+    out.mkdir()
+    for _ in range(2):                                  # without the file outside, then with it
+        replies, _res = t.mcp(ask, root=t.dir / "k")
+        seen.append(note(json.loads(replies[0]["result"]["content"][0]["text"]), "sub/a.md")["dangling"])
+        (out / "s.png").write_text("x")
+    t.check("AGT-DOCTOR-44", seen == [["../gone.png", "gone.png"]] * 2, seen)

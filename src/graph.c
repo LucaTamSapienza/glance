@@ -58,15 +58,14 @@ int graph_resolve(const Graph *g, int from, const char *target, int wiki) {
 
 /* Append an edge, growing the array geometrically (doubling) so building a
  * densely-linked vault's graph stays linear rather than O(edges squared). */
-static void edge_push(Graph *g, int from, int to, int wiki) {
+static void edge_push(Graph *g, int from, int to, const VLink *l) {
     if (g->ne == g->ecap) {
         int nc = g->ecap ? g->ecap * 2 : 64;
         GEdge *p = realloc(g->edge, (size_t)nc * sizeof(GEdge));
         if (!p) return;
         g->edge = p; g->ecap = nc;
     }
-    g->edge[g->ne].from = from; g->edge[g->ne].to = to; g->edge[g->ne].wiki = wiki;
-    g->ne++;
+    g->edge[g->ne++] = (GEdge){ from, to, l->wiki, l->embed };
 }
 
 void graph_build(const char *root, Graph *g) {
@@ -95,8 +94,8 @@ void graph_build(const char *root, Graph *g) {
         VLinks l = {0};
         vault_links(src, len, &l);
         for (int k = 0; k < l.n; k++) {
-            int j = graph_resolve(g, i, l.v[k].target, l.v[k].wiki);
-            if (j >= 0) edge_push(g, i, j, l.v[k].wiki);
+            int j = vlink_is_file(&l.v[k]) ? -1 : graph_resolve(g, i, l.v[k].target, l.v[k].wiki);
+            if (j >= 0) edge_push(g, i, j, &l.v[k]);
         }
         vlinks_free(&l);
         free(src);
