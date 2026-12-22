@@ -7,6 +7,7 @@
 #include <ctype.h>
 #include <stdio.h>
 
+/* Build a colour from its components. */
 static RGB rgb(uint8_t r, uint8_t g, uint8_t b) { RGB c = {r, g, b}; return c; }
 
 /* ---- chrome derivation ---------------------------------------------------- */

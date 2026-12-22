@@ -10,9 +10,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the gate compares commits with origin/main
       - name: Install dependencies
         run: brew install md4c notcurses
-      - name: Build
-        run: make
-      - name: Test (end-to-end, sanitizer builds)
-        run: make test SAN=1
+      - name: Gate (build, tests, sanitizers, lints)
+        run: make check

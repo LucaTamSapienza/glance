@@ -36,6 +36,7 @@ static void sb_putn(SB *sb, const char *s, size_t n) {
     sb->len += n; sb->data[sb->len] = '\0';
 }
 
+/* Append a NUL-terminated string. */
 static void sb_puts(SB *sb, const char *s) { sb_putn(sb, s, strlen(s)); }
 
 /* Append text escaped for HTML element content: & < > become entities. */
@@ -154,6 +155,7 @@ static void psup_push(Ctx *c, int suppress) {
     if (c->psup_n < TIGHT_MAX) c->psup[c->psup_n] = suppress;
     c->psup_n++;
 }
+/* Leave the innermost block that hides its paragraph tags. */
 static void psup_pop(Ctx *c) { if (c->psup_n > 0) c->psup_n--; }
 
 /* md4c: open the HTML for a block element. Lists track tightness (for <p>
@@ -222,6 +224,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TR:    sb_puts(o, "<tr>"); break;
         case MD_BLOCK_TH: { MD_BLOCK_TD_DETAIL *d = detail; sb_puts(o, "<th"); sb_puts(o, align_style(d->align)); sb_puts(o, ">"); break; }
         case MD_BLOCK_TD: { MD_BLOCK_TD_DETAIL *d = detail; sb_puts(o, "<td"); sb_puts(o, align_style(d->align)); sb_puts(o, ">"); break; }
+        default: break;                /* block types of newer md4c, behind flags we leave off */
     }
     return 0;
 }
@@ -249,6 +252,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TR:    sb_puts(o, "</tr>\n"); break;
         case MD_BLOCK_TH:    sb_puts(o, "</th>"); break;
         case MD_BLOCK_TD:    sb_puts(o, "</td>"); break;
+        default: break;                /* block types of newer md4c, behind flags we leave off */
     }
     return 0;
 }

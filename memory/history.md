@@ -130,3 +130,7 @@ PR #32 rewrites the front page around the memory layer and its token receipt, mo
 ## 2026-12-17 — Unit tests give way to end-to-end scenarios
 
 The 30 C suites are replaced by 11 end-to-end scenarios traced to a feature map and per-feature review notes; `make test` drops from 22 s to about 1 s. Details: [[decisions]] and [[status]].
+
+## 2026-12-21 — The repo turns agent-native
+
+`make check` becomes the one gate, `verify-glance` lets agents drive the TUI, and AGENTS.md shrinks to a guide that routes. Why: [[decisions]].

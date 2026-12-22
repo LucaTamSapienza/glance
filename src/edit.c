@@ -23,6 +23,7 @@ static int buf_add(Buf *b, const char *s, size_t n) {
     b->p[b->len] = '\0';
     return 0;
 }
+/* Append a NUL-terminated string; same result as buf_add. */
 static int buf_str(Buf *b, const char *s) { return buf_add(b, s, strlen(s)); }
 
 /* Emit `text` as its own block: collapse any trailing newlines already in the

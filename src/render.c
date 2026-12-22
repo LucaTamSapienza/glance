@@ -22,6 +22,7 @@
 /* Element colours now come from the active Theme (see theme.h); these thin
  * accessors keep the call sites in this file readable. */
 
+/* Build a colour from its components. */
 static RGB rgb(uint8_t r, uint8_t g, uint8_t b) { RGB c = {r, g, b}; return c; }
 
 /* Heading colour by level (1..6). */
@@ -30,6 +31,7 @@ static RGB heading_fg(const Theme *t, int level) {
     if (level > 6) level = 6;
     return t->heading[level - 1];
 }
+/* The theme's colour for each kind of text. */
 static RGB code_bg(const Theme *t)   { return t->code_bg; }
 static RGB code_fg(const Theme *t)   { return t->code_fg; }
 static RGB link_fg(const Theme *t)   { return t->link; }

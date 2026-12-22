@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+/* Read a 16-bit big-endian, then little-endian, number. */
 static unsigned be16(const unsigned char *p) { return ((unsigned)p[0] << 8) | p[1]; }
 static unsigned le16(const unsigned char *p) { return ((unsigned)p[1] << 8) | p[0]; }
 static unsigned be32(const unsigned char *p) {

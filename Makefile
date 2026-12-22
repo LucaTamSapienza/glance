@@ -6,6 +6,7 @@
 #   make test      end-to-end scenarios (tests/e2e) against the built binaries;
 #                  make test SAN=1 runs them on sanitizer builds (UBSan, + ASan
 #                  where its runtime can initialize)
+#   make check     the gate: build, tests, sanitizers and lints (scripts/check.py)
 #   make test-ui   the native-preview WebKit suite (macOS, needs a GUI session)
 CC      ?= cc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter
@@ -42,7 +43,7 @@ CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/preprocess.c 
         $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 
-.PHONY: all test test-ui clean install uninstall
+.PHONY: all check warnings test test-ui clean install uninstall
 
 all: glance glance-render $(NATIVE_APP)
 
@@ -123,6 +124,21 @@ endif
 
 FORCE:
 .PHONY: FORCE
+
+# Every source this platform builds, with the build's own flags; `make` alone skips
+# files it has already compiled, so scripts/check.py runs this instead.
+warnings:
+	$(CC) $(CFLAGS) -Werror -fsyntax-only $(filter-out $(SRC)/preview_linux.c,$(wildcard $(SRC)/*.c))
+ifeq ($(shell uname -s),Darwin)
+	$(CC) $(CFLAGS) -Werror -fobjc-arc -fsyntax-only $(SRC)/preview_macos.m
+endif
+ifneq ($(LINUX_PREVIEW),)
+	$(CC) $(CFLAGS) -Werror -fsyntax-only $(SRC)/preview_linux.c $(shell pkg-config --cflags gtk4 webkitgtk-6.0)
+endif
+
+# The one gate, locally and in CI: every check runs, every failure is listed.
+check:
+	python3 scripts/check.py
 
 test: $(TEST_BINS)
 	$(TEST_ENV) python3 tests/e2e/run.py
