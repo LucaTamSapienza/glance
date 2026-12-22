@@ -16,7 +16,7 @@ struct Json {
     JsonType type;
     int      boolean;   /* JSON_BOOL */
     double   num;       /* JSON_NUM  */
-    char    *str;       /* JSON_STR: decoded UTF-8, owned */
+    char    *str;       /* JSON_STR: decoded UTF-8; JSON_NUM: as written; owned */
     Json   **items;     /* JSON_ARR/OBJ: child values, owned */
     char   **keys;      /* JSON_OBJ: member keys (parallel to items), owned */
     int      n;         /* JSON_ARR/OBJ: child count */

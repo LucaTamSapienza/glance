@@ -69,7 +69,7 @@ section.
 | `vault_links`     | `file`                    | a file's outbound links |
 | `vault_graph`     | `dir`                     | the whole vault's link graph |
 | `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
-| `vault_seed`      | `dir`                     | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
+| `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_edit`      | `file`, `heading`, `op`, `text` | surgically edit a section (`op` = append/insert/replace/before), saved atomically; echoes the new section; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value` | set a YAML frontmatter key, saved atomically |
 
@@ -82,8 +82,11 @@ corresponding `glance --…` command prints, so an agent can parse it directly.
 - **Methods:** `initialize`, `tools/list`, `tools/call`, `ping`, and
   `notifications/*` (notifications get no response). `initialize` echoes the
   client's `protocolVersion`.
-- **Errors:** standard JSON-RPC codes — `-32700` parse error, `-32601` method not
-  found, `-32602` unknown tool.
+- **Errors:** standard JSON-RPC codes — `-32700` parse error, `-32600` not a
+  request (a batch included), `-32601` method not found, `-32602` unknown tool,
+  `-32603` no room for the answer. A tool that fails, or gets a missing or
+  mistyped argument, answers with `isError: true` and the reason, and a mistyped
+  write changes nothing.
 - **Writes are surgical:** `vault_edit` / `vault_set_frontmatter` change a
   section or a frontmatter key in place (formatting preserved) and save
   atomically — the agent never rewrites a whole file.

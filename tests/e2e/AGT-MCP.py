@@ -1,5 +1,7 @@
 """AGT-MCP: the stdio MCP server and its untrusted-input boundary."""
 import json
+import os
+import sys
 
 
 def call(i, name, **args):
@@ -65,4 +67,67 @@ def run(t):
     replies, res = t.mcp(call(12, "vault_outline"), call(13, "vault_ping_missing"),
                          {"jsonrpc": "2.0", "id": 14, "method": "ping"})
     t.check("AGT-MCP-9", res.code == 0 and len(replies) == 3 and replies[0]["id"] == 12
-            and "cannot read" in replies[0]["result"]["content"][0]["text"] and replies[-1]["id"] == 14)
+            and "missing argument: file" in replies[0]["result"]["content"][0]["text"] and replies[-1]["id"] == 14)
+
+    # A failure is flagged, in every tool, and says what is wrong; a doctor with findings is no failure.
+    def answers(*requests):
+        """id -> (isError, text) of each tool call."""
+        replies, _ = t.mcp(*requests)
+        return {r["id"]: (r["result"]["isError"], r["result"]["content"][0]["text"]) for r in replies}
+
+    gone = str(t.dir / "gone")
+    dirs = {"vault_context": {"query": "x"}, "vault_neighbors": {"note": "a"}, "vault_backlinks": {"note": "a"},
+            "vault_since": {"since": 0}, "vault_graph": {}, "vault_doctor": {}, "vault_seed": {}}
+    files = {"vault_section": {}, "vault_outline": {}, "vault_links": {},
+             "vault_edit": {"heading": "Tasks", "text": "x"}, "vault_set_frontmatter": {"key": "k", "value": "v"}}
+    got = answers(*[call(n, n, dir=gone, **a) for n, a in dirs.items()], *[call(n, n, file=gone, **a) for n, a in files.items()],
+                  call("heading", "vault_edit", file=str(note), heading="Nope", text="x"), call("doctor", "vault_doctor", dir=str(vault)))
+    doctor = got.pop("doctor")
+    t.check("AGT-MCP-10", got["vault_context"][0] is True and "cannot read" in got["vault_context"][1])
+    t.check("AGT-MCP-11", len(got) == 13 and all(err and json.loads(text)["error"] for err, text in got.values())
+            and doctor[0] is False and json.loads(doctor[1])["summary"]["clean"] is False)
+
+    # A write whose arguments are incomplete or mistyped changes nothing.
+    before = note.read()
+    edit = dict(file=str(note), heading="Tasks", op="replace")
+    got = answers(call(1, "vault_edit", **edit), call(2, "vault_edit", text=["x"], **edit), call(3, "vault_edit", text=None, **edit),
+                  call(4, "vault_edit", file=str(note), heading="Tasks", op=2, text="x"),
+                  call(5, "vault_set_frontmatter", file=str(note), key="k", value=5),
+                  call(6, "vault_set_frontmatter", file=str(note), value="v"),
+                  {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "vault_edit", "arguments": [1]}})
+    t.check("AGT-MCP-12", len(got) == 7 and all(err for err, _ in got.values()) and note.read() == before
+            and "missing argument: text" in got[1][1] and "text must be a string" in got[2][1])
+
+    # Numbers no tool can use are refused; the largest that fit are used.
+    ctx = dict(dir=str(vault), query="body")
+    got = answers(*[call(i, "vault_context", budget=b, **ctx) for i, b in enumerate((-5, 1e300, 2.0 ** 64, 200.5, "200", 0, 2 ** 53))],
+                  call(7, "vault_outline", file=str(note), depth=1e300), call(8, "vault_since", dir=str(vault), since=-1e300),
+                  call(9, "vault_outline", file=str(note), depth=2 ** 40), call(10, "vault_context", budget=None, **ctx))
+    t.check("AGT-MCP-13", [got[i][0] for i in range(11)] == [True] * 5 + [False] * 2 + [True] * 2 + [False] * 2
+            and "budget must be a whole number" in got[0][1] and len(json.loads(got[9][1])) == 4
+            and json.loads(got[10][1])["budget_tokens"] == 4000)
+
+    # Every request gets exactly one answer, under its own id; a notification gets none.
+    ids = ["12345678901234567890", "9007199254740993", "-1", "1.50", '"\u00e9"', "null"]
+    res = t.glance("mcp", stdin="".join('{"jsonrpc":"2.0","id":%s,"method":"ping"}\n' % i for i in ids))
+    t.check("AGT-MCP-14", res.out == "".join('{"jsonrpc":"2.0","id":%s,"result":{}}\n' % i for i in
+                                            ids[:4] + ['"\u00e9"', "null"]))
+    vaultless = {"jsonrpc": "2.0", "method": "tools/call",
+                 "params": {"name": "vault_edit", "arguments": dict(edit, text="gone")}}
+    replies, _ = t.mcp({"jsonrpc": "2.0", "method": "ping"}, {"jsonrpc": "2.0", "method": "tools/list"}, vaultless, " \t",
+                       {"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    t.check("AGT-MCP-15", [r["id"] for r in replies] == [1] and note.read() == before)
+    odd = ["[%s]" % json.dumps(call(1, "vault_graph", dir=str(vault))), "[]", "5", "null", "{}", '{"id":3}', '{"id":4,"method":5}',
+           '{"id":true,"method":"ping"}', '{"jsonrpc":"2.0","id":5,"method":"ping"}\0{']
+    replies, _ = t.mcp(*odd, {"jsonrpc": "2.0", "id": 99, "method": "ping"})
+    t.check("AGT-MCP-16", [r.get("error", {}).get("code") for r in replies] == [-32600] * 8 + [-32700, None]
+            and [r["id"] for r in replies] == [None] * 5 + [3, 4, None, None, 99])
+
+    # A pipe would block the server for good; with no temporary file a tool cannot answer, and says so.
+    os.mkfifo(t.dir / "pipe.md")
+    got = answers(*[call(n, n, file=str(t.dir / "pipe.md"), **a) for n, a in files.items()], call("folder", "vault_section", file=str(vault)))
+    t.check("AGT-MCP-17", len(got) == 6 and all(err and "not a regular file" in text for err, text in got.values()))
+    env, t.env = t.env, lambda: dict(env(), TMPDIR=gone)
+    replies, _ = t.mcp(call(1, "vault_section", file=str(note)), {"jsonrpc": "2.0", "id": 2, "method": "ping"})
+    t.env = env
+    t.check("AGT-MCP-18", [r["id"] for r in replies] == [1, 2] and (sys.platform != "darwin" or replies[0]["error"]["code"] == -32603))
