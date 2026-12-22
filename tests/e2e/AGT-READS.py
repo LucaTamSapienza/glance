@@ -122,3 +122,46 @@ def run(t):
     (t.dir / "wide.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x64\0\0\x03\xe8\x08\x02\0\0\0")
     text = [t.glance("--section", t.note("pic%s" % name, "# P\n\n![alt](%s)\n\nafter\n" % name)).json()["text"] for name in ("wide.png", "none.png")]
     t.check("AGT-READS-21", text[0] == text[1] and "alt\n\nafter" in text[0], text)
+
+    # The size of an answer. The hub is linked three times by every note, so its edges would repeat.
+    big, size = t.dir / "big", 800
+    for i in range(size):
+        name = "projects/a-long-enough-folder/note-%03d.md" % i
+        near = " ".join("[[note-%03d]]" % ((i * 7 + k * 13) % size) for k in range(8))
+        os.utime(t.note("big/" + name, "# N\n\n[[hub]] again [[hub]] and [so](../../hub.md) %s\n" % near).path, (1_600_000_000 + i,) * 2)
+    os.utime(t.note("big/hub.md", "# Hub\n").path, (1_600_000_000, 1_600_000_000))
+    long = t.note("long.md", "".join("## Heading number %d\n\n[[target-%d]] %s\n\n" % (i, i, "word " * 20) for i in range(size)))
+    asks = {"nodes": ["--graph", big], "neighbors": ["--neighbors", "hub", big], "backlinks": ["--backlinks", "hub", big, "--context"],
+            "changed": ["--since", 0, big], "links": ["--links", long], "headings": ["--outline", long, "--abstract"]}
+    out = {k: t.glance(*a) for k, a in asks.items()}
+    cut = {k: r.json() for k, r in out.items()}
+    count = {"nodes": size + 1, "changed": size + 1}
+    del cut["nodes"]["edges"]
+    totals = {k: (v["total"], v["shown"]) if k != "nodes" else (v["total"]["nodes"], v["shown"]["nodes"])
+              for k, v in cut.items() if "total" in v}
+    t.check("AGT-READS-30", all(len(r.out.encode()) <= 4 * 4000 for r in out.values())
+            and totals == {k: (count.get(k, size), len(cut[k][k])) for k in asks} and all(n > 20 for _, n in totals.values()), totals)
+
+    every = {k: t.glance(*a, "--limit", 0).json() for k, a in asks.items()}
+    lists = {k: v if isinstance(v, list) else v[k] for k, v in every.items()}
+    five = {k: t.glance(*a, "--limit", 5).json() for k, a in asks.items()}
+    t.check("AGT-READS-31", all(len(lists[k]) == count.get(k, size) and "total" not in every[k] for k in asks)
+            and all(five[k][k] == lists[k][:5] and cut[k][k] == lists[k][:len(cut[k][k])] for k in asks)
+            and "total" not in t.glance("--backlinks", "note-001", big).json())
+
+    whole, some = every["nodes"], [t.glance("--graph", big, *a).json() for a in (["--limit", 20], [])]
+    pairs = [(e["from"], e["to"]) for e in whole["edges"]]
+    inside = lambda g: all(e["from"] in g["nodes"] and e["to"] in g["nodes"] for e in g["edges"])
+    t.check("AGT-READS-32", len(pairs) == len(set(pairs)) == some[1].get("total", {}).get("edges") and whole["nodes"][0] == "hub.md"
+            and all(e["wiki"] for e in whole["edges"]) and all(map(inside, some)) and len(some[0]["edges"]) == 20
+            and all(g.get("shown") == {"nodes": len(g["nodes"]), "edges": len(g["edges"])} for g in some))
+
+    hops = t.glance("--neighbors", "note-001", big, "--depth", 2, "--limit", 0).json()["neighbors"]
+    ages = [c["mtime"] for c in lists["changed"]]
+    t.check("AGT-READS-33", [n["distance"] for n in hops] == sorted(n["distance"] for n in hops) and hops[0]["note"] == "hub.md"
+            and hops[-1]["distance"] == 2 and ages == sorted(ages, reverse=True)
+            and [h["title"] for h in cut["headings"]["headings"][:2]] == ["Heading number 0", "Heading number 1"])
+
+    wrong = [[*a, "--limit", *n] for a in asks.values() for n in (["-1"], ["2.5"], ["x"], [])]
+    got = [t.glance(*a, code=None) for a in wrong]
+    t.check("AGT-READS-34", all(r.code == 2 and not r.out and "--limit needs a whole number" in r.err for r in got))

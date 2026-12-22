@@ -205,7 +205,7 @@ glance --neighbors "Note" DIR [--depth H]                # link-graph neighbourh
 glance --backlinks "Note" DIR [--context]                # who links here (+ the line)
 glance --since TS DIR                  # notes changed after a Unix timestamp
 glance --links FILE                    # a file's outbound links
-glance --graph DIR                     # the whole vault's link graph
+glance --graph DIR                     # the vault's link graph, most connected first
 glance --doctor DIR                    # vault hygiene: oversized/stale/orphan/
                                        #   unreadable notes, dangling links, TODO
                                        #   markers; exit 0 clean / 2 findings
@@ -214,6 +214,10 @@ glance --doctor DIR                    # vault hygiene: oversized/stale/orphan/
 A cheap way to explore an unfamiliar vault is coarse to fine: `--outline` with
 `--abstract` to see a note's structure, then `--section` for the one part that
 matters, then `--neighbors` to follow the graph from there.
+
+A list (`--outline`, `--neighbors`, `--backlinks`, `--since`, `--links`, `--graph`,
+`--doctor`) stops at about 4,000 tokens, what matters most first; when it was cut, `total`
+and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of them.
 
 `--context` defaults to a budget of 4,000 tokens; pass `--budget` to fit the
 answer you need. `--budget 0` lifts the cap: glance then returns every matching

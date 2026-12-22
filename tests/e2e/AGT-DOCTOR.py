@@ -71,3 +71,34 @@ def run(t):
     start = time.time()
     rep = t.glance("--doctor", t.dir / "many").json()
     t.check("AGT-DOCTOR-10", time.time() - start < 4 and rep["summary"]["notes"] == 500 and note(rep, "d0/n0.md")["inbound"] == 9)
+
+    # The size of the report: the summary and the exit status are about the vault, not about what is shown.
+    for i in range(800):
+        t.note("large/projects/some-area/n%03d.md" % i, "# N\n\n[[n%03d]]\n" % ((i + 1) % 800))
+    big = t.glance("--doctor", t.dir / "large")
+    t.note("large/zz/todo.md", "# T\n\n[[n000]] TODO: this\n")
+    t.note("large/zz/dead.md", "# D\n\n[[n000]] [[ghost]]\n")
+    t.note("large/zz/alone.md", "# A\n")
+    old = t.note("large/zz/old.md", "# O\n\n[[n000]]\n")
+    os.utime(old.path, (stamp, stamp))
+    r, every, one = (t.glance("--doctor", t.dir / "large", *a, code=None) for a in ([], ["--limit", 0], ["--limit", 1]))
+    rep, full = r.json(), every.json()
+    t.check("AGT-DOCTOR-20", len(big.out.encode()) <= 4 * 4000 and len(r.out.encode()) <= 4 * 4000
+            and rep.get("total") == 804 and rep.get("shown") == len(rep["notes"]) > 20 and len(full["notes"]) == 804 and "total" not in full
+            and rep["summary"] == full["summary"] == one.json()["summary"] and rep["summary"]["notes"] == 804)
+    clean = t.glance("--doctor", t.dir / "v", "--limit", 1, code=None)
+    t.check("AGT-DOCTOR-21", [r.code, every.code, one.code, big.code, clean.code] == [2, 2, 2, 0, 0]
+            and clean.json()["summary"]["clean"] is True and clean.json().get("total") == 2 and one.json().get("shown") == 1)
+    t.check("AGT-DOCTOR-22", [n["note"][3:] for n in rep["notes"][:4]] == ["dead.md", "todo.md", "alone.md", "old.md"]
+            and one.json()["notes"] == rep["notes"][:1] and not any(n["flags"] for n in rep["notes"][4:]))
+
+    t.note("dead/a.md", "# A\n\n" + " ".join("[[ghost-%d]]" % i for i in range(700)) + "\n")
+    t.note("dead/b.md", "# B\n\n[[a]] [[gone]]\n")
+    short, full = (t.glance("--doctor", t.dir / "dead", *a, code=None).json() for a in ([], ["--limit", 0]))
+    t.check("AGT-DOCTOR-23", len(note(short, "a.md")["dangling"]) == 20 and note(short, "a.md").get("dangling_total") == 700
+            and note(short, "b.md")["dangling"] == ["gone"] and "dangling_total" not in note(short, "b.md")
+            and len(note(full, "a.md")["dangling"]) == 700 and "dangling_total" not in note(full, "a.md"))
+
+    bad = [t.glance("--doctor", *a, code=None) for a in ([t.dir / "v", "--limit", "x"], ["--limit"], ["--limt", "3"])]
+    here = t.run("glance", "--doctor", "--limit", "1", cwd=t.dir / "v").json()
+    t.check("AGT-DOCTOR-24", all(r.code == 2 and not r.out and r.err for r in bad) and here["vault"] == "." and here.get("shown") == 1)

@@ -37,6 +37,9 @@ much you saved.
 | Edit a section (atomic) | `glance --edit FILE append\|insert\|replace\|before "Heading" "text"` |
 | Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` |
 
+Every list stops at about 4,000 tokens, what matters most first. `total` and `shown` in the
+answer mean it was cut: `--limit N` shows the first N entries, `--limit 0` all of them.
+
 `--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
 is what fits (some as full sections, some as cheaper abstracts), `truncated` is
 the best of what was left out, with scores, and `truncated_more` counts the rest.

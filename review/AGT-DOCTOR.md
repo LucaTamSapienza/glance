@@ -24,3 +24,8 @@ Basis: memory/decisions.md 2026-07-11 and 2026-07-10; commit `3c00c8f` (false al
 - AGT-DOCTOR-8  `TODO:` in inline code, in an indented code block, in a code block that opens on a list item, or at the end of a longer word is no marker; one in a list item or an HTML comment is. ("a word in a sentence or an example in a code block")
 - AGT-DOCTOR-9  A link written `my%20note.md` finds "my note.md" and counts as inbound there; one to a missing note is still dangling. ("it complains about things that are fine")
 - AGT-DOCTOR-10  500 notes with 10 links each are judged in under 4 seconds.
+- AGT-DOCTOR-20  The report on an 800-note vault stays within about 4,000 tokens, says how many notes it shows of how many, and its summary still counts every note; `--limit 0` lists them all.
+- AGT-DOCTOR-21  The exit status and `clean` are the same whatever `--limit` shows. ("exit 2, so a script can stop on it")
+- AGT-DOCTOR-22  Notes with something wrong come before clean ones: dead links, then `TODO:`, orphans and stale notes. ("it must name the right note")
+- AGT-DOCTOR-23  A note with more than 20 dead links lists 20 and gives their number in `dangling_total`, so the next note is still shown; `--limit 0` lists them all.
+- AGT-DOCTOR-24  `--doctor --limit N` without a folder reports on the current one; a bad limit or an unknown option exits 2 and prints no report.

@@ -273,12 +273,20 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 
 | Command | What it returns |
 |---|---|
-| `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
+| `glance --outline FILE [--depth N] [--abstract] [--limit N]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
 | `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
 | `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
-| `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
-| `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
-| `glance --since TS DIR` | notes modified after Unix time TS |
+| `glance --neighbors "Note" DIR [--depth H] [--limit N]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
+| `glance --backlinks "Note" DIR [--context] [--limit N]` | notes linking to Note; `--context` adds the citing line |
+| `glance --since TS DIR [--limit N]` | notes modified after Unix time TS, the newest first |
+
+Every answer that is a list, `--links`, `--graph` and `--doctor` included, has one size rule
+(`limit.c`): without `--limit` it stops at about 4,000 tokens, like `--context`; `--limit N`
+shows the first N entries and `--limit 0` all. The default is a size and not a count because
+entries differ by twenty times: a path costs 10 tokens, a backlink with its line up to 150.
+Entries stand in order of use to the reader (worst notes, nearest notes, newest changes, most
+connected notes), so a cut list is the start of the whole one, and `total` and `shown` say that
+it was cut. Counts, the doctor's `summary` and its exit status always cover the whole vault.
 
 Modules (all pure; exercised end to end through the binaries under UBSan, see `feature/MAP.md`): `section.c` (anchor →
 subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`

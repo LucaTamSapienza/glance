@@ -1,5 +1,6 @@
 /* agent.c — JSON exports of Markdown structure for tools and agents. */
 #include "agent.h"
+#include "agent_out.h"
 #include "render.h"
 #include "toc.h"
 #include "section.h"
@@ -11,7 +12,8 @@
 #include "fs_save.h"
 #include "vault.h"
 #include "graph.h"
-#include "doctor.h"
+#include "graph_rank.h"
+#include "limit.h"
 #include "seed.h"
 #include "util.h"
 
@@ -25,16 +27,18 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Report a vault folder that cannot be opened. Returns the exit status, 1. */
-static int no_vault(void) {
+int no_vault(void) {
     puts("{\"ok\":false,\"error\":\"cannot read vault directory\"}");
     return 1;
 }
 
-/* Report a folder with more in it than a vault may hold (see VFiles): half an answer
- * would pass for a whole one. Returns the exit status, 1. */
-static int too_large(void) {
+int too_large(void) {
     puts("{\"ok\":false,\"error\":\"too many files in this folder: name a smaller one\"}");
+    return 1;
+}
+
+int no_memory(void) {
+    puts("{\"ok\":false,\"error\":\"out of memory\"}");
     return 1;
 }
 
@@ -52,9 +56,7 @@ static int utf8_len(const char *s) {
     return cp < min_cp[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : n;
 }
 
-/* Write s to f as a JSON string literal, escaping as needed. A byte that is not UTF-8
- * becomes U+FFFD: a note in another encoding must not break the answer it is in. */
-static void json_str_to(FILE *f, const char *s) {
+void json_str_to(FILE *f, const char *s) {
     fputc('"', f);
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
@@ -76,17 +78,18 @@ static void json_str_to(FILE *f, const char *s) {
 /* Print s as a JSON string literal. */
 static void json_str(const char *s) { json_str_to(stdout, s); }
 
-void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
+void agent_outline_ex(const char *src, size_t len, int depth, int abstract, long limit) {
     Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
     TOC t = {0};
     toc_build(d, &t);
-    putchar('[');
-    int first = 1;
+    List l;
+    list_open(&l, limit);
     for (int i = 0; i < t.n; i++) {
         if (depth > 0 && t.v[i].level > depth) continue;   /* bounded depth */
-        printf("%s{\"level\":%d,\"title\":", first ? "" : ",", t.v[i].level);
-        json_str(t.v[i].title);
-        printf(",\"line\":%d", t.v[i].line);
+        FILE *f = list_entry(&l);
+        fprintf(f, "{\"level\":%d,\"title\":", t.v[i].level);
+        json_str_to(f, t.v[i].title);
+        fprintf(f, ",\"line\":%d", t.v[i].line);
         if (abstract) {
             char *ab = section_abstract(d, t.v[i].line, t.v[i].end);
             char *body = ab;   /* drop the heading line (already in "title") */
@@ -97,19 +100,19 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
                 while (bl > 0 && (body[bl-1] == '\n' || body[bl-1] == ' ' ||
                                   body[bl-1] == '\t' || body[bl-1] == '\r')) body[--bl] = '\0';
             }
-            printf(",\"abstract\":");
-            json_str(body ? body : "");
+            fputs(",\"abstract\":", f);
+            json_str_to(f, body ? body : "");
             free(ab);
         }
-        putchar('}');
-        first = 0;
+        fputc('}', f);
+        list_done(&l);
     }
-    puts("]");
+    list_print_alone(&l, "headings");
     toc_free(&t);
     doc_free(d);
 }
 
-void agent_outline(const char *src, size_t len) { agent_outline_ex(src, len, 0, 0); }
+void agent_outline(const char *src, size_t len) { agent_outline_ex(src, len, 0, 0, LIMIT_DEFAULT); }
 
 void agent_section(const char *src, size_t len, const char *anchor) {
     Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
@@ -137,46 +140,25 @@ void agent_section(const char *src, size_t len, const char *anchor) {
     doc_free(d);
 }
 
-void agent_links(const char *src, size_t len) {
+void agent_links(const char *src, size_t len, long limit) {
     VLinks l = {0};
     vault_links(src, len, &l);
-    putchar('[');
+    List out;
+    list_open(&out, limit);
     for (int i = 0; i < l.n; i++) {
-        printf("%s{\"target\":", i ? "," : "");
-        json_str(l.v[i].target);
-        printf(",\"wiki\":%s}", l.v[i].wiki ? "true" : "false");
+        FILE *f = list_entry(&out);
+        fputs("{\"target\":", f);
+        json_str_to(f, l.v[i].target);
+        fprintf(f, ",\"wiki\":%s}", l.v[i].wiki ? "true" : "false");
+        list_done(&out);
     }
-    puts("]");
+    list_print_alone(&out, "links");
     vlinks_free(&l);
-}
-
-/* ---- vault graph ---------------------------------------------------------- */
-
-int agent_graph(const char *dir) {
-    DIR *probe = opendir(dir);
-    if (!probe) return no_vault();
-    closedir(probe);
-
-    Graph g;
-    graph_build(dir, &g);                          /* shared with the TUI graph view */
-    if (g.cut) { graph_free(&g); return too_large(); }
-
-    printf("{\"nodes\":[");
-    for (int i = 0; i < g.nn; i++) { printf("%s", i ? "," : ""); json_str(g.node[i]); }
-    printf("],\"edges\":[");
-    for (int e = 0; e < g.ne; e++) {
-        printf("%s{\"from\":", e ? "," : "");
-        json_str(g.node[g.edge[e].from]); printf(",\"to\":");
-        json_str(g.node[g.edge[e].to]); printf(",\"wiki\":%s}", g.edge[e].wiki ? "true" : "false");
-    }
-    puts("]}");
-    graph_free(&g);
-    return 0;
 }
 
 /* ---- graph neighbourhood -------------------------------------------------- */
 
-int agent_neighbors(const char *dir, const char *note, int depth) {
+int agent_neighbors(const char *dir, const char *note, int depth, long limit) {
     DIR *probe = opendir(dir);
     if (!probe) return no_vault();
     closedir(probe);
@@ -190,7 +172,10 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
     printf("{\"note\":");
     json_str(note);
     if (start < 0) { puts(",\"found\":false,\"neighbors\":[]}"); graph_free(&g); return 0; }
-    printf(",\"found\":true,\"depth\":%d,\"neighbors\":[", depth);
+    GRank r;
+    Ranked *near = malloc((size_t)g.nn * sizeof *near);
+    if (!near || graph_rank(&g, &r) != 0) { puts(",\"error\":\"out of memory\"}"); free(near); graph_free(&g); return 1; }
+    printf(",\"found\":true,\"depth\":%d,", depth);
 
     int n = g.nn ? g.nn : 1;
     int *dist    = malloc((size_t)n * sizeof(int));
@@ -216,18 +201,27 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
         }
     }
 
-    int first = 1;
-    for (int v = 0; v < g.nn; v++) {
-        if (v == start || dist[v] < 0) continue;
+    int nnear = 0;                                 /* nearest first, then most connected */
+    for (int v = 0; v < g.nn; v++)
+        if (v != start && dist[v] >= 0) near[nnear++] = (Ranked){ (long long)dist[v] * n + r.place[v], g.node[v], v };
+    rank_sort(near, nnear);
+    List l;
+    list_open(&l, limit);
+    for (int k = 0; k < nnear; k++) {
+        int v = near[k].i;
         const char *d = linkdir[v] == 3 ? "both" : linkdir[v] == 1 ? "outbound"
                       : linkdir[v] == 2 ? "backlink" : "path";
-        printf("%s{\"note\":", first ? "" : ",");
-        json_str(g.node[v]);
-        printf(",\"distance\":%d,\"direction\":\"%s\"}", dist[v], d);
-        first = 0;
+        FILE *f = list_entry(&l);
+        fputs("{\"note\":", f);
+        json_str_to(f, g.node[v]);
+        fprintf(f, ",\"distance\":%d,\"direction\":\"%s\"}", dist[v], d);
+        list_done(&l);
     }
-    puts("]}");
+    list_print(&l, "neighbors");
+    puts("}");
 
+    free(near);
+    graph_rank_free(&r);
     free(dist); free(linkdir); free(q);
     graph_free(&g);
     return 0;
@@ -253,7 +247,7 @@ static void line_around(const char *src, size_t len, size_t pos, char *out, size
     out[b - a] = '\0';
 }
 
-int agent_backlinks(const char *dir, const char *note, int want_context) {
+int agent_backlinks(const char *dir, const char *note, int want_context, long limit) {
     DIR *probe = opendir(dir);
     if (!probe) return no_vault();
     closedir(probe);
@@ -261,15 +255,19 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
     Graph g;
     graph_build(dir, &g);
     if (g.cut) { graph_free(&g); return too_large(); }
+    GRank r;
+    if (graph_rank(&g, &r) != 0) { graph_free(&g); return no_memory(); }
     /* A bare name stands for every note called that; one with a folder for one note. A
      * name no note has can still be linked to: those links are listed, found or not. */
     int target = graph_find(&g, note), any = !strchr(note, '/');
 
     printf("{\"note\":");
     json_str(note);
-    printf(",\"found\":%s,\"backlinks\":[", target >= 0 ? "true" : "false");
-    int first = 1;
-    for (int k = 0; k < g.nn; k++) {
+    printf(",\"found\":%s,", target >= 0 ? "true" : "false");
+    List out;
+    list_open(&out, limit);
+    for (int p = 0; p < g.nn; p++) {               /* most connected first */
+        int k = r.node[p];
         size_t len;
         char *src = vault_read(dir, g.node[k], &len);
         if (!src) continue;
@@ -284,26 +282,29 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
         }
 
         if (hit >= 0) {
-            printf("%s{\"note\":", first ? "" : ",");
-            json_str(g.node[k]);
+            FILE *f = list_entry(&out);
+            fputs("{\"note\":", f);
+            json_str_to(f, g.node[k]);
             if (want_context) {
                 char snippet[512];
                 line_around(src, len, vault_link_pos(src, len, hit), snippet, sizeof snippet);
-                printf(",\"context\":");
-                json_str(snippet);
+                fputs(",\"context\":", f);
+                json_str_to(f, snippet);
             }
-            putchar('}');
-            first = 0;
+            fputc('}', f);
+            list_done(&out);
         }
         vlinks_free(&l);
         free(src);
     }
-    puts("]}");
+    list_print(&out, "backlinks");
+    puts("}");
+    graph_rank_free(&r);
     graph_free(&g);
     return 0;
 }
 
-int agent_since(const char *dir, long since) {
+int agent_since(const char *dir, long since, long limit) {
     DIR *probe = opendir(dir);
     if (!probe) return no_vault();
     closedir(probe);
@@ -312,84 +313,33 @@ int agent_since(const char *dir, long since) {
     vault_scan(dir, &files);
     if (files.cut) { vfiles_free(&files); return too_large(); }
 
-    printf("{\"since\":%ld,\"changed\":[", since);
-    int first = 1;
+    Ranked *hit = malloc((size_t)(files.n ? files.n : 1) * sizeof *hit);
+    if (!hit) { vfiles_free(&files); return no_memory(); }
+    int nhit = 0;
     for (int k = 0; k < files.n; k++) {
         char path[4096];
         snprintf(path, sizeof path, "%s/%s", dir, files.v[k]);
         struct stat st;
         if (stat(path, &st) != 0) continue;
         if ((long)st.st_mtime <= since) continue;
-        printf("%s{\"note\":", first ? "" : ",");
-        json_str(files.v[k]);
-        printf(",\"mtime\":%ld}", (long)st.st_mtime);
-        first = 0;
+        hit[nhit++] = (Ranked){ ~(long long)st.st_mtime, files.v[k], k };   /* ~ puts the newest first */
     }
-    puts("]}");
+    rank_sort(hit, nhit);
+    List l;
+    list_open(&l, limit);
+    for (int k = 0; k < nhit; k++) {
+        FILE *f = list_entry(&l);
+        fputs("{\"note\":", f);
+        json_str_to(f, hit[k].name);
+        fprintf(f, ",\"mtime\":%lld}", ~hit[k].key);
+        list_done(&l);
+    }
+    printf("{\"since\":%ld,", since);
+    list_print(&l, "changed");
+    puts("}");
+    free(hit);
     vfiles_free(&files);
     return 0;
-}
-
-/* ---- vault hygiene -------------------------------------------------------- */
-
-/* Judgement thresholds over doctor.c's facts. A note is oversized past the
- * memory-protocol line cap, stale when untouched for over DOCTOR_STALE_DAYS,
- * and an orphan when nothing links in or out of it (in a multi-note vault;
- * unreadable notes are reported as such and not judged). The summary carries
- * "clean"; the exit code makes it scriptable: 0 clean, 2 findings, 1 error. */
-#define DOCTOR_LINE_CAP   150
-#define DOCTOR_STALE_DAYS 45
-
-int agent_doctor(const char *dir, long now) {
-    DoctorReport rep;
-    int why = doctor_scan(dir, &rep);
-    if (why) return why == 2 ? too_large() : no_vault();
-
-    int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
-        unreadable = 0;
-    printf("{\"vault\":");
-    json_str(dir);
-    printf(",\"notes\":[");
-    for (int i = 0; i < rep.n; i++) {
-        DoctorNote *dn = &rep.v[i];
-        long age_days = dn->mtime > 0 && now > dn->mtime ? (now - dn->mtime) / 86400 : 0;
-        int is_over   = dn->lines > DOCTOR_LINE_CAP;
-        int is_stale  = age_days > DOCTOR_STALE_DAYS;
-        int is_orphan = rep.n > 1 && !dn->unreadable &&
-                        dn->inbound == 0 && dn->outbound == 0;
-        oversized += is_over;
-        stale += is_stale;
-        orphans += is_orphan;
-        with_dangling += dn->ndangling > 0;
-        with_todos += dn->todos > 0;
-        unreadable += dn->unreadable;
-
-        printf("%s{\"note\":", i ? "," : "");
-        json_str(dn->note);
-        printf(",\"lines\":%d,\"age_days\":%ld,\"inbound\":%d,\"outbound\":%d,\"todos\":%d,\"dangling\":[",
-               dn->lines, age_days, dn->inbound, dn->outbound, dn->todos);
-        for (int d = 0; d < dn->ndangling; d++) {
-            if (d) putchar(',');
-            json_str(dn->dangling[d]);
-        }
-        printf("],\"flags\":[");
-        int nf = 0;
-        if (dn->unreadable)   printf("%s\"unreadable\"", nf++ ? "," : "");
-        if (is_over)          printf("%s\"oversized\"", nf++ ? "," : "");
-        if (is_stale)         printf("%s\"stale\"", nf++ ? "," : "");
-        if (is_orphan)        printf("%s\"orphan\"", nf++ ? "," : "");
-        if (dn->ndangling)    printf("%s\"dangling-links\"", nf++ ? "," : "");
-        printf("]}");
-    }
-    int clean = !(oversized || stale || orphans || with_dangling || with_todos ||
-                  unreadable);
-    printf("],\"summary\":{\"notes\":%d,\"oversized\":%d,\"stale\":%d,\"orphans\":%d,"
-           "\"dangling\":%d,\"todos\":%d,\"unreadable\":%d,\"clean\":%s},\"ok\":true}\n",
-           rep.n, oversized, stale, orphans, with_dangling, with_todos, unreadable,
-           clean ? "true" : "false");
-
-    doctor_free(&rep);
-    return clean ? 0 : 2;
 }
 
 /* ---- brain seeding --------------------------------------------------------- */
