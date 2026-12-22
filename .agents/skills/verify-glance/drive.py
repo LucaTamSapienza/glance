@@ -26,6 +26,7 @@ state it left the terminal in. Exit status: 0 when every step ran and glance qui
 with 0 (or is still running), 1 when it did not, 2 for a bad argument.
 """
 import argparse
+import codecs
 import difflib
 import fcntl
 import os
@@ -291,7 +292,9 @@ class Session:
         home, bins = scratch / "home", scratch / "bin"
         for d in (home / ".config" / "glance", bins, self.stubs):
             d.mkdir(parents=True)
-        if opts.vault:
+        if getattr(opts, "beside", None):        # a second glance on another session's notes
+            self.notes = opts.beside.notes
+        elif opts.vault:
             shutil.copytree(opts.vault, self.notes, symlinks=True)
             for link in self.notes.rglob("*"):
                 if link.is_symlink() and not inside(link, self.notes):
@@ -332,7 +335,7 @@ class Session:
                 signal.signal(sig, signal.SIG_DFL)
             os.execve(argv[0], argv, self.env)
         self.screen = Screen(cols, rows, opts.background == "dark", self.send)
-        self.raw = b""
+        self.decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     def snapshot(self):
         return {str(p.relative_to(self.notes)): (p.read_bytes(), p.stat().st_mode & 0o777)
@@ -344,31 +347,29 @@ class Session:
         except OSError:
             pass                          # glance has already quit
 
+    def read(self, wait):
+        """Paint whatever glance writes within `wait` seconds: True if it wrote, False
+        if it stayed silent, None once it has closed the terminal."""
+        if not select.select([self.fd], [], [], wait)[0]:
+            return False
+        try:
+            data = os.read(self.fd, 65536)
+        except OSError:
+            data = b""
+        self.screen.feed(self.decoder.decode(data))
+        return True if data else None
+
     def settle(self, react=REACT, quiet=QUIET, limit=LIMIT):
         """Read output until glance has reacted and gone quiet (see REACT)."""
         start = last = time.time()
         closed = heard = False
         while time.time() - last < (quiet if heard else react) and time.time() - start < limit:
-            if select.select([self.fd], [], [], 0.02)[0]:
-                try:
-                    data = os.read(self.fd, 65536)
-                except OSError:
-                    data = b""
-                if not data:
-                    closed = True
-                    break
+            wrote = self.read(0.02)
+            if wrote is None:
+                closed = True
+                break
+            if wrote:
                 last, heard = time.time(), True
-                self.raw += data
-                cut = len(self.raw)       # hold back a UTF-8 character split across reads
-                while cut and cut > len(self.raw) - 4 and self.raw[cut - 1] & 0xC0 == 0x80:
-                    cut -= 1
-                if cut and self.raw[cut - 1] >= 0xC0:
-                    need = 2 + (self.raw[cut - 1] >= 0xE0) + (self.raw[cut - 1] >= 0xF0)
-                    cut = cut - 1 if len(self.raw) - cut + 1 < need else len(self.raw)
-                else:
-                    cut = len(self.raw)
-                self.screen.feed(self.raw[:cut].decode("utf-8", "replace"))
-                self.raw = self.raw[cut:]
         self.reap(1.0 if closed else 0)
 
     def reap(self, limit):

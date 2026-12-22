@@ -14,11 +14,11 @@ Basis: docs/specs/2026-06-16-legend-sidebar-design.md and 2026-06-17-scroll-prog
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest). [gap] marks behaviour the judgment asks for and glance does not have yet.
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill. [manual] ones need `verify-glance`.
 
-- RDR-PANELS-1 [manual]  `?` shows the legend on the right and the document reflows beside it. ("open beside my text, not over it")
-- RDR-PANELS-2 [manual]  `?` again hides the legend and the document returns to full width.
-- RDR-PANELS-3 [manual]  The legend lists the curated groups of main Reader keys (the full list is in `glance --help`) and has no wrapped rows at 80 columns.
-- RDR-PANELS-4 [manual]  Wheel scrolling moves the view in Reader, Insert and Split, and the cursor stays inside the view.
-- RDR-PANELS-5 [manual]  The progress readout shows 0% at the top and 100% at the bottom and does not hide text.
+- RDR-PANELS-1  `?` shows the legend on the right and the document reflows beside it. ("open beside my text, not over it")
+- RDR-PANELS-2  `?` again hides the legend and the document returns to full width.
+- RDR-PANELS-3  The legend lists the curated groups of main Reader keys (the full list is in `glance --help`) and has no wrapped rows at 80 columns.
+- RDR-PANELS-4  Wheel scrolling moves the view in Reader, Insert and Split, and the cursor stays inside the view.
+- RDR-PANELS-5  The progress readout shows 0% at the top and 100% at the bottom and does not hide text.
 - RDR-PANELS-6 [manual]  Each key the legend lists does what it says. ("a listed key does something else")

@@ -14,14 +14,20 @@ Basis: feedback note on vi keys; commits `589dd12`, `a6bbfca`, `3b22e1f`, `0c90c
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest).
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill.
 
-- RDR-MODES-1 [manual]  `./glance FILE` opens in Reader mode with the rendered note and a block cursor.
-- RDR-MODES-2 [manual]  `h j k l` and the arrow keys move the cursor; `g` jumps to the top and `G` to the bottom.
-- RDR-MODES-3 [manual]  `i` opens the Insert editor, `e` opens Split, and `Esc` returns to the Reader from each. ("`i` to insert, `e` for split, `Esc` back")
-- RDR-MODES-4 [manual]  After `i` from the Reader the editor cursor is on the source line of the line I was reading; after `Esc` the Reader cursor is back on that line, including inside a wrapped paragraph. ("I should still be where I was reading")
-- RDR-MODES-5 [manual]  `v` then movement then `y` puts exactly the selected characters on the clipboard; `V` puts whole lines.
-- RDR-MODES-6 [manual]  `./glance missing.md` starts an empty note and creates the file only on the first save.
-- RDR-MODES-7 [manual]  `Ctrl-C` quits and the terminal is restored with no stray characters. ("leaves my shell broken")
-- RDR-MODES-8 [manual]  `Ctrl-C` with unsaved edits, in Reader, Insert or Split, refuses like `:q` and stays open; in a prompt or panel it only closes that. ("any way of quitting loses text I haven't saved")
-- RDR-MODES-9 [manual]  Resizing the terminal reflows the note once and leaves nothing behind. ("a resize leaves garbage")
+- RDR-MODES-1  `./glance FILE` opens in Reader mode with the rendered note and a block cursor.
+- RDR-MODES-2  `h j k l` and the arrow keys move the cursor; `g` jumps to the top and `G` to the bottom.
+- RDR-MODES-3  `i` opens the Insert editor, `e` opens Split, and `Esc` returns to the Reader from each. ("`i` to insert, `e` for split, `Esc` back")
+- RDR-MODES-4  After `i` from the Reader the editor cursor is on the source line of the line I was reading; after `Esc` the Reader cursor is back on that line, including inside a wrapped paragraph. ("I should still be where I was reading")
+- RDR-MODES-5  `v` then movement then `y` puts exactly the selected characters on the clipboard; `V` puts whole lines.
+- RDR-MODES-6  `./glance missing.md` starts an empty note and creates the file only on the first save.
+- RDR-MODES-7  `Ctrl-C` quits and the terminal is restored with no stray characters. ("leaves my shell broken")
+- RDR-MODES-8  `Ctrl-C` with unsaved edits, in Reader, Insert or Split, refuses like `:q` and stays open; in a prompt or panel it only closes that. ("any way of quitting loses text I haven't saved")
+- RDR-MODES-9  Resizing the terminal reflows the note once and leaves nothing behind. ("a resize leaves garbage")
+- RDR-MODES-10  A selection still open when the note shrinks (a reload) or reflows (a resize) yanks text that is there; glance does not crash.
+- RDR-MODES-11  Resizing the terminal leaves the cursor in the paragraph I was reading. ("I should still be where I was reading")
+- RDR-MODES-12  Resizing in Split wraps the preview at the new width at once, with no word cut at the edge.
+- RDR-MODES-13  When its terminal goes away glance restores what it can and ends; started with no terminal it says so and exits 1. It never keeps running unseen. ("leaves my shell broken")
+- RDR-MODES-14  When the clipboard program is missing or fails, `y` says so; glance stays open and its errors do not land on the screen.
+- RDR-MODES-15  A note whose picture is a pipe opens and stays usable; the picture is not drawn.
