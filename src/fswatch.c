@@ -1,5 +1,5 @@
-/* fswatch.c — watch a file's parent directory for changes (kqueue on macOS,
- * inotify on Linux). */
+/* fswatch.c — watch a file for changes by other programs (kqueue on macOS,
+ * inotify on Linux); see fswatch.h. */
 #include "fswatch.h"
 
 #include <stdio.h>
@@ -7,6 +7,19 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <libgen.h>
+#include <poll.h>
+#include <stdlib.h>
+
+/* A writer is done when no event arrives for WRITE_PAUSE_MS; stop waiting for one
+ * that never pauses after WRITE_PAUSE_MS * WRITE_PAUSES. */
+#define WRITE_PAUSE_MS 40
+#define WRITE_PAUSES   8
+
+/* Wait up to WRITE_PAUSE_MS for another event on fd; true if one arrived. */
+static int more_events(int fd) {
+    struct pollfd p = { .fd = fd, .events = POLLIN };
+    return poll(&p, 1, WRITE_PAUSE_MS) > 0;
+}
 
 #ifdef __linux__
 #include <sys/inotify.h>
@@ -35,7 +48,10 @@ int watch_open(Watch *w, const char *path) {
 void watch_drain(Watch *w) {
     if (w->kq < 0) return;
     char buf[4096];
-    while (read(w->kq, buf, sizeof buf) > 0) { /* discard */ }
+    for (int i = 0; i < WRITE_PAUSES; i++) {
+        while (read(w->kq, buf, sizeof buf) > 0) { /* discard */ }
+        if (!more_events(w->kq)) break;
+    }
 }
 
 /* Stop watching; closing the inotify fd drops its watch descriptor too. */
@@ -47,8 +63,24 @@ void watch_close(Watch *w) {
 #else
 #include <sys/event.h>
 
+#ifndef O_EVTONLY
+#define O_EVTONLY O_RDONLY
+#endif
+
+/* Watch the file now at w->path, dropping the watch on the one that was there. No
+ * file is fine: the directory reports it when it appears. */
+static void watch_file(Watch *w) {
+    if (w->file >= 0) close(w->file);                  /* its kevent goes with it */
+    w->file = w->path ? open(w->path, O_EVTONLY | O_NONBLOCK | O_CLOEXEC) : -1;
+    if (w->file < 0) return;
+    struct kevent ev;
+    EV_SET(&ev, w->file, EVFILT_VNODE, EV_ADD | EV_CLEAR, NOTE_WRITE | NOTE_EXTEND, 0, NULL);
+    if (kevent(w->kq, &ev, 1, NULL, 0, NULL) < 0) { close(w->file); w->file = -1; }
+}
+
 int watch_open(Watch *w, const char *path) {
-    w->kq = w->dir = -1;
+    w->kq = w->dir = w->file = -1;
+    w->path = NULL;
     if (!path) return -1;
 
     char buf[4096];
@@ -65,6 +97,8 @@ int watch_open(Watch *w, const char *path) {
     if (kevent(kq, &ev, 1, NULL, 0, NULL) < 0) { close(dfd); close(kq); return -1; }
 
     w->kq = kq; w->dir = dfd;
+    w->path = strdup(path);
+    watch_file(w);
     return kq;
 }
 
@@ -72,13 +106,20 @@ void watch_drain(Watch *w) {
     if (w->kq < 0) return;
     struct kevent ev;
     struct timespec zero = {0, 0};
-    while (kevent(w->kq, NULL, 0, &ev, 1, &zero) > 0) { /* discard */ }
+    for (int i = 0; i < WRITE_PAUSES; i++) {
+        while (kevent(w->kq, NULL, 0, &ev, 1, &zero) > 0) { /* discard */ }
+        watch_file(w);                                 /* an atomic save put a new file there */
+        if (!more_events(w->kq)) break;
+    }
 }
 
 void watch_close(Watch *w) {
+    if (w->file >= 0) close(w->file);
     if (w->dir >= 0) close(w->dir);
     if (w->kq >= 0) close(w->kq);
-    w->kq = w->dir = -1;
+    free(w->path);
+    w->kq = w->dir = w->file = -1;
+    w->path = NULL;
 }
 #endif
 

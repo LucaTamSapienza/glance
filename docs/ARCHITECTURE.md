@@ -35,7 +35,7 @@ src/
   html_images.c  put an exported page's images inside it as data: URIs
   image_size.c   pixel dimensions from an image header (aspect-ratio sizing)
   fs_save.c      atomic write (temp file + rename, preserve mode)
-  fswatch.c      kqueue watch of the parent directory
+  fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
   clipboard.c    pbcopy + open (system clipboard / opening links)
   vault.c        vault scan + wikilink resolution (the folder is the vault)
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
