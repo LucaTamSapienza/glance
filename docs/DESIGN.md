@@ -284,7 +284,7 @@ Modules (all pure; exercised end to end through the binaries under UBSan, see `f
 subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
 (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
 diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,
-graph prior, and JSON emission live in `agent.c`.
+graph prior, and JSON emission live in `agent_context.c`.
 
 The read side + MCP + receipt is the adoption wedge (maximum perceived value,
 low risk, mostly refinement of existing code). Write comes last because, for the
