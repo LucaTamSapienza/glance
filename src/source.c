@@ -116,6 +116,15 @@ static char *trimmed(const char *s, size_t n) {
     return out;
 }
 
+/* The heading above the one about to be listed, with `level` and `depth`: the nearest one
+ * of a lower level that has text and is not in a quote or list this one is not in. */
+static int above(const Source *s, int level, int depth) {
+    int j = s->nhead - 1;
+    while (j >= 0 && !(s->head[j].level < level && s->head[j].depth <= depth && s->head[j].title && s->head[j].title[0]))
+        j = s->head[j].level >= level && s->head[j].depth == depth ? s->head[j].up : j - 1;   /* all between are lower still */
+    return j;
+}
+
 /* List a heading on lines i..i+span-1 of the prepared text (i < 0: unknown), with the
  * collected text as its title and [raw, raw+rn) as typed. */
 static void add(Pass *p, int level, int i, int span, const char *raw, size_t rn) {
@@ -126,7 +135,7 @@ static void add(Pass *p, int level, int i, int span, const char *raw, size_t rn)
         if (!h) { p->bad = 1; return; }
         s->head = h; p->cap_heads = cap;
     }
-    Head h = { .level = level, .depth = p->depth, .line = i < 0 ? 0 : s->from[i],
+    Head h = { .level = level, .depth = p->depth, .up = above(s, level, p->depth), .line = i < 0 ? 0 : s->from[i],
                .title = trimmed(p->t ? p->t : "", p->n), .raw = trimmed(raw, rn) };
     if (i >= 0) { h.span = s->from[i + span - 1] - h.line + 1; p->next = i + span; }
     if (!h.title || !h.raw) p->bad = 1;

@@ -66,7 +66,7 @@ int agent_graph(const char *dir, long limit) {
 #define DOCTOR_LINE_CAP   150
 #define DOCTOR_STALE_DAYS 45
 
-/* A dead-link list longer than this is cut, unless everything was asked for: it would
+/* A list of dead or ambiguous links longer than this is cut, unless everything was asked for: it would
  * take the room of the other notes. */
 #define DOCTOR_DANGLING   20
 
@@ -92,7 +92,7 @@ int agent_doctor(const char *dir, long now, long limit) {
     if (why) return why == 2 ? too_large() : no_vault();
 
     int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
-        unreadable = 0;
+        unreadable = 0, unclear = 0;
     Ranked *order = malloc((size_t)(rep.n ? rep.n : 1) * sizeof *order);
     if (!order) { doctor_free(&rep); return no_memory(); }
     for (int i = 0; i < rep.n; i++) {
@@ -123,7 +123,18 @@ int agent_doctor(const char *dir, long now, long limit) {
             if (d) fputc(',', f);
             json_str_to(f, dn->dangling[d]);
         }
-        fputs("],\"flags\":[", f);
+        fputc(']', f);
+        int na = limit && dn->nunclear > DOCTOR_DANGLING ? DOCTOR_DANGLING : dn->nunclear;
+        for (int d = 0; d < na; d++) {             /* a fact and no flag: the link does work */
+            fputs(d ? ",{\"link\":" : ",\"ambiguous\":[{\"link\":", f);
+            json_str_to(f, dn->unclear[d].link);
+            fprintf(f, ",\"notes\":%d,\"leads_to\":", dn->unclear[d].notes);
+            json_str_to(f, dn->unclear[d].leads_to);
+            fputs(d == na - 1 ? "}]" : "}", f);
+        }
+        if (na < dn->nunclear) fprintf(f, ",\"ambiguous_total\":%d", dn->nunclear);
+        unclear += dn->nunclear;
+        fputs(",\"flags\":[", f);
         static const struct { int is; const char *name; } FLAGS[] = {
             { DOC_UNREADABLE, "unreadable" }, { DOC_OVERSIZED, "oversized" }, { DOC_STALE, "stale" },
             { DOC_ORPHAN, "orphan" }, { DOC_DANGLING, "dangling-links" } };
@@ -140,8 +151,8 @@ int agent_doctor(const char *dir, long now, long limit) {
     int clean = !(oversized || stale || orphans || with_dangling || with_todos ||
                   unreadable);
     printf(",\"summary\":{\"notes\":%d,\"oversized\":%d,\"stale\":%d,\"orphans\":%d,"
-           "\"dangling\":%d,\"todos\":%d,\"unreadable\":%d,\"clean\":%s},\"ok\":true}\n",
-           rep.n, oversized, stale, orphans, with_dangling, with_todos, unreadable,
+           "\"dangling\":%d,\"todos\":%d,\"unreadable\":%d,\"ambiguous\":%d,\"clean\":%s},\"ok\":true}\n",
+           rep.n, oversized, stale, orphans, with_dangling, with_todos, unreadable, unclear,
            clean ? "true" : "false");
 
     doctor_free(&rep);

@@ -15,12 +15,11 @@
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 
-/* Where an anchor resolved: how many headings match it, the 1-based source lines of the
- * first of them, and why there is no edit when it is not for that number. */
-#define EDIT_MATCH_LINES 8
-typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatch;
+/* Where an anchor resolved: how many headings match it, and why there is no edit when it
+ * is not for that number. */
+typedef struct { int n; const char *why; } EditMatch;
 
-/* Apply `op` to the section under heading `anchor` (matched by text or slug) in
+/* Apply `op` to the section under heading `anchor` (see heads_match) in
  * the `len`-byte Markdown `src`, with `text` as the payload:
  *   EDIT_APPEND  — add `text` at the end of the section (before the next heading)
  *   EDIT_INSERT  — add `text` right after the heading line

@@ -1,6 +1,7 @@
 """AGT-READS: bounded read commands that return JSON an agent can parse."""
 import os
 import re
+import time
 
 A = ("# A\n\n## S1\n\nalpha text [[b]] and [web](http://e.com) and [rel](sub/c.md)\n\n"
      "### Deep dive\n\ndeep\n\n```\n## Fenced\n```\n\n## S2\n\nSIBLING-SENTINEL\n")
@@ -67,8 +68,8 @@ def run(t):
             and all(r.code == 1 and r.json() == {"ok": False, "error": "cannot read vault directory"} for r in folders))
 
     lang = t.note("lang.md", "# T\n\n## C\n\nplain c\n\n## C++\n\nplus plus\n\n## Citt\u00e0 \u2014 UNO\n\nurbs\n")
-    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "C-", "C&", "citt\u00e0-uno", "citt-uno")}
-    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["C-"].get("text", "")
+    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "c", "C&", "citt\u00e0-uno", "citt-uno")}
+    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["c"].get("text", "")
             and not got["C&"]["found"] and "urbs" in got["citt\u00e0-uno"].get("text", "") and not got["citt-uno"]["found"])
 
     t.note("m/api.md", "# API\n")
@@ -240,3 +241,57 @@ def run(t):
     (emb / "pic.png.md").unlink()
     back = t.glance("--backlinks", "pic.png", emb).json()
     t.check("AGT-READS-63", back == {"note": "pic.png", "found": False, "backlinks": [{"note": "show.md"}]}, back)
+
+    # One rule for a name that several notes have: the note beside the link, else the nearest.
+    s = t.dir / "same"
+    t.note("same/a/status.md", "# A\n")
+    t.note("same/b/status.md", "# B\n")
+    t.note("same/b/log.md", "[[status]] [[status#B|here]] [s](status.md)\n")
+    t.note("same/b/deep/far.md", "[[status]]\n")
+    t.note("same/c/path.md", "[[a/status]] [x](../b/status.md) [[old/log]]\n")
+    t.note("same/out.md", "[up](../log.md)\n")
+    graph = t.glance("--graph", s).json()["edges"]
+    leads = lambda note: [e["to"] for e in graph if e["from"] == note]
+    t.check("AGT-READS-40", [set(leads(n)) for n in ("b/log.md", "b/deep/far.md")] == [{"b/status.md"}] * 2
+            and set(leads("c/path.md")) == {"a/status.md", "b/status.md", "b/log.md"}, graph)
+    t.check("AGT-READS-44", leads("out.md") == [], graph)
+
+    for i in range(30):
+        t.note("many/p%02d/README.md" % i, "# P\n\n[[only%d]]\n" % i)
+        t.note("many/p%02d/only%d.md" % (i, i), "# O\n\n[[README]]\n")
+    t.note("many/README.md", "# Root\n")
+    many, ok = t.dir / "many", True
+    for flag, key in (("--neighbors", "neighbors"), ("--backlinks", "backlinks")):
+        r = t.glance(flag, "README", many, code=None)
+        no = r.json()
+        ok = ok and r.code == 1 and no["ok"] is False and no["matches"] == 31 and len(no.get("candidates", [])) == 20
+        for name in no.get("candidates", []):
+            got = t.glance(flag, name, many).json()
+            i = name[1:3]
+            ok = ok and got["resolved"] == name and [n["note"] for n in got[key]] == (["p%s/only%d.md" % (i, int(i))] if "/" in name else [])
+        one, astray = t.glance(flag, "only7", many).json(), t.glance(flag, "p08/only7", many).json()
+        ok = ok and one["resolved"] == "p07/only7.md" and not astray["found"] and astray[key] == []
+    t.check("AGT-READS-41", ok, no)
+
+    log = t.note("log.md", "# Log\n\n## 1.2\n\n### Added\n\nw1\n\n## 1.1\n\n### Added\n\nw2\n\n### Fixed\n\nw3\n\n"
+                           "## Added\n\nw4\n\n## Twin\n\nw5\n\n## Twin\n\nw6\n")
+    ask = lambda note, anchor: t.glance("--section", "%s#%s" % (note, anchor), code=None)
+    words = lambda r: re.findall(r"w\d", r.json().get("text", "")) if r.code == 0 else r.json()
+    no, twins = ask(log, "Added"), ask(log, "Twin")
+    named = no.json().get("candidates", []) + twins.json().get("candidates", [])
+    t.check("AGT-READS-42", no.code == 1 and no.json()["ok"] is False and no.json()["matches"] == 3 and no.json()["lines"] == [5, 11, 19]
+            and twins.code == 1 and [words(ask(log, a)) for a in named] == [["w1"], ["w2"], ["w4"], ["w5"], ["w6"]]
+            and words(ask(log, "log > 1.1 > ## fixed")) == ["w3"] and ask(log, "1.2 > Fixed").json()["found"] is False, named)
+
+    signs = t.note("signs.md", "# T\n\n## A > B\n\nw1\n\n## A\n\n### B\n\nw2\n\n## x > y\n\n### C\n\nw3\n\n## C\n\nw4\n\n## Call @7\n\nw5\n")
+    t.check("AGT-READS-43", [words(ask(signs, a)) for a in ("A > B", "T > A > B", "B", "x > y > C", "T > x > y > C", "Call @7")]
+            == [["w1"], ask(signs, "T > A > B").json(), ["w2"], ["w3"], ["w3"], ["w5"]]
+            and ask(signs, "T > A > B").json()["candidates"] == ["A > B", "B"])
+
+    # A note made to be slow: every heading looks like a path, and each fits the one asked for.
+    arrows = " > ".join("a" * 30)
+    slow = t.note("slow.md", "# T\n\n" + "## %s > a\n\n### %s\n\nx\n\n" % (arrows, arrows) * 1000)
+    start = time.time()
+    no = ask(slow, arrows).json()
+    t.check("AGT-READS-45", time.time() - start < 5 and no.get("matches") == 1000 and len(no["candidates"]) <= 20
+            and ask(slow, no["candidates"][3]).code == 0)

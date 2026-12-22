@@ -48,7 +48,7 @@ endif
 
 # renderer + shared helpers, linked into both binaries
 CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/html_images.c $(SRC)/preprocess.c $(SRC)/source.c $(SRC)/theme.c \
-        $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/fence.c $(SRC)/vault.c $(SRC)/graph.c \
+        $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/fence.c $(SRC)/vault.c $(SRC)/names.c $(SRC)/graph.c \
         $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/frontmatter.c $(SRC)/user_config.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 
@@ -58,7 +58,7 @@ all: glance glance-render $(NATIVE_APP)
 
 GUI := $(SRC)/main.c $(SRC)/tui.c $(SRC)/editor.c $(SRC)/draft.c $(SRC)/fswatch.c $(SRC)/tty_feed.c \
        $(SRC)/clipboard.c $(SRC)/completion.c $(SRC)/agent.c $(SRC)/agent_context.c $(SRC)/meta.c $(SRC)/legend.c $(SRC)/doc_cols.c \
-       $(SRC)/progress.c $(SRC)/section.c $(SRC)/receipt.c $(SRC)/bm25.c $(SRC)/terms.c \
+       $(SRC)/progress.c $(SRC)/section.c $(SRC)/heading.c $(SRC)/ambiguous.c $(SRC)/receipt.c $(SRC)/bm25.c $(SRC)/terms.c \
        $(SRC)/context.c $(SRC)/embed.c $(SRC)/edit.c $(SRC)/create.c $(SRC)/json.c $(SRC)/mcp.c \
        $(SRC)/export.c $(SRC)/fuzzy.c $(SRC)/doctor.c $(SRC)/assets.c $(SRC)/seed.c $(SRC)/preview.c \
        $(SRC)/agent_vault.c $(SRC)/limit.c $(SRC)/graph_rank.c

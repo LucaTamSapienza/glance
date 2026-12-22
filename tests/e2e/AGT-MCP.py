@@ -281,3 +281,17 @@ def run(t):
     got = answers(*[call("%s %s" % (n, k), n, limit=k, **a) for n, (a, _) in pairs.items() for k in (-1, 1.5, "3", None)])
     t.check("AGT-MCP-31", all(err is (not k.endswith("None")) and (not err or "limit must be a whole number, 0 or more" in text)
                               for k, (err, text) in got.items()) and all(got[n + " None"][1] == same[n + " None"] for n in pairs))
+
+    # What a name means, and the refusal when it means several things, is the command line's answer.
+    t.note("twins/a/status.md", "# S\n\n## Now\n\n### Open\n\none\n\n## Then\n\n### Open\n\ntwo\n")
+    t.note("twins/b/status.md", "# S\n\n[[status]]\n")
+    twins, one = str(t.dir / "twins"), str(t.dir / "twins/a/status.md")
+    pairs = [(("vault_backlinks", dict(dir=twins, note=n)), ("--backlinks", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_neighbors", dict(dir=twins, note=n)), ("--neighbors", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_section", dict(file=one, heading=h)), ("--section", "%s#%s" % (one, h))) for h in ("Open", "Then > Open")]
+    got = answers(*[call(i, tool, **a) for i, ((tool, a), _) in enumerate(pairs)])
+    cli = [t.glance(*argv, code=None) for _, argv in pairs]
+    before = open(one).read()
+    edits = answers(*[call(h, "vault_edit", file=one, heading=h, op="replace", text="new") for h in ("Open", "Then > Open")])
+    t.check("AGT-MCP-40", all(got[i] == (r.code == 1, r.out) for i, r in enumerate(cli)) and [r.code for r in cli] == [1, 0] * 3
+            and edits["Open"][0] and not edits["Then > Open"][0] and open(one).read().rstrip() == before.replace("two", "new").rstrip(), got)

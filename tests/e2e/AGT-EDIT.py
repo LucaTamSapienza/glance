@@ -78,7 +78,7 @@ def run(t):
     for op in ("append", "insert", "replace", "before"):
         r = t.glance("--edit", dup, op, "Tasks", "- x", code=None)
         ok = ok and r.code == 1 and dup.read() == twice and r.json() == {
-            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11]}
+            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11], "candidates": ["Tasks @3", "Tasks @11"]}
     # Two headings the reader sees, each hidden from a naive scan of the source.
     hidden = {"crlf": "## Tasks\r\n\r\nX\r\n\r\n```text\r\nfoo\r\n```\r\n\r\n## Tasks\r\n\r\nY\r\n",
               "link": "## Tasks\n\nX\n\n## [Tasks](https://example.com)\n\nY\n",
@@ -235,6 +235,18 @@ def run(t):
     got = [t.glance(*a, code=None) for p in paths for a in (("--edit", p, "append", "A", "y"), ("--set-frontmatter", p, "k", "v"))]
     t.check("AGT-EDIT-33", time.time() < late and slash.read() == "# A\n\nx\n"
             and all(r.code == 1 and r.json()["error"] == "cannot read file" for r in got))
+
+    # One of several headings with the same text is named by its path, or by its line when the path is shared too.
+    log = b"# Log\n\n## 1.2\n\n### Added\n\nold\n\n## 1.1\n\n### Added\n\nold\n\n## Twin\n\nold\n\n## Twin\n\nold\n"
+    parts = log.split(b"old")
+    want = {"1.2 > Added": 0, "Log > 1.1 > Added": 1, "Twin @15": 2, "Log > Twin @19": 3}
+    got = {a: after(log, "--edit", "replace", a, "new")[0] for a in want}
+    t.check("AGT-EDIT-60", all(got[a].rstrip() == (b"old".join(parts[:i + 1]) + b"new" + b"old".join(parts[i + 1:])).rstrip()
+                               for a, i in want.items()), got)
+    refused = [after(log, "--edit", "replace", a, "new") for a in ("Added", "Log > Twin", "Twin @16", "1.3 > Added", "Twin @", "Twin @99999999999999999999")]
+    t.check("AGT-EDIT-61", all(b == log and r.code == 1 for b, r in refused) and [len(r.json().get("candidates", [])) for _, r in refused] == [2, 2, 0, 0, 0, 0])
+    signs = b"## A > B\n\nold\n\n## A\n\n### B\n\nold\n"
+    t.check("AGT-EDIT-62", after(signs, "--edit", "replace", "A > B", "new")[0] == signs.replace(b"old", b"new", 1))
 
     with ThreadPoolExecutor(3) as pool:                # they share no file
         list(pool.map(lambda part: part(t), (creation, typed_values, revisions)))

@@ -168,11 +168,12 @@ static int run_tool(const char *name, const Json *args) {
         return agent_frontmatter(file, json_str_or(json_get(args, "key"), ""), json_get(args, "value"), if_rev);
 
     if (!(src = load_file(args, &len))) return 1;
-    if (!strcmp(name, "vault_section"))      agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
+    int rc = 0;
+    if (!strcmp(name, "vault_section"))      rc = agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
     else if (!strcmp(name, "vault_outline")) agent_outline_ex(src, len, hops, json_bool_or(json_get(args, "abstract"), 0), limit);
     else                                     agent_links(src, len, limit);
     free(src);
-    return 0;
+    return rc;
 }
 
 /* One tool's schema line: name, description, and a JSON Schema for its args. */
@@ -189,17 +190,17 @@ static const ToolDef TOOLS[] = {
       "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). A chunk of granularity section is the note's own Markdown; an abstract is plain text without links, not to be written back. With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"},\"in\":{\"type\":\"string\",\"description\":\"only notes in this folder of dir, written from dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"only notes whose frontmatter has all of these, each KEY=VALUE, e.g. status=accepted; a list has each of its items\"},\"since\":{\"type\":\"string\",\"description\":\"only notes dated YYYY-MM-DD or later (frontmatter date or updated, else when the file was last written)\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
-      "Return one heading's subtree from a Markdown file (matched by heading text or slug) as the file's own lines, start_line to end_line, plus a token receipt versus reading the whole file and rev, the note's revision: pass it as if_rev when you write, and a change made in between is not undone. The text can be changed and given back to vault_edit with op=replace.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
+      "Return one heading's subtree from a Markdown file (matched by heading text or slug, or by path, \"Parent > Child\") as the file's own lines, start_line to end_line, plus a token receipt versus reading the whole file and rev, the note's revision: pass it as if_rev when you write, and a change made in between is not undone. The text can be changed and given back to vault_edit with op=replace. A heading that appears twice is refused, with the candidates to ask for instead.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"}},\"required\":[\"file\"]}" },
     { "vault_outline",
       "Print a file's heading tree, depth-bounded, optionally with each heading's first paragraph as an abstract.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_neighbors",
-      "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
+      "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours; resolved says which note the name led to. A name several notes have is refused, with their paths.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_backlinks",
-      "The notes that link to a given note; with context=true, each backlink carries the source line that cites it.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
+      "The notes that link to a given note; with context=true, each backlink carries the source line that cites it; resolved says which note the name led to. A name several notes have is refused, with their paths.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_since",
       "The notes in a vault modified after a Unix timestamp — the cheap 'what changed?' delta.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"since\"]}" },
@@ -210,7 +211,7 @@ static const ToolDef TOOLS[] = {
       "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_doctor",
-      "Vault hygiene report: per note, its size, age, link degree, dangling links (also embeds and images whose file is missing), TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
+      "Vault hygiene report: per note, its size, age, link degree, dangling links (also embeds and images whose file is missing), links whose name several notes have (ambiguous: a fact, not a finding), TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_seed",
       "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
@@ -219,8 +220,8 @@ static const ToolDef TOOLS[] = {
       "Create a new Markdown note holding the given text, and any folders missing on the way. A file that exists is never overwritten: the call is refused, and vault_edit is the way to change it. The name must end in .md. Returns rev, the note's revision.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\",\"description\":\"path of the new note, ending in .md\"},\"text\":{\"type\":\"string\",\"description\":\"the whole note, frontmatter included\"}},\"required\":[\"file\",\"text\"]}" },
     { "vault_edit",
-      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body (text may start with the unchanged heading, as vault_section returns it), before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused. All other formatting is preserved. Returns the updated section and rev, the note's new revision.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
+      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body (text may start with the unchanged heading, as vault_section returns it), before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused; name one of several by path, \"Parent > Child\". All other formatting is preserved. Returns the updated section and rev, the note's new revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
     { "vault_set_frontmatter",
       "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically. Returns rev, the note's new revision.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"boolean\",\"array\"],\"items\":{\"type\":[\"string\",\"number\",\"boolean\"]},\"description\":\"for a list send a JSON array, not text that looks like one\"}," IF_REV "},\"required\":[\"file\",\"key\",\"value\"]}" },

@@ -14,6 +14,9 @@
  * list take a `limit` (see limit.h), put what matters most first, and say with "total" and
  * "shown" that they were cut. */
 
+/* Print s as a JSON string literal; a byte that is not UTF-8 becomes U+FFFD. */
+void json_str(const char *s);
+
 /* Print the heading outline of `src` as a JSON array of {level,title,line}, the line
  * being the heading's in the file, from 1. */
 void agent_outline(const char *src, size_t len);
@@ -25,28 +28,31 @@ void agent_outline(const char *src, size_t len);
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract, long limit);
 
 /* Print the link-graph neighbourhood of `note` within the vault at `dir` out to
- * `depth` hops (<=0 means 1) as {note,found,depth,neighbors:[{note,distance,
- * direction}]}, where direction is outbound/backlink/both for direct neighbours
- * and "path" further out; the nearest first, then the most connected. Returns 0 on success, non-zero if dir is unreadable. */
+ * `depth` hops (<=0 means 1) as {note,found,resolved,depth,neighbors:[{note,distance,
+ * direction}]}, where `resolved` is the note the name led to and direction is
+ * outbound/backlink/both for direct neighbours and "path" further out; the nearest first, then the most connected. A name that several
+ * notes have is refused (see ambiguous.h). Returns 0 on success, 1 on refusal or if dir is
+ * unreadable. */
 int agent_neighbors(const char *dir, const char *note, int depth, long limit);
 
-/* Print the section of `src` addressed by `anchor` (a heading text or slug; NULL
- * = whole document) as a JSON object {anchor,found[,rev,level,start_line,
+/* Print the section of `src` addressed by `anchor` (see heads_match; NULL = whole document) as a JSON object {anchor,found[,rev,level,start_line,
  * end_line,text,receipt]}: text is lines start_line to end_line of the file, from 1, as they are,
  * and rev is the revision of the whole note, for a write that
- * must not undo somebody else's, and receipt accounts their tokens versus a whole-file read. This is the token-cheap bounded read behind `glance --section`. */
-void agent_section(const char *src, size_t len, const char *anchor);
+ * must not undo somebody else's, and receipt accounts their tokens versus a whole-file read. This is the token-cheap bounded read behind `glance --section`. An anchor that several headings
+ * match is refused (see ambiguous.h). Returns 0, or 1 on refusal. */
+int agent_section(const char *src, size_t len, const char *anchor);
 
 /* Print the links in `src` as a JSON array of {target,wiki[,embed]}, in the order of the
  * note: `embed` is there, and true, for an ![[embed]] or an image. Cut by `limit`, it is
  * {total,shown,links} instead of an array. */
 void agent_links(const char *src, size_t len, long limit);
 
-/* Print the notes in the vault at `dir` that link to `note` (resolved by stem)
- * as {note,found,backlinks:[{note[,context]}]}; with `want_context`, each backlink
+/* Print the notes in the vault at `dir` that link to `note` (a name or a path)
+ * as {note,found,resolved,backlinks:[{note[,context]}]}; with `want_context`, each backlink
  * carries the source line that holds the link; the most connected notes come first. `found` is false when no note has that
- * name, so a mistyped one does not look like a note nobody links to. Returns 0 on success,
- * non-zero if dir is unreadable. */
+ * name, so a mistyped one does not look like a note nobody links to; a name that several
+ * notes have is refused (see ambiguous.h). Returns 0 on success, 1 on refusal or if dir is
+ * unreadable. */
 int agent_backlinks(const char *dir, const char *note, int want_context, long limit);
 
 /* Print the notes in the vault at `dir` modified after the Unix time `since` as
@@ -58,7 +64,7 @@ int agent_since(const char *dir, long since, long limit);
  * per note, its size, age relative to `now` (Unix seconds), distinct link
  * degree, dangling links (wikilinks, embeds, images, relative .md links), TODO/FIXME
  * markers, and maintenance flags (unreadable/oversized/stale/orphan/
- * dangling-links) — the mechanical check behind a memory protocol. The
+ * dangling-links), plus the links whose name several notes have, which are no finding — the mechanical check behind a memory protocol. The
  * summary carries "clean" and, like the exit status, covers the whole vault whatever
  * `limit` shows; the worst notes come first, and a dead-link list cut short carries
  * "dangling_total". Returns 0 when clean, 2 when the report has
@@ -93,7 +99,8 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text, c
 int agent_frontmatter(const char *file, const char *key, const Json *value, const char *if_rev);
 
 /* Scan `dir` for *.md files and print the link graph as {nodes,edges}. Edges
- * connect notes via Markdown links, [[wikilinks]] and ![[embeds]], each pair once, with
+ * connect notes via Markdown links, [[wikilinks]] and ![[embeds]], resolved as names.h says, each
+ * pair once, with
  * `wiki` and `embed` set when any of its links is one. The most connected notes come first,
  * with the links among them; `limit` holds for each of the two lists, and total and shown
  * are then {nodes,edges}. Returns 0 on success, non-zero if the directory can't be read. */

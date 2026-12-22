@@ -52,3 +52,9 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-61  An embedded note is an edge with `embed: true` in `--graph`, one edge even when the note is linked too, and a neighbour in `--neighbors`; an embedded picture is neither a node nor an edge.
 - AGT-READS-62  `--backlinks --context` lists a note that embeds this one, with the line that holds the embed, also after pictures and embeds of others.
 - AGT-READS-63  `--backlinks` with the name of a picture lists the notes that show it, with `found: false` because it is no note.
+- AGT-READS-40  A link by a name that several notes have leads to the one in its own folder, else to the nearest, the same on every disk; one with a folder leads there, or to the only note of that name.
+- AGT-READS-41  `--neighbors` and `--backlinks` refuse a name that several notes have, with their number and the paths of at most 20; each path works and `resolved` says which note was used; a name with the wrong folder is not found. ("It must be that thing and nothing else")
+- AGT-READS-42  `--section` refuses a heading that appears several times, with its lines and a name for each that returns that section alone: `Parent > Child`, or `Title @LINE` for two under one parent. ("It must be that thing and nothing else")
+- AGT-READS-43  A heading whose own text holds ` > ` or ` @7` is found by that text, and a path may go through one.
+- AGT-READS-44  A link that leads out of the vault (`../log.md` at its root) is no link to a note of that name inside.
+- AGT-READS-45  A note with 2,000 headings that all look like paths is still answered in under 5 seconds, with at most 20 candidates.

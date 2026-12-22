@@ -48,10 +48,9 @@ static int is_ours(const VLink *l) {
     return !strchr(t, ':') && (l->embed || (n > 3 && !strncasecmp(t + n - 3, ".md", 3)));
 }
 
-/* Whether link `l` in node `from` leads to something in the vault: a note, or a file when
+/* Whether link `l` in node `from`, which leads to no note, leads to a file: only when
  * the link is an image or names one, which takes an extension in a [[wikilink]]. */
-static int target_resolves(const char *root, const Graph *g, int from, const VLink *l, Assets *files) {
-    if (!vlink_is_file(l) && graph_resolve(g, from, l->target, l->wiki) >= 0) return 1;
+static int leads_to_file(const char *root, const Graph *g, int from, const VLink *l, Assets *files) {
     if (l->wiki && !memchr(l->target, '.', strcspn(l->target, "#"))) return 0;
     return assets_have(files, root, g, from, l);
 }
@@ -65,6 +64,18 @@ static void push_dangling(DoctorNote *dn, const char *name) {
     dn->dangling = grown;
     dn->dangling[dn->ndangling] = strdup(name);
     if (dn->dangling[dn->ndangling]) dn->ndangling++;
+}
+
+/* Record that link `name` could mean any of `notes` notes, unless that is already known. */
+static void push_unclear(DoctorNote *dn, const char *name, const char *leads_to, int notes) {
+    for (int i = 0; i < dn->nunclear; i++)
+        if (!strcmp(dn->unclear[i].link, name)) return;
+    DoctorUnclear *grown = realloc(dn->unclear, (size_t)(dn->nunclear + 1) * sizeof *grown);
+    if (!grown) return;
+    dn->unclear = grown;
+    DoctorUnclear u = { strdup(name), strdup(leads_to), notes };
+    if (u.link && u.leads_to) dn->unclear[dn->nunclear++] = u;
+    else { free(u.link); free(u.leads_to); }
 }
 
 /* Deterministic report order: sort by note path. */
@@ -110,9 +121,13 @@ int doctor_scan(const char *root, DoctorReport *out) {
          * the graph only records links that resolved. */
         VLinks links = {0};
         vault_links(src, len, &links);
-        for (int l = 0; l < links.n; l++)
-            if (is_ours(&links.v[l]) && !target_resolves(root, &g, i, &links.v[l], &files))
-                push_dangling(dn, links.v[l].target);
+        for (int l = 0; l < links.n; l++) {
+            const VLink *v = &links.v[l];
+            if (!is_ours(v)) continue;
+            int same = 0, to = vlink_is_file(v) ? -1 : graph_resolve(&g, i, v->target, &same);
+            if (to >= 0 && same > 1) push_unclear(dn, v->target, g.node[to], same);
+            if (to < 0 && !leads_to_file(root, &g, i, v, &files)) push_dangling(dn, v->target);
+        }
         vlinks_free(&links);
         free(src);
     }
@@ -141,6 +156,8 @@ void doctor_free(DoctorReport *out) {
         free(out->v[i].note);
         for (int d = 0; d < out->v[i].ndangling; d++) free(out->v[i].dangling[d]);
         free(out->v[i].dangling);
+        for (int u = 0; u < out->v[i].nunclear; u++) { free(out->v[i].unclear[u].link); free(out->v[i].unclear[u].leads_to); }
+        free(out->v[i].unclear);
     }
     free(out->v);
     out->v = NULL;

@@ -46,7 +46,8 @@ static void print_help(void) {
 "  glance --keys            diagnostic: print raw key events, Esc to quit\n"
 "  glance --outline FILE    print the heading tree as JSON (--depth N, --abstract)\n"
 "  glance --section F#H     print the section under heading H as JSON: its lines as\n"
-"                           they are in F, their numbers and a token receipt\n"
+"                           they are in F, their numbers and a token receipt;\n"
+"                           H is its text, its slug, or its path: \"Parent > Child\"\n"
 "  glance --context \"Q\" DIR  retrieve a token-cheap context bundle for query Q\n"
 "                           over vault DIR as JSON (--budget N caps tokens,\n"
 "                           default 4000, 0 = no cap;\n"
@@ -59,7 +60,8 @@ static void print_help(void) {
 "                           (frontmatter date or updated, else the file's own time)\n"
 "  glance --links FILE      print the file's outbound links and embeds as JSON\n"
 "  glance --backlinks N DIR notes linking to N as JSON (--context adds the line)\n"
-"  glance --neighbors N DIR link-graph neighbourhood of note N (--depth H hops)\n"
+"  glance --neighbors N DIR link-graph neighbourhood of note N (--depth H hops);\n"
+"                           for both, N is a note's name or its path in DIR\n"
 "  glance --since TS DIR    notes in DIR modified after Unix time TS, as JSON\n"
 "  glance --graph DIR       print the vault's link graph as JSON\n"
 "  glance --doctor [DIR]    vault hygiene report as JSON: oversized (>150 lines)\n"
@@ -82,6 +84,8 @@ static void print_help(void) {
 "                           |before, T=text), saved atomically; prints the new\n"
 "                           section (before = insert T just above the heading;\n"
 "                           replace takes a section as --section printed it)\n"
+"                           a name or heading that means several things is refused\n"
+"                           with the candidates to choose from\n"
 "  glance --set-frontmatter F K V   set YAML frontmatter key K to value V in F;\n"
 "                           with --json V is a JSON string, number, true, false\n"
 "                           or list of these: '[\"a\",\"b\"]' --json\n"
@@ -391,9 +395,9 @@ int main(int argc, char **argv) {
         if (hash) *hash = '\0';
         size_t l; char *s = load(argv[2], &l);
         if (!s) return 1;
-        agent_section(s, l, anchor);
+        int rc = agent_section(s, l, anchor);
         free(s);
-        return 0;
+        return rc;
     }
     if (argc > 2 && !strcmp(argv[1], "--context")) {
         /* glance --context "QUERY" [DIR] [--budget N] [--semantic] and filters; DIR = ".". */

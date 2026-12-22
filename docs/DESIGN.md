@@ -288,10 +288,10 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 | Command | What it returns |
 |---|---|
 | `glance --outline FILE [--depth N] [--abstract] [--limit N]` | heading tree, depth-bounded, each heading's `line` in the file and first paragraph as `abstract` |
-| `glance --section "FILE#Heading"` | one heading's subtree, the file's own lines `start_line` to `end_line`, + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
+| `glance --section "FILE#Heading"` | one heading's subtree, the file's own lines `start_line` to `end_line`, + a token `receipt` (anchor matches the heading text, else its slug, else a path `Parent > Child`; `found` says whether it did; one that fits several headings is refused with the names to use) |
 | `glance --context "QUERY" DIR [--budget N] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty and `filtered_notes` with a filter |
-| `glance --neighbors "Note" DIR [--depth H] [--limit N]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
-| `glance --backlinks "Note" DIR [--context] [--limit N]` | notes linking to Note; `--context` adds the citing line |
+| `glance --neighbors "Note" DIR [--depth H] [--limit N]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path); `resolved` names the note used, and a name several notes have is refused |
+| `glance --backlinks "Note" DIR [--context] [--limit N]` | notes linking to Note, resolved the same way; `--context` adds the citing line |
 | `glance --since TS DIR [--limit N]` | notes modified after Unix time TS, the newest first |
 
 Every answer that is a list, `--links`, `--graph` and `--doctor` included, has one size rule
