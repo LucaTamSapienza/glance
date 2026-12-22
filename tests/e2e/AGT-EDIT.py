@@ -1,4 +1,5 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import fcntl
 import json
 import time
 import os
@@ -354,7 +355,19 @@ def revisions(t):
     seen = t.glance("--section", race).json().get("rev")
     with ThreadPoolExecutor(12) as pool:
         said = list(pool.map(lambda i: t.glance("--edit", race, "append", "Plan", "- item%d." % i, "--if-rev", seen, code=None).code, range(12)))
-    t.check("AGT-EDIT-50", sorted(said) == [0] + [1] * 11 and race.read().count("- item") == 1)
+    once = sorted(said) == [0] + [1] * 11 and race.read().count("- item") == 1
+    # The note changes while an edit that knew it waits for the lock.
+    with open(race.path, "r+b") as held, ThreadPoolExecutor(1) as pool:
+        seen = t.glance("--section", race).json().get("rev")
+        fcntl.flock(held, fcntl.LOCK_EX)
+        waiting = pool.submit(t.glance, "--edit", race, "append", "Plan", "- late", "--if-rev", seen, code=None)
+        time.sleep(0.5)
+        blocked = not waiting.done()
+        held.write(b"# Z")
+        held.flush()
+        fcntl.flock(held, fcntl.LOCK_UN)
+        late = waiting.result()
+    t.check("AGT-EDIT-50", once and blocked and late.code == 1 and "- late" not in race.read() and race.read().startswith("# Z"))
 
     before = f.read()
     edit, front = ("--edit", f, "append", "Other", "z"), ("--set-frontmatter", f, "k", "z")

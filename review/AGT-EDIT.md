@@ -57,5 +57,5 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-47  A value that is an object, null, a list in a list, several lines or not JSON is refused and leaves the file byte-identical. ("refusing is always better than guessing")
 - AGT-EDIT-48  A write with `--if-rev` and a revision the note no longer has exits 1, says to read it again and changes nothing. ("loses a line")
 - AGT-EDIT-49  `--section` and every write print the revision of the whole note; the one a write prints is good for the next write, and a change anywhere in the note gives another.
-- AGT-EDIT-50  Of twelve edits at the same time that know the same revision exactly one is made. ("loses a line")
+- AGT-EDIT-50  Of twelve edits at the same time that know the same revision exactly one is made, and one that waited for its turn while the note changed is refused. ("loses a line")
 - AGT-EDIT-51  A mistyped option, `--if-rev` without a value and a revision that is empty, cut or too long never let the write through. ("refusing is always better than guessing")
