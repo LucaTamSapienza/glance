@@ -16,7 +16,7 @@ emitter is the one exception (see *One model, many sinks*).
 ```
 src/
   render.h/.c    md4c -> structured Doc (lines of styled runs); headings/links tagged
-  doc_ansi.c     Doc -> ANSI string (render CLI + tests)
+  doc_ansi.c     Doc -> ANSI string (render CLI); a Doc's plain text and freeing
   doc_html.c     Markdown -> self-contained themed HTML (md4c SAX sink; reuses highlight.c)
   doc_cols.c     character column <-> screen column of a Doc line (the Reader)
   export.c       export a file to HTML, or PDF via a detected external converter
