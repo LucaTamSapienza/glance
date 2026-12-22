@@ -5,9 +5,13 @@ drive.py. A scenario sends keys and waits for what the screen must show, never f
 fixed time, so it is as fast as glance and does not depend on the machine. A wait
 that never comes true ends after PATIENCE seconds and reads as a failed check.
 """
+import ctypes
+import fcntl
 import importlib.util
 import os
 import re
+import struct
+import termios
 import time
 from types import SimpleNamespace
 
@@ -20,6 +24,9 @@ ANSWER_PAUSE = 0.35
 _spec = importlib.util.spec_from_file_location("drive", ROOT / ".agents/skills/verify-glance/drive.py")
 drive = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(drive)
+
+_ptsname = ctypes.CDLL(None).ptsname           # os.ptsname needs Python 3.13
+_ptsname.argtypes, _ptsname.restype = [ctypes.c_int], ctypes.c_char_p
 
 
 def scenario(run):
@@ -65,7 +72,7 @@ class Tui:
             self.s.read(0.01)
         if at_first_paint:
             at_first_paint(self)
-        if not self.until(lambda u: "READER" in u.bar):
+        elif not self.until(lambda u: "READER" in u.bar):
             raise RuntimeError("glance painted no Reader:\n" + "\n".join(self.lines))
 
     def __enter__(self):
@@ -77,14 +84,25 @@ class Tui:
     # ---- what a person does ------------------------------------------------
 
     def keys(self, *steps):
-        """Send drive.py steps (`j`, `<esc>`, `:w<enter>`) one after the other. Escape
-        is sent alone: glued to the next key it would mean Alt."""
+        """Send drive.py steps (`j`, `<esc>`, `:w<enter>`) one after the other. After an
+        Escape wait until glance has read it: glued to the next key it would mean Alt."""
         for step in steps:
             for data in drive.encode(step):
                 self.s.send(data)
                 if data == b"\x1b":
-                    self.pump(0.03)
+                    self.taken()
         return self
+
+    def taken(self):
+        """Wait until glance has read every byte sent to its terminal."""
+        end = time.time() + PATIENCE
+        while time.time() < end and self.quit_status() is None:
+            self.s.read(0.005)
+            tty = os.open(_ptsname(self.s.fd), os.O_RDWR | os.O_NOCTTY)
+            unread = struct.unpack("i", fcntl.ioctl(tty, termios.FIONREAD, b"\0" * 4))[0]
+            os.close(tty)
+            if not unread:
+                return
 
     def paste(self, text):
         """Send text the way a terminal pastes it: as fast as glance takes it."""
