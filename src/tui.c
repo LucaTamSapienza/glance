@@ -1488,7 +1488,7 @@ static int handle_toc(App *a, uint32_t id, const ncinput *ni) {
     else if (id == 'g' || id == NCKEY_HOME) a->toc_sel = 0;
     else if (id == 'G' || id == NCKEY_END)  a->toc_sel = a->toc.n - 1;
     else if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
-        a->rcur_line = a->toc.v[a->toc_sel].line;
+        a->rcur_line = a->top = a->toc.v[a->toc_sel].line;    /* the section below it shows */
         a->rcur_col = 0; a->rcur_goal = 0;
         reader_clamp_cursor(a);
         a->tocmode = 0;
