@@ -24,11 +24,38 @@
 #include <time.h>
 #include <unistd.h>
 
-/* Write s to f as a JSON string literal, escaping as needed. */
+/* Report a vault folder that cannot be opened. Returns the exit status, 1. */
+static int no_vault(void) {
+    puts("{\"ok\":false,\"error\":\"cannot read vault directory\"}");
+    return 1;
+}
+
+/* Length of the valid UTF-8 sequence at s, or 0 if the bytes there are not one. */
+static int utf8_len(const char *s) {
+    static const unsigned min_cp[5] = { 0, 0, 0x80, 0x800, 0x10000 };
+    const unsigned char *b = (const unsigned char *)s;
+    int n = u8_runelen(b[0]);
+    if (n == 1) return b[0] < 0x80;
+    unsigned cp = b[0] & (0x7F >> n);
+    for (int k = 1; k < n; k++) {
+        if (!u8_cont(b[k])) return 0;
+        cp = (cp << 6) | (b[k] & 0x3F);
+    }
+    return cp < min_cp[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : n;
+}
+
+/* Write s to f as a JSON string literal, escaping as needed. A byte that is not UTF-8
+ * becomes U+FFFD: a note in another encoding must not break the answer it is in. */
 static void json_str_to(FILE *f, const char *s) {
     fputc('"', f);
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
+        if (c >= 0x80) {
+            int n = utf8_len(s);
+            if (n) { fwrite(s, 1, (size_t)n, f); s += n - 1; }
+            else fputs("\xEF\xBF\xBD", f);
+            continue;
+        }
         if (c == '"' || c == '\\') { fputc('\\', f); fputc((char)c, f); }
         else if (c == '\n') fputs("\\n", f);
         else if (c == '\t') fputs("\\t", f);
@@ -121,7 +148,7 @@ void agent_links(const char *src, size_t len) {
 
 int agent_graph(const char *dir) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     Graph g;
@@ -144,7 +171,7 @@ int agent_graph(const char *dir) {
 
 int agent_neighbors(const char *dir, const char *note, int depth) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
     if (depth <= 0) depth = 1;
 
@@ -220,7 +247,7 @@ static void line_around(const char *src, size_t len, size_t pos, char *out, size
 
 int agent_backlinks(const char *dir, const char *note, int want_context) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     Graph g;
@@ -269,7 +296,7 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
 
 int agent_since(const char *dir, long since) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     VFiles files = {0};
@@ -305,10 +332,7 @@ int agent_since(const char *dir, long since) {
 
 int agent_doctor(const char *dir, long now) {
     DoctorReport rep;
-    if (doctor_scan(dir, &rep) != 0) {
-        printf("{\"ok\":false,\"error\":\"cannot read vault directory\"}\n");
-        return 1;
-    }
+    if (doctor_scan(dir, &rep) != 0) return no_vault();
 
     int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
         unreadable = 0;
@@ -641,7 +665,7 @@ static CtxPlan pack_bundle(const CtxCand *cand, int ncand, const size_t *list_co
 
 int agent_context(const char *dir, const char *query, size_t budget, int semantic) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     VFiles files = {0};

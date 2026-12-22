@@ -59,6 +59,12 @@ def run(t):
 
     t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=None).code == 1)
 
+    gone = t.glance("--backlinks", "zzz", v).json()
+    folders = [t.glance(*a, code=None) for a in (("--backlinks", "c", t.dir / "nodir"), ("--neighbors", "c", t.dir / "nodir"),
+               ("--graph", t.dir / "nodir"), ("--since", 0, t.dir / "nodir"), ("--context", "x", t.dir / "nodir"))]
+    t.check("AGT-READS-11", gone == {"note": "zzz", "found": False, "backlinks": []} and back["found"] is True
+            and all(r.code == 1 and r.json() == {"ok": False, "error": "cannot read vault directory"} for r in folders))
+
     t.note("m/api.md", "# API\n")
     t.note("m/x.md", "# X\n\na rapid therapist\n\nsee [[api]] here\n")
     t.note("m/y.md", "# Y\n\napi first\n\nread [the docs][d] now\n\n[d]: api.md\n")
@@ -76,3 +82,8 @@ def run(t):
     t.check("AGT-READS-14", edges == {("README.md", "docs/README.md"), ("README.md", "my plan.md"),
                                       ("docs/README.md", "README.md"), ("docs/use.md", "docs/README.md")}
             and linking == {"plan": set(), "docs/README.md": {"README.md", "docs/use.md"}})
+
+    latin = t.dir / "latin.md"
+    latin.write_bytes(b"# Caf\xe9\n\n\xc3\xa8 \xff\n")
+    t.check("AGT-READS-15", t.glance("--outline", latin).json()[0]["title"] == "Caf\ufffd"
+            and "\u00e8 \ufffd" in t.glance("--section", latin).json()["text"])
