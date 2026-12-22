@@ -28,3 +28,10 @@ def run(t):
     narrow = t.render("-w", 30, f).out
     t.check("RND-IMAGE-4", all(reserved(narrow, a) <= reserved(out, a) for a in ("wide", "half", "sq"))
             and reserved(narrow, "wide") < reserved(out, "wide"))
+
+    words = ["word%d" % i for i in range(20)]
+    wrapped = plain(t.render("-w", 30, stdin="![%s\n%s](nope.png)\n\nend\n" % (" ".join(words[:9]), " ".join(words[9:]))).out)
+    t.check("RND-IMAGE-6", wrapped.split() == ["▦", *words, "end"] and all(len(l) <= 30 for l in wrapped.split("\n")), wrapped)
+
+    cell = plain(t.render("-w", 60, stdin="| a | ![logo](nope.png) |\n|---|---|\n| b | c |\n").out).split("\n")
+    t.check("RND-IMAGE-7", cell[0].startswith("┌") and cell[1] == "│ a │ ▦ logo │", cell)

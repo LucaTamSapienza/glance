@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -140,6 +141,11 @@ def style_of(text, word):
         if s == word:
             return params
     return None
+
+
+def columns(text):
+    """Terminal columns of a line without emoji sequences: two for a wide character, none for a mark."""
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 def png(width, height):

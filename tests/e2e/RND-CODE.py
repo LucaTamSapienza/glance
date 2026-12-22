@@ -1,5 +1,5 @@
 """RND-CODE: fenced code blocks and their syntax colours."""
-from e2e import plain, spans, style_of
+from e2e import columns, plain, spans, style_of
 
 DOC = """```c
 int main(void) { return 0; } // hi
@@ -50,3 +50,7 @@ def run(t):
     long = t.render("-w", 60, t.note("long.md", SPANNING)).out
     t.check("RND-CODE-7", style_of(long, "/* first") == style_of(long, "second */") == com
             and style_of(long, "int") == kw)
+
+    tabs = plain(t.render("-w", 40, stdin="```c\nint\ta;\t// 日本語\nlonger\tb;\n```\n").out).split("\n")
+    t.check("RND-CODE-9", tabs[0].rstrip() == " int a;  // 日本語" and tabs[1].rstrip() == " longer  b;"
+            and [columns(l) for l in tabs[:2]] == [40, 40], tabs)

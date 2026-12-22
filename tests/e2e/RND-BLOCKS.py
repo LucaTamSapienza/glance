@@ -1,5 +1,7 @@
 """RND-BLOCKS: how glance-render draws prose, lists, quotes and rules."""
-from e2e import plain, style_of
+import re
+
+from e2e import columns, plain, style_of
 
 DOC = """# Title
 
@@ -101,3 +103,13 @@ def run(t):
 
     refs = plain(t.render("-w", 60, stdin="R&amp;D &lt;b&gt; &egrave; &#8212; &#x41; &nope; end\n\n| a &gt; b |\n|---|\n| c |\n\n![x &amp; y](no.png)\n").out)
     t.check("RND-BLOCKS-18", refs.split("\n")[0] == "R&D <b> è — A &nope; end" and "│ a > b │" in refs and "▦ x & y" in refs, refs[:200])
+
+    japanese = "日本語の段落はとても長いので折り返す必要があります。"
+    hard = ("see https://x.io/%s/END now\n\n%s\n\nrun `make check with a long list of names` ok\n\n# %s abc\n\n%s\n"
+            % ("a" * 70, japanese * 2, "t" * 35, "".join("%s- n%d\n" % ("  " * i, i) for i in range(12))))
+    letters = "".join(re.sub(r"[`#-]", "", hard).split())
+    tight = {}
+    for w in (3, 8, 17, 39, 40, 41):
+        wrapped = plain(t.render("-w", w, stdin=hard).out).split("\n")
+        tight[w] = (max(map(columns, wrapped)), "".join("".join(wrapped).split()).replace("•", "") == letters)
+    t.check("RND-BLOCKS-19", all(widest <= w and whole for w, (widest, whole) in tight.items()), tight)

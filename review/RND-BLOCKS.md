@@ -37,4 +37,5 @@ Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; 
 - RND-BLOCKS-16  A quote, heading, code block or rule right under the text of a list item starts on its own line below that text, and an item with no text keeps its bullet or number, so the numbers after it do not shift. ("lists nest")
 - RND-BLOCKS-17  Raw HTML is shown as written, muted, in prose, in a block of its own and in a table cell: a placeholder such as `<name>` and the text inside a `<div>` are not lost. ("a word, a space or a line of my note disappears or changes")
 - RND-BLOCKS-18  A character reference shows its character (`&amp;` is `&`, `&egrave;` is `è`), also in a table and in an image label, and one with an unknown name stays as typed. ("I can read it without thinking about Markdown")
+- RND-BLOCKS-19  Nothing in prose is wider than the window, whatever the width: a long address, inline code, Japanese text, a title or a deeply nested item breaks onto the next line and loses no character. ("paragraphs wrap inside the window")
 - RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.

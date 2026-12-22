@@ -12,7 +12,7 @@
 #include "preprocess.h"
 #include "highlight.h"
 #include "image_size.h"
-#include "util.h"   /* u8_width, u8_display_width, path_resolve */
+#include "util.h"   /* u8_fit, u8_display_width, u8_clean, path_resolve */
 
 #include <md4c.h>
 #include <stdlib.h>
@@ -84,6 +84,7 @@ typedef struct {
     /* block context */
     int     in_code, in_html;
     char   *code_buf; size_t code_len, code_cap;
+    int     code_col;      /* column where the current code line's text starts */
     int     code_lang;     /* hl_lang() id for the current fence, or -1 */
     HLState hl;            /* multi-line highlighter state within the fence */
 
@@ -208,23 +209,55 @@ static void heading_pad(Line *L, RGB bg) {
     L->cols += 2;
 }
 
+/* Add (text,len) to the pending line in style st, linked to `link` when not NULL. */
+static void line_run(R *r, const char *text, size_t len, Style st, const char *link) {
+    if (runs_push(&r->line, &r->line_n, &r->line_cap, text, len, st) != 0) return;
+    if (link) r->line[r->line_n - 1].link = strdup(link);
+    r->line_cols += u8_display_width(text, len);
+}
+
+/* Push `k` spaces (plain style) onto the current line. */
+static void push_spaces(R *r, int k) {
+    char buf[64];
+    memset(buf, ' ', sizeof buf);
+    Style plain; memset(&plain, 0, sizeof plain);
+    for (; k > 0; k -= (int)sizeof buf)
+        line_run(r, buf, k < (int)sizeof buf ? (size_t)k : sizeof buf, plain, NULL);
+}
+
 /* ensure the current line has its block indentation + quote bar prepended */
 static void line_start_indent(R *r) {
-    Style plain; memset(&plain, 0, sizeof plain);
     int pad = r->list_depth * 2 + r->quote_depth * 2;
-    if (pad > 0) {
-        char sp[64];
-        if (pad > (int)sizeof sp - 1) pad = sizeof sp - 1;
-        memset(sp, ' ', pad);
-        runs_push(&r->line, &r->line_n, &r->line_cap, sp, pad, plain);
-        r->line_cols += pad;
-    }
+    if (pad > r->width / 2) pad = r->width / 2;    /* deep nesting leaves room for the text */
+    push_spaces(r, pad);
     if (r->quote_depth > 0) {
         Style q; memset(&q, 0, sizeof q);
         q.has_fg = 1; q.fg = quote_fg(r->theme); q.dim = 1;
-        runs_push(&r->line, &r->line_n, &r->line_cap, "\xe2\x94\x82 ", 4, q); /* "│ " */
-        r->line_cols += 2;
+        line_run(r, "\xe2\x94\x82 ", 4, q, NULL);   /* "│ " */
     }
+}
+
+/* Place a run of a word too long for any line, breaking it where the line is full: after
+ * its last space there (inline code holds spaces), else between two characters. */
+static void break_run(R *r, const Run *w) {
+    const char *s = w->text;
+    size_t n = w->len, cut;
+    while ((cut = u8_fit(s, n, r->width - r->line_cols, NULL)) < n) {
+        size_t sp = cut;
+        while (sp > 0 && s[sp-1] != ' ') sp--;
+        if (sp) cut = sp;
+        if (!cut && !r->line_has) {                /* narrower than one glyph: draw it anyway */
+            int one = 1;
+            while (!(cut = u8_fit(s, n, one, NULL))) one++;
+        }
+        if (cut) line_run(r, s, cut, w->st, w->link);
+        s += cut; n -= cut;
+        int src = r->line_src;
+        line_commit(r);
+        line_start_indent(r);
+        r->line_src = src;
+    }
+    if (n) { line_run(r, s, n, w->st, w->link); r->line_has = 1; }
 }
 
 /* flush the pending word onto the current line, wrapping if it would overflow */
@@ -239,19 +272,16 @@ static void flush_word(R *r) {
     } else {
         Style sep; memset(&sep, 0, sizeof sep);
         if (r->cur.has_bg) { sep.has_bg = 1; sep.bg = r->cur.bg; }  /* keep a bar continuous */
-        runs_push(&r->line, &r->line_n, &r->line_cap, " ", 1, sep);
-        r->line_cols += 1;
+        line_run(r, " ", 1, sep, NULL);
     }
     if (r->line_src == 0) r->line_src = r->cur_src;   /* first word -> source line */
+    int fits = r->line_cols + r->word_cols <= r->width;
     for (size_t i = 0; i < r->word_n; i++) {
         Run *w = &r->word[i];
-        if (runs_push(&r->line, &r->line_n, &r->line_cap, w->text, w->len, w->st) == 0)
-            r->line[r->line_n - 1].link = w->link;   /* transfer link ownership */
-        else
-            free(w->link);                           /* push failed (OOM): don't leak it */
-        free(w->text);
+        if (fits) line_run(r, w->text, w->len, w->st, w->link);
+        else      break_run(r, w);
+        free(w->text); free(w->link);
     }
-    r->line_cols += r->word_cols;
     r->line_has = 1;
     r->word_n = 0;
     r->word_cols = 0;
@@ -261,7 +291,7 @@ static void flush_word(R *r) {
 static void word_run(R *r, const char *text, size_t len, Style st) {
     if (runs_push(&r->word, &r->word_n, &r->word_cap, text, len, st) != 0) return;
     if (r->cur_link) r->word[r->word_n - 1].link = strdup(r->cur_link);
-    r->word_cols += u8_width(text, len);
+    r->word_cols += u8_display_width(text, len);
 }
 
 /* feed normal inline text, splitting on whitespace into wrappable words */
@@ -300,8 +330,14 @@ static void hl_emit_run(void *ud, HLKind kind, const char *s, size_t len) {
     cs.has_fg = 1; cs.fg = hl_fg(kind, r->theme);
     cs.has_bg = 1; cs.bg = code_bg(r->theme);
     if (kind == HL_COMMENT) cs.dim = 1;
-    runs_push(&r->line, &r->line_n, &r->line_cap, s, len, cs);
-    r->line_cols += u8_width(s, len);
+    while (len) {                                 /* a tab reaches the next stop, as in md4c */
+        size_t t = 0;
+        while (t < len && s[t] != '\t') t++;
+        if (t) line_run(r, s, t, cs, NULL);
+        if (t == len) return;
+        do line_run(r, " ", 1, cs, NULL); while ((r->line_cols - r->code_col) % 4);
+        s += t + 1; len -= t + 1;
+    }
 }
 
 /* emit one code-block line: indent + (highlighted) text + bg fill to width */
@@ -311,14 +347,9 @@ static void code_line(R *r, const char *s, size_t n) {
     cs.has_fg = 1; cs.fg = code_fg(r->theme);
     cs.has_bg = 1; cs.bg = code_bg(r->theme);
     /* leading space inside the box */
-    runs_push(&r->line, &r->line_n, &r->line_cap, " ", 1, cs);
-    r->line_cols += 1;
-    if (r->code_lang >= 0) {
-        hl_line(r->code_lang, &r->hl, s, n, hl_emit_run, r);
-    } else {
-        runs_push(&r->line, &r->line_n, &r->line_cap, s, n, cs);
-        r->line_cols += u8_width(s, n);
-    }
+    line_run(r, " ", 1, cs, NULL);
+    r->code_col = r->line_cols;
+    hl_line(r->code_lang, &r->hl, s, n, hl_emit_run, r);
     /* mark the line for bg fill to the right edge */
     r->line_has = 1;
     if (r->code_line_src > 0) r->line_src = r->code_line_src++;  /* code is 1:1 with source */
@@ -348,16 +379,6 @@ static Style border_style(const Theme *t) {
     Style bs; memset(&bs, 0, sizeof bs);
     bs.has_fg = 1; bs.fg = rule_fg(t); bs.dim = 1;
     return bs;
-}
-
-/* Push `k` spaces (plain style) onto the current line. */
-static void push_spaces(R *r, int k) {
-    if (k <= 0) return;
-    char buf[256]; if (k > 255) k = 255;
-    memset(buf, ' ', k);
-    Style plain; memset(&plain, 0, sizeof plain);
-    runs_push(&r->line, &r->line_n, &r->line_cap, buf, k, plain);
-    r->line_cols += k;
 }
 
 /* The row currently being filled (grows the row array as needed), or NULL. */
@@ -395,8 +416,7 @@ static void emit_border(R *r, const char *L, const char *M, const char *Rt,
         const char *j = (c == ncol - 1) ? Rt : M;
         memcpy(buf + p, j, 3); p += 3;
     }
-    runs_push(&r->line, &r->line_n, &r->line_cap, buf, p, border_style(r->theme));
-    r->line_cols += vis;
+    line_run(r, buf, p, border_style(r->theme), NULL);
     free(buf);
     r->line_has = 1;
     line_commit(r);
@@ -406,8 +426,7 @@ static void emit_border(R *r, const char *L, const char *M, const char *Rt,
 static void emit_row(R *r, TRow *row, const int *colw, int ncol) {
     line_start_indent(r);
     Style bs = border_style(r->theme);
-    runs_push(&r->line, &r->line_n, &r->line_cap, BOX_V, 3, bs);
-    r->line_cols += 1;
+    line_run(r, BOX_V, 3, bs, NULL);
     for (int c = 0; c < ncol; c++) {
         Cell *cell = (c < row->ncell) ? &row->cells[c] : NULL;
         int pad = colw[c] - (cell ? cell->width : 0); if (pad < 0) pad = 0;
@@ -418,14 +437,11 @@ static void emit_row(R *r, TRow *row, const int *colw, int ncol) {
         push_spaces(r, lpad);
         if (cell) for (size_t k = 0; k < cell->nrun; k++) {
             Run *rn = &cell->runs[k];
-            if (runs_push(&r->line, &r->line_n, &r->line_cap, rn->text, rn->len, rn->st) == 0 && rn->link)
-                r->line[r->line_n - 1].link = strdup(rn->link);
-            r->line_cols += u8_display_width(rn->text, rn->len);
+            line_run(r, rn->text, rn->len, rn->st, rn->link);
         }
         push_spaces(r, rpad);
         push_spaces(r, 1);
-        runs_push(&r->line, &r->line_n, &r->line_cap, BOX_V, 3, bs);
-        r->line_cols += 1;
+        line_run(r, BOX_V, 3, bs, NULL);
     }
     r->line_has = 1;
     line_commit(r);
@@ -468,6 +484,24 @@ static void table_free(R *r) {
     r->in_table = r->in_cell = r->tbl_header = 0;
 }
 
+/* Emit a pending list item's bullet ("•") or number ("N.") before its text. */
+static void li_marker(R *r) {
+    if (!r->li_pending) return;
+    r->li_pending = 0;
+    int d = r->list_depth - 1;
+    char buf[32];
+    Style ms; memset(&ms, 0, sizeof ms);
+    ms.has_fg = 1; ms.fg = accent_fg(r->theme);
+    if (d >= 0 && d < MAX_LIST && r->list_mark[d]) {
+        snprintf(buf, sizeof buf, "%d.", r->ol_next[d]++);
+        word_run(r, buf, strlen(buf), ms);
+    } else {
+        word_run(r, "\xe2\x80\xa2", 3, ms);   /* • */
+    }
+    Style plain; memset(&plain, 0, sizeof plain);
+    word_run(r, " ", 1, plain);
+}
+
 /* ---- images --------------------------------------------------------------- */
 /* An image renders as its own block: a placeholder line plus reserved rows the
  * TUI blits the decoded picture over (the CLI just shows the placeholder). */
@@ -501,55 +535,45 @@ static void img_alt_append(R *r, const char *s, size_t n) {
     r->img_alt_len += n;
 }
 
-/* Emit the placeholder line (▦ alt, linked to the source so Enter opens it)
- * and the reserved blank rows that give the picture somewhere to be drawn. */
+/* Emit the placeholder (▦ alt, wrapped, linked to the source so Enter opens it) and
+ * the reserved blank rows that give the picture somewhere to be drawn. In a table cell
+ * there is no room to reserve: the label stands in the cell. */
 static void emit_image(R *r) {
-    flush_word(r);
-    if (r->line_has) line_commit(r);
-    line_start_indent(r);
     Style is; memset(&is, 0, sizeof is);
     is.has_fg = 1; is.fg = link_fg(r->theme); is.underline = 1;
-    runs_push(&r->line, &r->line_n, &r->line_cap, "\xe2\x96\xa6 ", 4, is);   /* ▦ */
     const char *label = r->img_alt_len ? r->img_alt : (r->img_src ? r->img_src : "image");
     size_t ll = r->img_alt_len ? r->img_alt_len : strlen(label);
-    runs_push(&r->line, &r->line_n, &r->line_cap, label, ll, is);
-    if (r->img_src && r->line_n >= 2) {                       /* >= 2: both runs pushed */
-        r->line[r->line_n - 1].link = strdup(r->img_src);   /* Enter opens it */
-        r->line[r->line_n - 2].link = strdup(r->img_src);
+    char *outer = r->cur_link;                  /* the picture's own link, inside another */
+    r->cur_link = r->img_src;
+    if (r->in_cell) {
+        cell_push(r, "\xe2\x96\xa6 ", 4, is);   /* ▦ */
+        cell_push(r, label, ll, is);
+        r->cur_link = outer;
+        return;
     }
-    r->line_cols += 2 + u8_width(label, ll);
-    r->line_has = 1;
-    if (r->line_src == 0) r->line_src = r->cur_src;          /* set by the alt text */
+    li_marker(r);
+    flush_word(r);
+    if (r->line_has) line_commit(r);
+    size_t first = r->doc->nline;
+    Style around = r->cur;
+    r->cur = is;
+    word_run(r, "\xe2\x96\xa6 ", 4, is);
+    feed_text(r, label, ll);
+    flush_word(r);
     line_commit(r);
-    int rows = r->img_src ? image_rows(r, r->img_src) : IMG_ROWS;
-    Line *L = &r->doc->lines[r->doc->nline - 1];
+    r->cur = around;
+    r->cur_link = outer;
+    if (r->doc->nline <= first) return;         /* out of memory */
+    Line *L = &r->doc->lines[first];
     L->image = r->img_src ? strdup(r->img_src) : NULL;
-    L->img_rows = rows;
-    for (int i = 1; i < rows; i++) line_commit(r);           /* reserved rows */
-    r->img_alt_len = 0;
+    L->img_rows = r->img_src ? image_rows(r, r->img_src) : IMG_ROWS;
+    for (int left = L->img_rows - (int)(r->doc->nline - first); left > 0; left--)
+        line_commit(r);                         /* reserved rows */
 }
 
 /* ---- md4c callbacks ------------------------------------------------------- */
 /* md4c invokes enter/leave_block, enter/leave_span, and text in document order;
  * each one mutates the renderer state R and emits runs/lines. */
-
-/* Emit a pending list item's bullet ("•") or number ("N.") before its text. */
-static void li_marker(R *r) {
-    if (!r->li_pending) return;
-    r->li_pending = 0;
-    int d = r->list_depth - 1;
-    char buf[32];
-    Style ms; memset(&ms, 0, sizeof ms);
-    ms.has_fg = 1; ms.fg = accent_fg(r->theme);
-    if (d >= 0 && d < MAX_LIST && r->list_mark[d]) {
-        snprintf(buf, sizeof buf, "%d.", r->ol_next[d]++);
-        word_run(r, buf, strlen(buf), ms);
-    } else {
-        word_run(r, "\xe2\x80\xa2", 3, ms);   /* • */
-    }
-    Style plain; memset(&plain, 0, sizeof plain);
-    word_run(r, " ", 1, plain);
-}
 
 /* Finish the text above a new block: an item of a tight list has no paragraph around
  * its text, so nothing else ends it. A block that draws no first word of its own (a
@@ -578,6 +602,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             if (r->heading <= 2) {                  /* title/subtitle: coloured bar */
                 r->cur.has_bg = 1;
                 r->cur.bg = heading_bg(r->theme, r->heading);
+                r->width -= 2;                      /* room for the bar's padding */
             }
             break;
         }
@@ -657,6 +682,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             flush_word(r);
             style_pop(r);
             if (r->line_has) line_commit(r);
+            if (r->heading <= 2) r->width += 2;
             /* tag the heading's first line so the TOC can find it; for a title/
              * subtitle, wrap each heading line's text in a one-cell coloured pad
              * so the background reads as a chip — [ text ] — not a full-width bar. */
@@ -829,8 +855,8 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
     size_t got = type == MD_TEXT_ENTITY ? u8_entity(text, size, dec) : 0;
     if (got) { text = dec; size = (MD_SIZE)got; }   /* an unknown name stays as typed */
     if (r->in_image) {   /* an image's alt text: collect it, don't lay it out */
-        if (type == MD_TEXT_NORMAL || type == MD_TEXT_ENTITY || type == MD_TEXT_CODE)
-            img_alt_append(r, text, size);
+        if (type == MD_TEXT_BR || type == MD_TEXT_SOFTBR) img_alt_append(r, " ", 1);
+        else img_alt_append(r, text, size);
         return 0;
     }
     switch (type) {
@@ -876,7 +902,7 @@ static void frontmatter(R *r, const char *src, size_t fm) {
         do {
             size_t cut = frontmatter_cut(s, n, r->width);
             if (cut) runs_push(&r->line, &r->line_n, &r->line_cap, s, cut, st);
-            r->line_cols = u8_width(s, cut);
+            r->line_cols = u8_display_width(s, cut);
             r->line_src = line;
             line_commit(r);
             s += cut; n -= cut;
@@ -901,7 +927,7 @@ Doc *render_doc_themed(const char *src, size_t len, int width,
     if (!theme) theme = theme_auto(1);
     Doc *doc = calloc(1, sizeof *doc);
     if (!doc) return NULL;
-    doc->width = width > 4 ? width : 80;
+    doc->width = width > 0 ? width : 80;
 
     R r;
     memset(&r, 0, sizeof r);
