@@ -1,7 +1,5 @@
 /* section.c — extract a heading's subtree from a rendered Doc, by anchor.
- * Matching reuses the TOC (tagged heading lines), so titles are already clean
- * of any heading-chip padding; the subtree ends at the next heading of the same
- * or higher level. */
+ * The headings and where their sections end come from the TOC. */
 #include "section.h"
 #include "toc.h"
 #include "util.h"
@@ -101,8 +99,8 @@ static int punct_in(const char *anchor, const char *title) {
     return 1;
 }
 
-/* How heading `title` matches `anchor`; see section.h. */
-int section_title_matches(const char *title, const char *anchor) {
+/* How one form of a heading's text matches `anchor`, as section_matches reports it. */
+static int title_matches(const char *title, const char *anchor) {
     if (ci_trim_eq(title, anchor)) return 2;
     const char *a = anchor + strspn(anchor, " \t"), *t = title;
     size_t hashes = strspn(a, "#");                    /* "## Tasks", as the source has it */
@@ -117,29 +115,22 @@ int section_title_matches(const char *title, const char *anchor) {
     }
 }
 
+int section_matches(const char *title, const char *raw, const char *anchor) {
+    int a = title_matches(title, anchor), b = title_matches(raw, anchor);
+    return a > b ? a : b;
+}
+
 Section section_find(const Doc *d, const char *anchor) {
+    if (!anchor || !*anchor) return (Section){ 0, (int)d->nline, 0, 1 };
     Section r = {0, 0, 0, 0};
-    if (!anchor || !*anchor) {
-        r.end = (int)d->nline;
-        r.found = 1;
-        return r;
-    }
     TOC t = {0};
     toc_build(d, &t);
-    int mi = -1, best = 0;                 /* the first by text, else the first by slug */
+    int best = 0;                          /* the first by text, else the first by slug */
     for (int i = 0; i < t.n; i++) {
-        int how = section_title_matches(t.v[i].title, anchor);
-        if (how > best) { best = how; mi = i; }
-    }
-    if (mi >= 0) {
-        int level = t.v[mi].level;
-        int end = (int)d->nline;
-        for (int j = mi + 1; j < t.n; j++)
-            if (t.v[j].level <= level) { end = t.v[j].line; break; }
-        r.start = t.v[mi].line;
-        r.end = end;
-        r.level = level;
-        r.found = 1;
+        int how = section_matches(t.v[i].title, t.v[i].raw, anchor);
+        if (how <= best) continue;
+        best = how;
+        r = (Section){ t.v[i].line, t.v[i].end, t.v[i].level, 1 };
     }
     toc_free(&t);
     return r;
@@ -163,7 +154,8 @@ char *section_abstract(const Doc *d, int start, int end) {
     if (start >= end) return section_text(d, start, end);
 
     int i = start;
-    if (d->lines[start].heading > 0) i++;          /* keep the heading line */
+    for (int k = 0; k < d->nhead; k++)              /* keep the heading line */
+        if (d->heads[k].shown && d->heads[k].row == start) i = start + 1;
     while (i < end && line_blank(d, i)) i++;        /* skip blanks before the body */
     int para_start = i;
     while (i < end && !line_blank(d, i)) i++;        /* consume the first paragraph */

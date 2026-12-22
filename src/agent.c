@@ -82,9 +82,7 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
         json_str(t.v[i].title);
         printf(",\"line\":%d", t.v[i].line);
         if (abstract) {
-            int level = t.v[i].level, end = (int)d->nline;
-            for (int j = i + 1; j < t.n; j++) if (t.v[j].level <= level) { end = t.v[j].line; break; }
-            char *ab = section_abstract(d, t.v[i].line, end);
+            char *ab = section_abstract(d, t.v[i].line, t.v[i].end);
             char *body = ab;   /* drop the heading line (already in "title") */
             if (ab) { char *nl = strchr(ab, '\n'); if (nl) body = nl + 1; }
             while (body && (*body == '\n' || *body == ' ' || *body == '\t')) body++;
@@ -699,10 +697,8 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
             bm25_add(ix, id, full, strlen(full));
         }
         for (int i = 0; i < t.n; i++) {
-            int level = t.v[i].level, end = (int)d->nline;
-            for (int j = i + 1; j < t.n; j++) if (t.v[j].level <= level) { end = t.v[j].line; break; }
-            char *full = section_text(d, t.v[i].line, end);
-            char *abst = section_abstract(d, t.v[i].line, end);
+            char *full = section_text(d, t.v[i].line, t.v[i].end);
+            char *abst = section_abstract(d, t.v[i].line, t.v[i].end);
             int id = nsec;
             sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, abst);
             bm25_add(ix, id, full, strlen(full));
@@ -896,7 +892,7 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
         puts("]}");
         return 1;
     }
-    if (!out) return no_edit(m.n == 0 ? "heading not found" : "out of memory");
+    if (!out) return no_edit(m.why);
     if (!saved) { free(out); return no_edit("write failed"); }
 
     /* Confirm by echoing the updated section back. */

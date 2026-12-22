@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "source.h"
 
 /* The structured render model. glance's renderer turns Markdown into a Doc:
  * a list of visual Lines, each a sequence of styled Runs. This is the model
@@ -41,7 +42,6 @@ typedef struct {
     size_t nrun, cap;
     int    cols;         /* visible width used by the runs */
     int    source_line;  /* 1-based source line, or 0 if unknown (filled later) */
-    int    heading;      /* heading level 1..6 on a heading's first line, else 0 */
     int    fill;         /* 1 = pad rest of width with fill_bg (code blocks) */
     RGB    fill_bg;
     char  *image;        /* image src if this line opens an image block, else NULL (owned) */
@@ -52,6 +52,8 @@ typedef struct {
     Line  *lines;
     size_t nline, cap;
     int    width;
+    Head  *heads;        /* the note's headings, with the Lines they are on (owned) */
+    int    nhead;
 } Doc;
 
 /* Parse + render `src` (UTF-8, `len` bytes) at `width` columns for a dark

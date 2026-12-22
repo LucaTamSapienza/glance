@@ -5,7 +5,9 @@
 
 /* Section addressing: extract a single heading's subtree from a rendered Doc.
  * A "section" is a heading line plus everything beneath it, up to the next
- * heading of the same or higher level (or the end of the document). This is the
+ * heading of the same or higher level (or the end of the document). A heading in a
+ * quote or a list item is text of the section around it, and its own section ends
+ * there. This is the
  * read primitive behind `glance --section "Note#Heading"`: an agent fetches just
  * the relevant subtree instead of the whole file. */
 
@@ -28,11 +30,11 @@ Section section_find(const Doc *d, const char *anchor);
  * range is clamped to the document bounds. */
 char *section_text(const Doc *d, int start, int end);
 
-/* How heading text `title` matches `anchor`: 2 by trimmed, ASCII case-insensitive
- * text, 1 only by GitHub-style slug, 0 not at all. A match by text outranks one by
- * slug. An anchor may leave the title's punctuation out, but not add any. Shared with
- * the write API. */
-int section_title_matches(const char *title, const char *anchor);
+/* How a heading matches `anchor`, by its text as drawn (`title`) or as typed (`raw`): 2 by
+ * trimmed, ASCII case-insensitive text, 1 only by GitHub-style slug, 0 not at all. A match
+ * by text outranks one by slug. An anchor may leave the title's punctuation out, but not
+ * add any. Shared with the write API. */
+int section_matches(const char *title, const char *raw, const char *anchor);
 
 /* The "abstract" of a section [start,end): its heading line plus the first
  * non-empty paragraph beneath it (or just the heading if there is no body).

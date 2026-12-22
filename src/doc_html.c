@@ -12,7 +12,7 @@
  */
 #include "doc_html.h"
 #include "frontmatter.h"
-#include "preprocess.h"
+#include "source.h"
 #include "render.h"
 #include "highlight.h"
 #include "util.h"
@@ -423,49 +423,25 @@ static void emit_style(SB *o, const Theme *t) {
     sb_puts(o, "</style>\n");
 }
 
-/* The source as md4c should see it (caller frees; NULL on OOM): the clean copy and
- * the fix-ups the terminal renderer applies, so a note means one thing in both. *body
- * gets where the text below the frontmatter starts. */
-static char *prepare(const char *src, size_t len, size_t *body, size_t *out_len) {
-    SB s = {0};
-    size_t n;
-    char *clean = u8_clean(src, len, &len);
-    size_t fm = clean ? frontmatter_len(clean, len) : 0;
-    char *fixed = clean ? preprocess(clean + fm, len - fm, &n) : NULL;
-    if (fixed) { sb_putn(&s, clean, fm); sb_putn(&s, fixed, n); }
-    free(clean);
-    free(fixed);
-    *body = fm;
-    *out_len = s.len;
-    return s.data;
-}
-
 char *md_to_html(const char *raw, size_t raw_len, const Theme *theme, const char *title) {
-    size_t fm, len, pos = 0, n;
-    char *src = prepare(raw, raw_len, &fm, &len);
-    if (!src) return NULL;
+    size_t pos = 0, n;
+    Source in;
+    if (source_open(&in, raw, raw_len) != 0) { source_close(&in); return NULL; }
     Ctx c; memset(&c, 0, sizeof c);
     c.code_lang = -1;
 
-    MD_PARSER parser;
-    memset(&parser, 0, sizeof parser);
-    parser.abi_version = 0;
-    parser.flags = MD_DIALECT_GITHUB | MD_FLAG_PERMISSIVEATXHEADERS | MD_FLAG_WIKILINKS;
-    parser.enter_block = cb_enter_block;
-    parser.leave_block = cb_leave_block;
-    parser.enter_span  = cb_enter_span;
-    parser.leave_span  = cb_leave_span;
-    parser.text        = cb_text;
+    MD_PARSER parser = { .enter_block = cb_enter_block, .leave_block = cb_leave_block,
+                         .enter_span = cb_enter_span, .leave_span = cb_leave_span, .text = cb_text };
 
-    if (fm) {                                          /* shown as written, not parsed */
+    if (in.front) {                                          /* shown as written, not parsed */
         const char *s;
         sb_puts(&c.out, "<pre class=\"frontmatter\">");
-        while ((s = frontmatter_line(src, fm, &pos, &n))) { sb_esc_text(&c.out, s, n); sb_puts(&c.out, "\n"); }
+        while ((s = frontmatter_line(in.clean, in.front, &pos, &n))) { sb_esc_text(&c.out, s, n); sb_puts(&c.out, "\n"); }
         sb_puts(&c.out, "</pre>\n");
     }
 
-    int bad = md_parse(src + fm, (MD_SIZE)(len - fm), &parser, &c);
-    free(src);
+    int bad = source_parse(&in, &parser, &c);
+    source_close(&in);
     if (bad) {
         free(c.out.data); free(c.code.data);
         return NULL;

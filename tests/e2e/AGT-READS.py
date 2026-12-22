@@ -1,5 +1,6 @@
 """AGT-READS: bounded read commands that return JSON an agent can parse."""
 import os
+import re
 
 A = ("# A\n\n## S1\n\nalpha text [[b]] and [web](http://e.com) and [rel](sub/c.md)\n\n"
      "### Deep dive\n\ndeep\n\n```\n## Fenced\n```\n\n## S2\n\nSIBLING-SENTINEL\n")
@@ -112,3 +113,8 @@ def run(t):
     t.check("AGT-READS-19", all(t.glance("--section", a, code=None).out.startswith('{"anchor":"%s","found":true' % anchor)
                                 for a, anchor in (("%s#C# notes" % doc, "C# notes"), ("%s#Q #1" % doc, "Q #1"),
                                                   (hashed, ""), ("%s#H" % hashed, "H"))))
+
+    held = t.note("held.md", "## A\n\nw1\n\n> ## Quoted\n> w2\n\n- ## Listed\n\n  w3\n\n- w4\n\nw5\n\n##\n\nw6\n")
+    titles = [h["title"] for h in t.glance("--outline", held).json()]
+    has = {a: re.findall(r"w\d", t.glance("--section", "%s#%s" % (held, a)).json()["text"]) for a in titles}
+    t.check("AGT-READS-20", has == {"A": ["w1", "w2", "w3", "w4", "w5"], "Quoted": ["w2"], "Listed": ["w3"]}, has)

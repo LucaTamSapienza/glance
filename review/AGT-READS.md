@@ -33,3 +33,4 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-17  A budget, depth or time that is not a whole number in range exits 2 and prints no answer. ("a mistake looks like an empty result")
 - AGT-READS-18  A folder given as the file exits 1 and names it. ("a mistake looks like an empty result")
 - AGT-READS-19  `--section` finds a heading or a file whose name contains `#`.
+- AGT-READS-20  A heading in a quote or a list item is listed by its text alone and does not end the section around it, its own section ends with the quote or item, and a heading without text ends a section. ("It must be that thing and nothing else")

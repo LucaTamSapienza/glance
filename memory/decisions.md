@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — One reading of a note (`source.c`)
+
+Reader and export prepared the note each on their own, and `--edit` parsed the raw file a third time and matched the results by line, so `replace` deleted a quoted heading that `--section` had not shown. Now one module cleans, parses and lists the headings for all of them. A heading in a quote or a list item belongs to the section around it and cannot be edited by name. A title underlined with `---` or `===` still shows as text over a rule, but still bounds edits, so an edit never runs into it: whether it should be a heading everywhere is open.
+
 ## 2026-12-22 — A write never loses text silently
 
 From the audit. Edits to one note take turns on a lock (two agents both got "ok" while half the edits vanished); a save follows a symlink, refuses a read-only file and reports a failed write; MCP checks arguments against the schema it advertises, because a mistyped `vault_edit` erased a section, and refuses batches. glance now sits between the terminal and notcurses (`tty_feed.c`), as draining faster still lost pasted text. Raw HTML shows dimmed, as written: hiding it made words vanish.
