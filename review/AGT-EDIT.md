@@ -30,3 +30,6 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-14  A heading inside an HTML comment, underlined ones included, which no reader sees, neither matches nor makes the visible one ambiguous.
 - AGT-EDIT-16  With frontmatter on top, an edit lands in the named section, the block stays byte-identical, and neither its comments nor its last field count as headings.
 - AGT-EDIT-15  A title that starts with an entity, code, emphasis, a link, an image, an escape or a tag is edited in its own section, and its parent and siblings stay byte-identical. ("writes in the wrong place, loses a line")
+- AGT-EDIT-40  An edit through a symlink, or a chain of them, changes the note it names and leaves the links in place.
+- AGT-EDIT-41  A read-only note is not edited: exit 1, `ok:false`, the file and its mode unchanged and nothing left beside it.
+- AGT-EDIT-42  A note whose name is as long as the filesystem allows can be edited.

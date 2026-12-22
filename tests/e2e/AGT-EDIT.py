@@ -1,4 +1,5 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import os
 
 DOC = ("# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n## Notes\n\nnote body\n\n"
        "Setext Sec\n----------\n\nsetext body\n")
@@ -120,3 +121,18 @@ def run(t):
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)
+
+    # Saving: which file changes, and what it keeps.
+    real = t.note("real/linked.md", "# N\n\ntext\n")
+    for name, to in (("one.md", "real/linked.md"), ("two.md", str(t.dir / "one.md"))):
+        (t.dir / name).symlink_to(to)
+    r = t.glance("--edit", t.dir / "two.md", "append", "N", "more")
+    t.check("AGT-EDIT-40", r.json()["ok"] and "more" in real.read()
+            and (t.dir / "one.md").is_symlink() and (t.dir / "two.md").is_symlink())
+    locked = t.note("locked/n.md", "# N\n", mode=0o444)
+    r = t.glance("--edit", locked, "append", "N", "more", code=None)
+    t.check("AGT-EDIT-41", r.code == 1 and r.json()["ok"] is False and locked.read() == "# N\n"
+            and locked.mode == 0o444 and os.listdir(t.dir / "locked") == ["n.md"])
+    long = t.note("a" * 252 + ".md", "# N\n")
+    r = t.glance("--edit", long, "append", "N", "more", code=None)
+    t.check("AGT-EDIT-42", r.code == 0 and "more" in long.read())
