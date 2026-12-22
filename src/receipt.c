@@ -46,9 +46,11 @@ void receipt_format(char *out, size_t cap, const Receipt *r) {
 }
 
 void receipt_to_json(char *out, size_t cap, const Receipt *r) {
+    /* saved_pct keeps two columns, so a higher bill never makes the line shorter
+     * (agent_context relies on it to settle its own count). */
     if (!out || cap == 0) return;
     if (!r) { out[0] = '\0'; return; }
     snprintf(out, cap,
-             "{\"used_tokens\":%zu,\"raw_tokens\":%zu,\"saved_pct\":%d}",
+             "{\"used_tokens\":%zu,\"raw_tokens\":%zu,\"saved_pct\":%2d}",
              r->used_tokens, r->raw_tokens, receipt_saved_pct(r));
 }

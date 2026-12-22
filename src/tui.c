@@ -23,6 +23,7 @@
 #include "progress.h"
 #include "theme.h"
 #include "util.h"
+#include "doc_cols.h"
 #include "image_size.h"
 
 #include <notcurses/notcurses.h>
@@ -32,6 +33,7 @@
 #include <strings.h>
 #include <stdio.h>
 #include <errno.h>
+#include <termios.h>
 #include <poll.h>
 #include <signal.h>
 #include <fcntl.h>
@@ -47,7 +49,6 @@
 #ifdef NCINPUT_MAX_EFF_TEXT_CODEPOINTS
 #define NI_EFF0(ni) ((ni)->eff_text[0])
 #else
-#include <termios.h>
 #define NI_EFF0(ni) ((ni)->id <= 0x10FFFF ? (ni)->id : 0)
 #endif
 
@@ -240,18 +241,16 @@ static int detect_dark(struct notcurses *nc) {
     return luma < 128;
 }
 
-/* Old notcurses (3.0.7, Ubuntu 24.04) leaves XON/XOFF flow control and line
- * signals on, so Ctrl-S would freeze the terminal and Ctrl-C kill us instead
- * of arriving as keys. Turn both off; notcurses_stop restores the termios. */
+/* notcurses leaves XON/XOFF flow control and line signals on, so Ctrl-S would
+ * freeze or do nothing and Ctrl-C would kill us, unsaved edits included, instead of
+ * arriving as keys. Turn both off; notcurses_stop restores the termios. */
 static void tty_keys_raw(struct notcurses *nc) {
-#ifndef NCINPUT_MAX_EFF_TEXT_CODEPOINTS
     notcurses_linesigs_disable(nc);
     struct termios t;
     if (tcgetattr(STDIN_FILENO, &t) == 0) {
         t.c_iflag &= ~(tcflag_t)IXON;
         tcsetattr(STDIN_FILENO, TCSANOW, &t);
     }
-#endif
 }
 
 /* Tear down notcurses and restore the terminal's keyboard state. */
@@ -298,39 +297,6 @@ static void clamp_top(App *a) {
     if (max < 0) max = 0;
     if (a->top > max) a->top = max;
     if (a->top < 0) a->top = 0;
-}
-
-/* Characters on a rendered line. Reader columns (cursor, selection, search hits)
- * count codepoints; line_screen_col maps them to the screen. */
-static int line_chars(const Line *L) {
-    int n = 0;
-    for (size_t j = 0; j < L->nrun; j++) n += u8_width(L->runs[j].text, L->runs[j].len);
-    return n;
-}
-
-/* Screen column where codepoint `col` of the line is drawn, measured as
- * draw_doc_line lays runs out. A codepoint that takes no column of its own (a
- * mark, the rest of an emoji sequence) maps onto the glyph it belongs to; a
- * column past the end continues one cell per step. */
-static int line_screen_col(const Line *L, int col) {
-    int x = 0;
-    for (size_t j = 0; j < L->nrun; j++) {
-        const char *t = L->runs[j].text;
-        size_t len = L->runs[j].len;
-        int n = u8_width(t, len);
-        if (col >= n) { col -= n; x += u8_display_width(t, len); continue; }
-        size_t b = 0;
-        int at = 0;                     /* start of the glyph holding `col` */
-        for (int k = 0; b < len; k++) {
-            int before = u8_display_width(t, b);
-            b += (size_t)u8_runelen((unsigned char)t[b]);
-            if (b > len) b = len;
-            if (u8_display_width(t, b) > before) at = before;
-            if (k == col) break;
-        }
-        return x + at;
-    }
-    return x + col;
 }
 
 /* keep the Reader cursor in range of the document and its line width */
@@ -1366,6 +1332,7 @@ static int save_file(App *a) {
         return -1;
     }
     a->dirty = 0;
+    a->ed.dirty = 0;                /* or leaving the editor would mark the note unsaved again */
     if (a->reload_pending) {        /* our write wins the conflict; drop the held copy */
         free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
         a->reload_pending = 0;
@@ -1374,14 +1341,22 @@ static int save_file(App *a) {
     return 0;
 }
 
+/* Quit unless edits would be lost: 0 to quit, 1 to stay with a message. In
+ * Insert/Split the latest edits are only in the editor buffer. */
+static int try_quit(App *a) {
+    if (!a->dirty && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
+    snprintf(a->msg, sizeof a->msg, "unsaved changes — %s:w to save or :q! to discard",
+             a->mode == MODE_READER ? "" : "Esc, then ");
+    return 1;
+}
+
 /* Execute a typed ':' command. Returns 0 to quit, 1 to keep running. */
 static int run_command(App *a) {
     const char *c = a->cmdbuf;
     a->cmdmode = 0;
     int ret = 1;
     if (!strcmp(c, "q") || !strcmp(c, "quit")) {
-        if (a->dirty) snprintf(a->msg, sizeof a->msg, "unsaved changes — :w to save or :q! to discard");
-        else ret = 0;
+        ret = try_quit(a);
     } else if (!strcmp(c, "q!")) {
         ret = 0;
     } else if (!strcmp(c, "w")) {
@@ -1432,6 +1407,7 @@ static void run_search(App *a) {
     search_doc(a->doc, a->searchbuf, &a->hits);
     a->cur_hit = -1;
     if (a->hits.n > 0) focus_hit(a, 0);
+    else if (a->searchbuf[0]) snprintf(a->msg, sizeof a->msg, "no results for \"%s\"", a->searchbuf);
 }
 
 /* Clear the active search and its highlights. */
@@ -1879,8 +1855,7 @@ static int handle_themepick(App *a, uint32_t id, const ncinput *ni) {
 /* Reader-mode keys: move the block cursor, search, enter Insert/command, quit. */
 static int handle_reader(App *a, uint32_t id, const ncinput *ni) {
     int body = content_rows(a);
-    if (ctrl_is(id, ni, 'c'))         return 0;   /* escape hatch */
-    else if (id == ':')                          { a->cmdmode = 1; a->cmdbuf[0] = '\0'; a->cmdlen = 0; }
+    if (id == ':')                          { a->cmdmode = 1; a->cmdbuf[0] = '\0'; a->cmdlen = 0; }
     else if (id == '/')                          { a->searchmode = 1; a->searchbuf[0] = '\0'; a->searchlen = 0; }
     else if (id == 't')                          open_toc(a);
     else if (id == 'b')                          open_backlinks(a);
@@ -2135,6 +2110,11 @@ static int dispatch_key(App *a, uint32_t id, ncinput *ni) {
     }
     if (a->helpmode) { a->helpmode = 0; return 1; }   /* any key closes help */
     if (id == NCKEY_RESIZE) { handle_resize(a); return 1; }  /* if notcurses still emits it */
+    if (ctrl_is(id, ni, 'c')) {                  /* leaves a prompt or panel first, then glance */
+        if (!(a->cmdmode || a->searchmode || a->themepick || a->tocmode || a->blmode ||
+              a->fuzzymode || a->graphmode || a->visualmode)) return try_quit(a);
+        id = NCKEY_ESC;
+    }
     if (a->cmdmode)    return handle_command(a, id, ni);
     if (a->searchmode) return handle_search(a, id, ni);
     if (a->themepick)  return handle_themepick(a, id, ni);

@@ -1,12 +1,12 @@
 ---
 feature: RDR-THEME
-intent: delegated
+intent: owner
 ---
 # RDR-THEME review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I press `T`, move down the list, and the page changes colour as I go. Enter keeps the one I like and it is still there tomorrow; `Esc` gives me back the one I had. What I look at first is whether I can read everything in it, including code, the selection and the search highlight, on my dark terminal and on a light one. I reject it at once if a theme makes text unreadable, if choosing one wipes something else in my config file, or if quitting leaves my shell printing rubbish. I don't care about the number of themes, matching the original palettes exactly, or painting the whole terminal background.
 

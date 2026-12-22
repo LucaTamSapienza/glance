@@ -84,7 +84,7 @@ static void print_help(void) {
 "  b                    backlinks panel          Ctrl-G       graph explorer\n"
 "  Ctrl-P               fuzzy file switcher (type to filter, Enter opens)\n"
 "  T                    theme picker             ?            toggle the help legend\n"
-"  Ctrl-S               save                     Ctrl-C       quit\n"
+"  Ctrl-S               save                     Ctrl-C       quit (refuses with unsaved edits)\n"
 "  :w :wq :q :q!        write / quit (vi-style)\n"
 "\n"
 "KEYS — Insert / Split\n"

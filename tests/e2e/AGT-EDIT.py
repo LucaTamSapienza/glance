@@ -67,6 +67,48 @@ def run(t):
     r = t.glance("--set-frontmatter", nl, "k", "two\nlines", code=None)
     t.check("AGT-EDIT-11", r.code == 1 and nl.read() == "# T\n")
 
+    twice = "# T\n\n## Tasks\n\n- a\n\n## Notes\n\nn\n\n## Tasks\n\n- b\n"
+    dup = t.note("dup.md", twice)
+    ok = True
+    for op in ("append", "insert", "replace", "before"):
+        r = t.glance("--edit", dup, op, "Tasks", "- x", code=None)
+        ok = ok and r.code == 1 and dup.read() == twice and r.json() == {
+            "ok": False, "error": "heading is ambiguous", "matches": 2, "lines": [3, 11]}
+    # Two headings the reader sees, each hidden from a naive scan of the source.
+    hidden = {"crlf": "## Tasks\r\n\r\nX\r\n\r\n```text\r\nfoo\r\n```\r\n\r\n## Tasks\r\n\r\nY\r\n",
+              "link": "## Tasks\n\nX\n\n## [Tasks](https://example.com)\n\nY\n",
+              "dash": "## Tasks\n\nX\n\nTasks\n-----\n\nY\n",
+              "quote": "## Tasks\n\nX\n\n> ## Tasks\n"}
+    for name, text in hidden.items():
+        path = t.dir / (name + ".md")
+        path.write_bytes(text.encode())
+        r = t.glance("--edit", path, "replace", "Tasks", "Z", code=None)
+        ok = ok and r.code == 1 and r.json().get("matches") == 2 and path.read_bytes() == text.encode()
+    r = t.glance("--edit", dup, "append", "Notes", "more")
+    t.check("AGT-EDIT-12", ok and r.code == 0 and "n\n\nmore\n" in dup.read())
+
+    # A heading nobody sees does not make the visible one ambiguous.
+    cm = t.note("cm.md", "## Tasks\n\nX\n\n## Other\n\n<!--\n## Tasks\n-->\n")
+    r = t.glance("--edit", cm, "append", "Tasks", "Y")
+    under = t.note("under.md", "## Tasks\n\nX\n\n## Other\n\n<!--\nTasks\n-----\n-->\n")
+    r2 = t.glance("--edit", under, "replace", "Tasks", "Z", code=None)
+    lone_text = "## Other\n\n<!--\nTasks\n-----\n-->\n\nKeep this visible.\n"
+    lone = t.note("lone.md", lone_text)
+    r3 = t.glance("--edit", lone, "replace", "Tasks", "Z", code=None)
+    t.check("AGT-EDIT-14", r2.code == 0 and under.read().startswith("## Tasks\n\nZ\n\n## Other\n\n<!--")
+            and r3.code == 1 and lone.read() == lone_text and r.code == 0 and cm.read() == "## Tasks\n\nX\n\nY\n\n## Other\n\n<!--\n## Tasks\n-->\n")
+
+    # Titles that start with something other than plain text still name their own section.
+    for i, title in enumerate(("&amp;", "&#65; x", "`code`", "**bold**", "[a](b.md)", "\\# esc", "<b>tag</b> y", "![i](a.png) pic")):
+        text = "## Parent\n\n### %s\n\nold\n\n### Sibling\n\nkeep sibling\n\n## End\n\nend\n" % title
+        sib = t.note("sib%d.md" % i, text)
+        shown = t.glance("--outline", sib).json()[1]["title"]
+        for anchor in (shown, title):
+            sib.path.write_text(text)
+            r = t.glance("--edit", sib, "replace", anchor, "new", code=None)
+            ok = ok and r.code == 0 and sib.read() == text.replace("\nold\n", "\nnew\n")
+    t.check("AGT-EDIT-15", ok)
+
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)

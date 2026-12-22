@@ -1,12 +1,12 @@
 ---
 feature: RDR-NAV
-intent: delegated
+intent: owner
 ---
 # RDR-NAV review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I open the index of a vault and move through it without going back to the shell. I put the cursor on a link, press Enter, read, press `-`, and I am back on the same line. That is what I look at first. Then `Ctrl-P` with a few letters of a name I half remember, and `b` to see who refers to this note. I reject it at once if a link opens the wrong note, if going back loses my place, or if moving away throws out unsaved text. A dead link should tell me it is dead. I don't care about a beautiful graph, tags, or a sidebar with all my files: I already have Obsidian for that.
 

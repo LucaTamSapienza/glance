@@ -8,7 +8,7 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. All 20 review notes are `intent: agent-draft`, awaiting the owner's own words. Why: [[decisions]].
+Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. Luca confirmed all 20 review notes on 2026-12-21. Why: [[decisions]].
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
@@ -92,9 +92,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
-- **The receipt leaves out the `truncated` list (found 2026-12-21, AGT-CONTEXT-8):** at `--budget 400` it reports 396 tokens while the output is about 2,200, because the manifest of 59 sections is never counted. Against STRATEGY.md's "every number is honest".
-- **Other gaps in the review notes** (`make test` lists every `[gap]` check): an edit under a duplicated heading changes the first one instead of refusing (AGT-EDIT-12); `vault_context` on a missing folder answers an empty success (AGT-MCP-10); a TOC jump lands on the last row (RDR-TOC-6).
-- **Ctrl-S and Ctrl-C in the editor (MDR-5):** notcurses 3.0.17 leaves IXON and ISIG on, so on macOS Ctrl-S does nothing (`:w` works) and Ctrl-C kills glance with unsaved edits lost and no warning. `tty_keys_raw` already clears both, but only on old notcurses.
+- **Other gaps in the review notes** (`make test` lists every `[gap]` check): `vault_context` on a missing folder answers an empty success (AGT-MCP-10); a TOC jump lands on the last row (RDR-TOC-6).
 - **Live reload misses in-place writes on macOS (found 2026-12-21):** kqueue watches the folder, which changes on a rename but not when a program rewrites the file in place (`echo > note.md`, many agents); inotify on Linux sees both.
 - **Bold around inline code loses spaces (found 2026-12-21):** ``**`-`** (or x) and **`b`**`` renders as `-(or x) and**b**`. preprocess.c tightens each code-free segment alone, so the closing `**` of one span pairs with the opening `**` of the next.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
@@ -115,7 +113,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   server advertises only `tools` (no `resources`/`prompts`); BM25 terms are
   ASCII-only, so non-ASCII text is invisible to the lexical tier (the
   `Embedder` seam is the planned way out); with `--semantic` nearly every
-  section scores > 0, inflating the `truncated` manifest; `HL_TYPE` is never
+  section scores > 0, inflating `truncated_more`; `HL_TYPE` is never
   emitted (every `LangSpec.ty` is NULL) though every theme defines its color;
   brain-scaffold phase 2 is open — the plugin skill that executes seed's
   fill plan (seed → fill via `--edit` → doctor exit 0).
@@ -133,8 +131,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   pass. Residuals: a lone Esc is swallowed by notcurses 3.0.7 (press Esc
   twice) — see [[lessons]]; clipboard/link opening/image paste are
   macOS-only (`pbcopy`/`open`/`osascript`); no Linux CI.
-  Cross-platform bug found meanwhile: Ctrl-S in Insert, then Esc, leaves the
-  buffer marked dirty (`save_file` doesn't clear `ed.dirty`).
 
 - **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (needs feat/semantic-minilm merged); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
 - **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.

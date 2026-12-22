@@ -1,12 +1,12 @@
 ---
 feature: RND-BLOCKS
-intent: delegated
+intent: owner
 ---
 # RND-BLOCKS review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I open a real note, one an agent wrote for me, and read it. I look first at whether I can read it without thinking about Markdown: titles stand out, lists nest, paragraphs wrap inside the window, and no stars or hashes are left over. Then I try the sloppy things I type, like a space before the closing stars or dashes under a line of text. I reject it at once if a word, a space or a line of my note disappears or changes, because then I am not reading what is in the file. Consecutive lines joining into one paragraph is normal Markdown. I don't care about matching every CommonMark corner case, or about the exact glyph used for a bullet.
 

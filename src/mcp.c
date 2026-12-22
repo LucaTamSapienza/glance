@@ -170,7 +170,7 @@ typedef struct { const char *name, *desc, *schema; } ToolDef;
 
 static const ToolDef TOOLS[] = {
     { "vault_context",
-      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest, and a token receipt.",
+      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). With no chunks, message says whether there are no results or the budget is too small.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
       "Return one heading's subtree from a Markdown file (matched by heading text or slug), plus a token receipt versus reading the whole file.",
@@ -200,7 +200,7 @@ static const ToolDef TOOLS[] = {
       "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"any directory inside the repo (default .)\"}},\"required\":[\"dir\"]}" },
     { "vault_edit",
-      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body, before inserts it immediately above the heading (the way to add a new sibling section to a dated log). All other formatting is preserved.",
+      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body, before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused. All other formatting is preserved.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}},\"required\":[\"file\",\"heading\",\"text\"]}" },
     { "vault_set_frontmatter",
       "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically.",

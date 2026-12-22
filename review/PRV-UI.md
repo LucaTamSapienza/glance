@@ -1,12 +1,12 @@
 ---
 feature: PRV-UI
-intent: delegated
+intent: owner
 ---
 # PRV-UI review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I type `glance note.md --ui`, get my prompt back immediately, and a window shows the note, properly rendered, in my system's light or dark look. I also open a note from Finder by choosing Glance, because that is how it gets used away from the terminal. I look first at whether it is the same document I see in the Reader. I reject it at once if the window is blank, if opening one file disturbs another, if a script inside a note runs, or if my file changes. It shows one note and that is enough. I don't care about a sidebar, a graph, or search across the vault in it: that would be rebuilding Obsidian.
 

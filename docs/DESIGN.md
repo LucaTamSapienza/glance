@@ -160,8 +160,12 @@ personal Markdown corpus, fully local.
 A hard top-*k* cut at the token ceiling risks dropping the one span the agent
 needed (the "it was at token 4001" problem). The budget therefore:
 
-- returns what fits **plus a truncation manifest** — a cheap list of what was left
-  out (anchors + relevance scores) — so the agent *knows* there is more and can
+- covers **everything printed**, JSON and manifest included, and the receipt reports
+  that same figure. The least it prints is an answer without sections (about 60
+  tokens plus the query), which a smaller budget cannot shrink.
+- returns what fits **plus a truncation manifest** — the best of what was left out
+  (anchors + relevance scores, at most a fifth of the budget unless no section fits)
+  and a count of the rest — so the agent *knows* there is more and can
   follow up (`read_section` on a dropped item) or raise the budget. **Never a
   silent drop.**
 - falls back **coarse-to-fine**: a highly relevant note that does not fit at
@@ -263,7 +267,7 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 |---|---|
 | `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
 | `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text or its slug) |
-| `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,receipt}` |
+| `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
 | `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
 | `glance --since TS DIR` | notes modified after Unix time TS |

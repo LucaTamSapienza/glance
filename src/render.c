@@ -515,6 +515,7 @@ static void emit_image(R *r) {
     }
     r->line_cols += 2 + u8_width(label, ll);
     r->line_has = 1;
+    if (r->line_src == 0) r->line_src = r->cur_src;          /* set by the alt text */
     line_commit(r);
     int rows = r->img_src ? image_rows(r, r->img_src) : IMG_ROWS;
     Line *L = &r->doc->lines[r->doc->nline - 1];
@@ -555,6 +556,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             MD_BLOCK_H_DETAIL *d = detail;
             r->heading = (int)d->level;
             r->heading_start = (int)r->doc->nline;  /* first heading line index */
+            r->cur_src = 0;         /* no text of its own yet: never the line of the block above */
             style_push(r);
             r->cur.bold = 1; r->cur.has_fg = 1;
             r->cur.fg = heading_fg(r->theme, r->heading);
@@ -772,7 +774,7 @@ static int cb_leave_span(MD_SPANTYPE type, void *detail, void *ud) {
 /* Handle a run of text: buffer code, wrap normal text, or break lines. */
 static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud) {
     R *r = ud;
-    if (type == MD_TEXT_NORMAL || type == MD_TEXT_CODE) {   /* source-backed text */
+    if (type == MD_TEXT_NORMAL || type == MD_TEXT_CODE || type == MD_TEXT_ENTITY) {   /* source-backed text */
         int sl = src_line_at(r, text);
         if (sl) {
             r->cur_src = sl;

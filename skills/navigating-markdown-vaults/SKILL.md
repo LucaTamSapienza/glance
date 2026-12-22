@@ -37,9 +37,11 @@ much you saved.
 | Edit a section (atomic) | `glance --edit FILE append\|insert\|replace "Heading" "text"` |
 | Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` |
 
-`--context` returns `{query, budget_tokens, chunks, truncated, receipt}`: `chunks`
+`--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
 is what fits (some as full sections, some as cheaper abstracts), `truncated` is
-the manifest of what was left out with scores — follow up on a dropped item with
+the best of what was left out, with scores, and `truncated_more` counts the rest.
+The budget and the receipt cover the whole output. With no chunks, `message` says
+whether there were no results or the budget was too small. Follow up on a dropped item with
 `--section` instead of raising the budget blindly. Add `--semantic` to fuse an
 embedding score for fuzzy matches.
 
@@ -53,7 +55,8 @@ embedding score for fuzzy matches.
 3. **For "how does this connect"**, use `--graph` / `--neighbors` for hubs,
    orphans, and clusters before reasoning about content.
 4. **To change a note, use `--edit`** — declare the heading and the text; glance
-   splices it in and saves atomically. Don't reconstruct the file yourself.
+   splices it in and saves atomically. A heading that appears twice is refused with
+   its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

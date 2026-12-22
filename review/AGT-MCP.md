@@ -1,12 +1,12 @@
 ---
 feature: AGT-MCP
-intent: delegated
+intent: owner
 ---
 # AGT-MCP review
 
 ## How I judge it
 
-> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
+> Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
 I add glance to Claude with the one line from the README, ask a question about my vault, and see whether it uses the tool and gets the same answer I get in the shell. That is the first test: same command, same answer, reads and writes. Then I treat the other end as hostile and send garbage. I reject it at once if the server dies, if it writes something the command line would refuse, or if a failure comes back looking like a success, because the agent will believe it. I don't care about protocol features no client of mine uses, such as resources or prompts, or about the exact number of tools.
 

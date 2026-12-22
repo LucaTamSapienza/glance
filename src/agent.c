@@ -36,19 +36,22 @@ static char *read_rel(const char *dir, const char *rel, size_t *len) {
     return s;
 }
 
-/* Print s as a JSON string literal, escaping as needed. */
-static void json_str(const char *s) {
-    putchar('"');
+/* Write s to f as a JSON string literal, escaping as needed. */
+static void json_str_to(FILE *f, const char *s) {
+    fputc('"', f);
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
-        if (c == '"' || c == '\\') { putchar('\\'); putchar((char)c); }
-        else if (c == '\n') fputs("\\n", stdout);
-        else if (c == '\t') fputs("\\t", stdout);
-        else if (c < 0x20) printf("\\u%04x", c);
-        else putchar((char)c);
+        if (c == '"' || c == '\\') { fputc('\\', f); fputc((char)c, f); }
+        else if (c == '\n') fputs("\\n", f);
+        else if (c == '\t') fputs("\\t", f);
+        else if (c < 0x20) fprintf(f, "\\u%04x", c);
+        else fputc((char)c, f);
     }
-    putchar('"');
+    fputc('"', f);
 }
+
+/* Print s as a JSON string literal. */
+static void json_str(const char *s) { json_str_to(stdout, s); }
 
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
     Doc *d = render_doc(src, len, 100000, 1);   /* huge width: no wrapping */
@@ -557,6 +560,117 @@ static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor,
 #define CTX_EMBED_DIM      256
 #define CTX_SEMANTIC_LAMBDA 1.0
 
+/* Share of a budget, as a divisor, that the list of left-out sections may take
+ * from the sections that fit. */
+#define CTX_MANIFEST_SHARE 5
+/* Cost of a part that could not be rendered: no budget takes it. */
+#define CTX_NO_COST ((size_t)-1)
+
+/* Close a stream opened on *out; returns *out, or NULL (freed) if a write failed. */
+static char *stream_done(FILE *f, char **out) {
+    int bad = ferror(f);
+    if (fclose(f) != 0 || bad) { free(*out); *out = NULL; }
+    return *out;
+}
+
+/* One retrieved section as a `chunks` element (its trailing comma included, so
+ * the estimate of the parts never falls below the whole). Caller frees. */
+static char *chunk_json(const char *note, const Sec *s, int abstract) {
+    char *out = NULL; size_t n = 0;
+    FILE *f = open_memstream(&out, &n);
+    if (!f) return NULL;
+    fputs("{\"note\":", f);        json_str_to(f, note);
+    fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
+    fprintf(f, ",\"granularity\":\"%s\",\"score\":%.3f,\"text\":", abstract ? "abstract" : "section", s->score);
+    json_str_to(f, abstract ? s->abstract : s->full);
+    fprintf(f, ",\"tokens\":%zu},", abstract ? s->abstract_tokens : s->full_tokens);
+    return stream_done(f, &out);
+}
+
+/* One left-out section as a `truncated` element, trailing comma included. */
+static char *left_out_json(const char *note, const Sec *s) {
+    char *out = NULL; size_t n = 0;
+    FILE *f = open_memstream(&out, &n);
+    if (!f) return NULL;
+    fputs("{\"note\":", f);        json_str_to(f, note);
+    fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
+    fprintf(f, ",\"score\":%.3f,\"tokens\":%zu},", s->score, s->full_tokens);
+    return stream_done(f, &out);
+}
+
+/* Token cost of a rendered JSON part, which it frees. */
+static size_t part_cost(char *part) {
+    size_t n = part ? receipt_estimate_tokens(part, strlen(part)) : CTX_NO_COST;
+    free(part);
+    return n;
+}
+
+/* Append a rendered part to f, without its trailing comma when it is the last.
+ * Returns 0, or -1 when the part could not be rendered. */
+static int put_part(FILE *f, char *part, int last) {
+    if (!part) return -1;
+    fwrite(part, 1, strlen(part) - (last ? 1 : 0), f);
+    free(part);
+    return 0;
+}
+
+/* The whole answer as one JSON line. `listed` of the plan's left-out sections are
+ * named, the rest only counted. The caller frees it; NULL on allocation failure. */
+static char *context_json(const char *query, size_t budget, int semantic, const VFiles *files,
+                          const Sec *sec, const int *cand2sec, const CtxPlan *plan, int listed,
+                          const Receipt *r) {
+    char *out = NULL; size_t n = 0;
+    FILE *f = open_memstream(&out, &n);
+    if (!f) return NULL;
+    fputs("{\"query\":", f);
+    json_str_to(f, query);
+    fprintf(f, ",\"budget_tokens\":%zu,\"semantic\":%s,", budget, semantic ? "true" : "false");
+    if (plan->npick == 0)
+        fprintf(f, "\"message\":\"%s\",", plan->ntrunc ? "no result fits this budget; raise it"
+                                                    : "no results");
+    int bad = 0;
+    fputs("\"chunks\":[", f);
+    for (int i = 0; i < plan->npick; i++) {
+        const Sec *s = &sec[cand2sec[plan->picks[i].cand]];
+        bad |= put_part(f, chunk_json(files->v[s->note], s, plan->picks[i].granularity == CTX_ABSTRACT),
+                        i == plan->npick - 1);
+    }
+    fputs("],\"truncated\":[", f);
+    for (int i = 0; i < listed; i++) {
+        const Sec *s = &sec[cand2sec[plan->trunc[i]]];
+        bad |= put_part(f, left_out_json(files->v[s->note], s), i == listed - 1);
+    }
+    char rj[160];
+    receipt_to_json(rj, sizeof rj, r);
+    fprintf(f, "],\"truncated_more\":%d,\"receipt\":%s}\n", plan->ntrunc - listed, rj);
+    if (!stream_done(f, &out) || !bad) return out;
+    free(out);
+    return NULL;
+}
+
+/* Pack the candidates into `avail` tokens (unlimited: take them all). When some do
+ * not fit, a share is set aside to name the best of them, *listed in all; if that
+ * share would leave no section, the sections come first, and if none fits at all
+ * the names may use everything. list_cost[c] is the price of naming candidate c. */
+static CtxPlan pack_bundle(const CtxCand *cand, int ncand, const size_t *list_cost,
+                           size_t avail, int unlimited, int *listed) {
+    *listed = 0;
+    if (unlimited) return context_plan(cand, ncand, 0);
+    size_t share = avail / CTX_MANIFEST_SHARE;
+    /* A planner budget of 0 means no cap, so a spent one is passed as 1. */
+    CtxPlan plan = context_plan(cand, ncand, avail ? avail : 1);
+    if (plan.npick > 0 && plan.ntrunc > 0) {
+        CtxPlan with_names = context_plan(cand, ncand, avail > share ? avail - share : 1);
+        if (with_names.npick > 0) { context_plan_free(&plan); plan = with_names; }
+        else context_plan_free(&with_names);
+    }
+    size_t left = avail > plan.used_tokens ? avail - plan.used_tokens : 0;
+    if (plan.npick > 0 && left > share) left = share;
+    while (*listed < plan.ntrunc && list_cost[plan.trunc[*listed]] <= left)
+        left -= list_cost[plan.trunc[(*listed)++]];
+    return plan;
+}
+
 int agent_context(const char *dir, const char *query, size_t budget, int semantic) {
     DIR *probe = opendir(dir);
     if (!probe) return 1;
@@ -672,50 +786,57 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     for (int s = 0; s < nsec; s++)
         if (sec[s].score > 0.0) sec[s].score += file_bonus[sec[s].note];
 
-    /* Candidates = sections with a positive score; plan under the budget. */
-    CtxCand *cand = malloc((size_t)(nsec ? nsec : 1) * sizeof *cand);
-    int    *cand2sec = malloc((size_t)(nsec ? nsec : 1) * sizeof *cand2sec);
-    int     ncand = 0;
-    for (int s = 0; s < nsec; s++) {
+    /* Candidates = sections with a positive score, priced as they will be printed. */
+    size_t room = (size_t)(nsec ? nsec : 1);
+    CtxCand *cand = malloc(room * sizeof *cand);
+    int    *cand2sec = malloc(room * sizeof *cand2sec);
+    size_t *list_cost = malloc(room * sizeof *list_cost);
+    int     ncand = 0, ok = cand && cand2sec && list_cost;
+    for (int s = 0; s < nsec && ok; s++) {
         if (sec[s].score <= 0.0) continue;
+        const char *note = files.v[sec[s].note];
         cand2sec[ncand] = s;
-        cand[ncand++] = (CtxCand){ sec[s].note, sec[s].score, sec[s].full_tokens, sec[s].abstract_tokens };
+        list_cost[ncand] = part_cost(left_out_json(note, &sec[s]));
+        cand[ncand++] = (CtxCand){ sec[s].note, sec[s].score, part_cost(chunk_json(note, &sec[s], 0)),
+                                   part_cost(chunk_json(note, &sec[s], 1)) };
+        ok = list_cost[ncand-1] != CTX_NO_COST && cand[ncand-1].full_tokens != CTX_NO_COST &&
+             cand[ncand-1].abstract_tokens != CTX_NO_COST;
     }
-    CtxPlan plan = context_plan(cand, ncand, budget);
 
-    /* Emit the JSON bundle. */
-    printf("{\"query\":");
-    json_str(query);
-    printf(",\"budget_tokens\":%zu,\"semantic\":%s,\"chunks\":[",
-           budget, semantic ? "true" : "false");
-    for (int i = 0; i < plan.npick; i++) {
-        int s = cand2sec[plan.picks[i].cand];
-        int abstract = (plan.picks[i].granularity == CTX_ABSTRACT);
-        printf("%s{\"note\":", i ? "," : "");
-        json_str(files.v[sec[s].note]);
-        printf(",\"anchor\":");
-        json_str(sec[s].anchor);
-        printf(",\"granularity\":\"%s\",\"score\":%.3f,\"text\":",
-               abstract ? "abstract" : "section", sec[s].score);
-        json_str(abstract ? sec[s].abstract : sec[s].full);
-        printf(",\"tokens\":%zu}", plan.picks[i].tokens);
+    /* The budget pays for the whole printed line, frame included, so the room for
+     * its parts is found by measuring: try all of it, then halve the gap between the
+     * largest room that fitted and the smallest that did not. With no room at all
+     * the answer has no sections, and is printed whatever it costs. */
+    char *line = NULL;
+    CtxPlan plan = {0};
+    size_t fits = 0, over = budget + 1, avail = budget;
+    while (ok) {
+        int listed;
+        plan = pack_bundle(cand, ncand, list_cost, avail, budget == 0, &listed);
+        /* The receipt counts the line it is part of: render until its digits agree.
+         * A higher bill never shortens the line, so this settles. */
+        Receipt r = { 0, raw_tokens };
+        for (;;) {
+            line = context_json(query, budget, semantic, &files, sec, cand2sec, &plan, listed, &r);
+            size_t used = line ? receipt_estimate_tokens(line, strlen(line)) : r.used_tokens;
+            if (used == r.used_tokens) break;
+            r.used_tokens = used;
+            free(line);
+        }
+        if (!line || budget == 0) break;
+        if (r.used_tokens <= budget) fits = avail; else over = avail;
+        if (avail == fits && over - fits <= 1) break;
+        avail = over - fits <= 1 ? fits : fits + (over - fits) / 2;
+        free(line);
+        context_plan_free(&plan);
     }
-    printf("],\"truncated\":[");
-    for (int i = 0; i < plan.ntrunc; i++) {
-        int s = cand2sec[plan.trunc[i]];
-        printf("%s{\"note\":", i ? "," : "");
-        json_str(files.v[sec[s].note]);
-        printf(",\"anchor\":");
-        json_str(sec[s].anchor);
-        printf(",\"score\":%.3f,\"tokens\":%zu}", sec[s].score, sec[s].full_tokens);
-    }
-    Receipt r = { plan.used_tokens, raw_tokens };
-    char rj[160];
-    receipt_to_json(rj, sizeof rj, &r);
-    printf("],\"receipt\":%s}\n", rj);
+    int rc = line ? 0 : 1;
+    fputs(line ? line : "{\"error\":\"out of memory\"}\n", stdout);
+    free(line);
 
     /* Cleanup. */
     context_plan_free(&plan);
+    free(list_cost);
     free(cand); free(cand2sec);
     free(file_best); free(file_bonus); free(file2node); free(node2file);
     graph_free(&g);
@@ -723,7 +844,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     free(sec);
     bm25_free(ix);
     vfiles_free(&files);
-    return 0;
+    return rc;
 }
 
 /* ---- surgical writes ------------------------------------------------------ */
@@ -742,9 +863,19 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     char *src = read_path(file, &len);
     if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
 
-    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "");
+    EditMatch m;
+    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "", &m);
     free(src);
-    if (!out) { puts("{\"ok\":false,\"error\":\"heading not found\"}"); return 1; }
+    if (m.n > 1) {
+        printf("{\"ok\":false,\"error\":\"heading is ambiguous\",\"matches\":%d,\"lines\":[", m.n);
+        for (int i = 0; i < m.n && i < EDIT_MATCH_LINES; i++) printf("%s%d", i ? "," : "", m.lines[i]);
+        puts("]}");
+        return 1;
+    }
+    if (!out) {
+        printf("{\"ok\":false,\"error\":\"%s\"}\n", m.n == 0 ? "heading not found" : "out of memory");
+        return 1;
+    }
 
     if (atomic_write(file, out, strlen(out)) != 0) {
         puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;

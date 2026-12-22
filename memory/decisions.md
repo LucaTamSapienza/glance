@@ -5,9 +5,13 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
-## 2026-12-21 — The review notes are answered by a stand-in until Luca confirms them
+## 2026-12-21 — The receipt bills everything printed; ambiguity and unsaved edits are refused
 
-Luca asked that another Opus agent answer *How I judge it* in his place. It worked from the repository's record only and gave a basis and a confidence per feature; the notes carry `intent: delegated` and say they are not his words, and `make test` keeps listing them until they say `owner`. No existing check was dropped on its advice. Where the judgment asks for something glance does not do, the check is `[gap]`: listed on every run, asserted by none. A lint now fails when a check quotes a sentence its note no longer has.
+Luca's answers to the first gaps. (1) `used_tokens` now covers the whole `--context` line, JSON included, and the budget holds against that; before, 396 reported tokens cost about 2,200, nearly all of it the list of left-out sections. The list gets a fifth of the budget and names the best; `truncated_more` counts the rest, so nothing goes unmentioned. The price: a 400-token budget carries less text than it seemed to. (2) `Ctrl-C` with unsaved edits refuses like `:q`, and only closes an open prompt or panel; `tty_keys_raw` takes over line signals on every notcurses, so `Ctrl-Z` no longer suspends. (3) No match says `no results`, in the Reader and to the agent, distinct from a budget too small for any match. The packer renders, measures and packs again until the line fits, so no fixed allowance is wasted. An edit under a heading that appears twice is refused with the line numbers: the rendered document says which headings match, and the raw source also bounds a section, because the renderer shows neither dash-underlined nor empty headings and `replace` must not run past them; this follows STRATEGY.md's "rejected rather than guessed".
+
+## 2026-12-21 — The review notes were drafted by a stand-in and confirmed by Luca
+
+Luca asked that another Opus agent answer *How I judge it* in his place, then confirmed all 20 notes the same day (`intent: owner`). It worked from the repository's record only and gave a basis and a confidence per feature; `make test` lists any note that does not say `owner`. No existing check was dropped on its advice. Where the judgment asks for something glance does not do, the check is `[gap]`: listed on every run, asserted by none. A lint now fails when a check quotes a sentence its note no longer has.
 
 ## 2026-12-21 — The repo is built for agents: one gate, eyes on the TUI, a short guide
 

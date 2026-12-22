@@ -25,61 +25,69 @@ the lookup cost compared with reading the files.
 ## See it work
 
 This repository keeps its own brain in [`memory/`](memory/MEMORY.md): five
-notes, about 9,000 tokens. Ask it a question from a clone of the repo (with
+notes, about 11,500 tokens. Ask it a question from a clone of the repo (with
 glance [installed](#install), or after `make` as `./glance`):
 
 ```sh
-glance --context "why is the default keyboard mode legacy?" memory/ --budget 400
+glance --context "why is the default keyboard mode legacy?" memory/ --budget 800
 ```
 
 ```jsonc
-// snapshot from 2026-11-18; scores and counts shift a little whenever the notes change
+// snapshot from 2026-12-21; scores and counts shift a little whenever the notes change
 {
   "query": "why is the default keyboard mode legacy?",
-  "budget_tokens": 400,
+  "budget_tokens": 800,
   "semantic": false,
   "chunks": [
     { "note": "lessons.md",
       "anchor": "The kitty keyboard stack can outlive the app (iTerm2)",
-      "granularity": "section", "score": 16.537, "text": "…", "tokens": 156 },
+      "granularity": "section", "score": 17.342, "text": "…", "tokens": 156 },
     { "note": "decisions.md",
       "anchor": "2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default",
-      "granularity": "section", "score": 14.109, "text": "…", "tokens": 106 },
-    { "note": "status.md", "anchor": "Status",
-      "granularity": "abstract", "score": 7.231, "text": "…", "tokens": 56 },
+      "granularity": "section", "score": 14.836, "text": "…", "tokens": 106 },
+    { "note": "status.md", "anchor": "Open",
+      "granularity": "abstract", "score": 8.042, "text": "…", "tokens": 88 },
     { "note": "history.md", "anchor": "History",
-      "granularity": "abstract", "score": 6.811, "text": "…", "tokens": 52 }
+      "granularity": "abstract", "score": 7.365, "text": "…", "tokens": 52 },
+    { "note": "status.md", "anchor": "On main",
+      "granularity": "abstract", "score": 7.08, "text": "…", "tokens": 37 }
   ],
   "truncated": [
     { "note": "lessons.md", "anchor": "Terminals encode Ctrl-chords three different ways",
-      "score": 10.469, "tokens": 268 }
-    // … 52 more sections, each with its anchor, score and token cost
+      "score": 11.358, "tokens": 268 }
+    // … 5 more sections, best first, each with its anchor, score and token cost
   ],
-  "receipt": { "used_tokens": 370, "raw_tokens": 9148, "saved_pct": 95 }
+  "truncated_more": 54,
+  "receipt": { "used_tokens": 771, "raw_tokens": 11517, "saved_pct": 93 }
 }
 ```
 
-The agent gets the decision and the lesson behind it in **under 400 tokens
-instead of about 9,000, a 95% saving**. Three things in that output matter:
+The agent gets the decision and the lesson behind it for **771 tokens
+instead of about 11,500, a 93% saving**. Three things in that output matter:
 
 - **`chunks`** are whole sections, not arbitrary text windows, and each one is
   citable as `note#heading`. glance first takes the best section from each
   matching note: the two that answer the question come back in full, and the
   status and history notes fit only as one-paragraph abstracts.
-- **`truncated`** is the list of what did not fit. The budget never drops
-  something silently: a second `lessons.md` section matched but did not fit,
-  so it is listed, and the agent can fetch it with
+- **`truncated`** names the best of what did not fit, in at most a fifth of the
+  budget (more only when no section fits), and **`truncated_more`** counts the rest, so nothing is dropped
+  silently: a second `lessons.md` section matched but did not fit, and the
+  agent can fetch it with
   `glance --section "memory/lessons.md#Terminals encode Ctrl-chords three different ways"`.
-- **`receipt`** compares the tokens used with the cost of reading every note
-  in the folder you passed. Token counts are estimates from a byte and word
-  heuristic, not a tokenizer.
+- **`receipt`** compares the cost of this whole output, JSON included, with the
+  cost of reading every note in the folder you passed. The budget caps that same
+  figure, down to the answer without sections: about 60 tokens plus your question. Token counts are estimates from a byte and word heuristic, not a
+  tokenizer.
+
+When nothing comes back, `message` says why: `no results`, or a budget too small
+for any match.
 
 glance fills the budget and stops, so the saving is set by the budget you
-choose relative to the folder: about 95% at 400 tokens and 91% at 800 on this
-9,000-token folder. What changes from question to question is whether the
-right sections land inside the budget, and `truncated` is there for the times
-they do not. The saving grows with the vault, because the budget stays fixed
-while the raw read does not.
+choose relative to the folder: about 96% at 400 tokens and 93% at 800 on this
+11,500-token folder. What changes from question to question is whether the
+right sections land inside the budget: at 400 this decision is only named in
+`truncated`, which is there for those times. The saving grows with the vault,
+because the budget stays fixed while the raw read does not.
 
 ## How it works
 
@@ -227,7 +235,8 @@ glance --set-frontmatter FILE KEY VALUE
 ```
 
 The heading is matched by text or slug, and headings inside fenced code are
-ignored. `before` inserts the text immediately above the heading, which is how
+ignored. A heading that appears twice is refused, with its line numbers, rather
+than guessed. `before` inserts the text immediately above the heading, which is how
 to add a new entry to a dated, ordered log.
 
 ## Also a reader for humans
