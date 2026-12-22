@@ -153,6 +153,25 @@ def run(t):
             and all(b == langs and r.code == 1 and r.json()["error"] == "heading not found" for b, r in others)
             and after(langs, "--edit", "replace", "## C++", "new")[0] == exact)
 
+    real = t.note("real/note.md", "# A\n\nx\n")
+    link = t.dir / "via.md"
+    link.symlink_to("real/note.md")
+    t.glance("--edit", link, "append", "A", "one")
+    t.glance("--set-frontmatter", link, "k", "v")
+    t.check("AGT-EDIT-20", link.is_symlink() and real.read() == "---\nk: v\n---\n\n# A\n\nx\n\none\n\n")
+
+    # Long enough that the writers overlap.
+    log = t.note("log.md", "# Log\n\n## Items\n\n- start\n\n" + "## Other\n\ntext\n\n" * 3000)
+    with ThreadPoolExecutor(12) as pool:
+        said = list(pool.map(lambda i: t.glance("--edit", log, "append", "Items", "- item%d." % i).json()["ok"], range(12)))
+    t.check("AGT-EDIT-21", all(said) and all("- item%d." % i in log.read() for i in range(12)))
+
+    locked = t.note("locked.md", "# A\n\nx\n", mode=0o444)
+    r = t.glance("--edit", locked, "append", "A", "new", code=None)
+    r2 = t.glance("--set-frontmatter", locked, "k", "v", code=None)
+    t.check("AGT-EDIT-22", os.geteuid() == 0 or (locked.read() == "# A\n\nx\n" and r.code == r2.code == 1
+            and r.json() == r2.json() == {"ok": False, "error": "file is read-only"}))
+
     crlf = b"## A\r\n\r\nx\r\n\r\n## B\r\n"
     fm = b"---\r\ntitle: x\r\n---\r\n\r\nb\r\n"
     t.check("AGT-EDIT-23", after(crlf, "--edit", "append", "A", "one\ntwo")[0] == b"## A\r\n\r\nx\r\n\r\none\r\ntwo\r\n\r\n## B\r\n"

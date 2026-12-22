@@ -20,6 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -841,48 +843,71 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
 
 /* ---- surgical writes ------------------------------------------------------ */
 
-/* Read a whole file by path into a NUL-terminated buffer; *len gets the length. */
-static char *read_path(const char *path, size_t *len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    char *s = read_file(f, len);
-    fclose(f);
-    return s;
+/* A note being changed: where it really is, and its content. */
+typedef struct { char *path; char *src; size_t len; int fd; } Note;
+
+/* Let go of a note opened by note_open, saved or not. */
+static void note_close(Note *n) {
+    if (n->fd >= 0) close(n->fd);                  /* gives the lock up */
+    free(n->path);
+    free(n->src);
+}
+
+/* Open `file` to change it: follow links to the real file, so that saving replaces the
+ * note and not the link, and lock it, so that a second glance editing it waits and then
+ * reads what this one wrote. Saving swaps in a new file, so a lock on one that is no
+ * longer at the path is worth nothing and is taken again. Returns NULL when the note
+ * is open, else why it cannot be changed. */
+static const char *note_open(const char *file, Note *n) {
+    *n = (Note){ .path = realpath(file, NULL), .fd = -1 };
+    while (n->path) {
+        struct stat locked, now;
+        n->fd = open(n->path, O_RDONLY);
+        if (n->fd < 0) break;
+        if (flock(n->fd, LOCK_EX) != 0 && errno != EINTR) break;   /* no locks on this disk */
+        if (fstat(n->fd, &locked) == 0 && stat(n->path, &now) == 0 &&
+            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) break;
+        close(n->fd);
+    }
+    if (n->fd >= 0) n->src = vault_read(NULL, n->path, &n->len);
+    if (!n->src) return "cannot read file";
+    return access(n->path, W_OK) == 0 ? NULL : "file is read-only";
+}
+
+/* Print {ok:false,error} for a write that did not happen. Returns the exit status, 1. */
+static int no_edit(const char *why) {
+    printf("{\"ok\":false,\"error\":\"%s\"}\n", why);
+    return 1;
 }
 
 int agent_edit(const char *file, const char *anchor, int op, const char *text) {
-    size_t len;
-    char *src = read_path(file, &len);
-    if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
+    Note n;
+    const char *why = note_open(file, &n);
+    if (why) { note_close(&n); return no_edit(why); }
 
     EditMatch m;
-    size_t out_len = 0;
-    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "", &out_len, &m);
-    free(src);
+    size_t len = 0;
+    char *out = edit_section(n.src, n.len, anchor, (EditOp)op, text ? text : "", &len, &m);
+    int saved = out && atomic_write(n.path, out, len) == 0;
+    note_close(&n);
     if (m.n > 1) {
         printf("{\"ok\":false,\"error\":\"heading is ambiguous\",\"matches\":%d,\"lines\":[", m.n);
         for (int i = 0; i < m.n && i < EDIT_MATCH_LINES; i++) printf("%s%d", i ? "," : "", m.lines[i]);
         puts("]}");
         return 1;
     }
-    if (!out) {
-        printf("{\"ok\":false,\"error\":\"%s\"}\n", m.n == 0 ? "heading not found" : "out of memory");
-        return 1;
-    }
-
-    if (atomic_write(file, out, out_len) != 0) {
-        puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
-    }
+    if (!out) return no_edit(m.n == 0 ? "heading not found" : "out of memory");
+    if (!saved) { free(out); return no_edit("write failed"); }
 
     /* Confirm by echoing the updated section back. */
-    Doc *d = render_doc(out, out_len, 100000, 1);
+    Doc *d = render_doc(out, len, 100000, 1);
     Section s = section_find(d, anchor);
     char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"anchor\":");
     json_str(anchor ? anchor : "");
-    printf(",\"bytes\":%zu,\"section\":", out_len);
+    printf(",\"bytes\":%zu,\"section\":", len);
     json_str(sectext ? sectext : "");
     puts("}");
     free(sectext); doc_free(d); free(out);
@@ -890,26 +915,24 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
 }
 
 int agent_frontmatter(const char *file, const char *key, const char *value) {
-    size_t len;
-    char *src = read_path(file, &len);
-    if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
+    Note n;
+    const char *why = note_open(file, &n);
+    if (why) { note_close(&n); return no_edit(why); }
 
-    size_t out_len = 0;
-    const char *why = "";
-    char *out = edit_frontmatter(src, len, key, value, &out_len, &why);
-    free(src);
-    if (!out) { printf("{\"ok\":false,\"error\":\"%s\"}\n", why); return 1; }
+    size_t len = 0;
+    char *out = edit_frontmatter(n.src, n.len, key, value, &len, &why);
+    int saved = out && atomic_write(n.path, out, len) == 0;
+    note_close(&n);
+    free(out);
+    if (!out) return no_edit(why);
+    if (!saved) return no_edit("write failed");
 
-    if (atomic_write(file, out, out_len) != 0) {
-        puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
-    }
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"key\":");
     json_str(key);
     printf(",\"value\":");
     json_str(value);
-    printf(",\"bytes\":%zu}\n", out_len);
-    free(out);
+    printf(",\"bytes\":%zu}\n", len);
     return 0;
 }

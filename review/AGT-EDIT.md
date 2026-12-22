@@ -33,6 +33,9 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-17  A note holding a NUL byte keeps every byte after it, through an edit and through `--set-frontmatter`. ("loses a line")
 - AGT-EDIT-18  A table, quote or list with `---` right under it, a `#` line in HTML or in a code block that opens on a list item, and a line of inline code in triple backticks all stay in their section whole, and the next section, dash-underlined, with a title on two lines or without the space after `#`, is untouched. ("writes in the wrong place, loses a line")
 - AGT-EDIT-19  "C++" edits the section titled so and not "C"; "C#", or a title that differs only in letters outside ASCII, is not found when no heading has it. ("picks for me when my request was ambiguous")
+- AGT-EDIT-20  Editing through a symlink changes the note it leads to and leaves the link a link.
+- AGT-EDIT-21  Twelve edits of one note at the same time all report success and are all in the file. ("loses a line")
+- AGT-EDIT-22  A read-only note is refused, by name of the reason, and stays as it was.
 - AGT-EDIT-23  A note with CRLF line endings has only CRLF line endings after an edit.
 - AGT-EDIT-24  `--set-frontmatter` replaces a value that spans several lines, a list included, whole. ("everything else untouched")
 - AGT-EDIT-25  `--set-frontmatter` does not take text between two rules for frontmatter, and finds the block behind a byte order mark.
