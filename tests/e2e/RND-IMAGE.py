@@ -1,4 +1,7 @@
 """RND-IMAGE: images in glance-render reserve rows by aspect ratio."""
+import os
+import struct
+
 from e2e import plain, png
 
 
@@ -35,3 +38,14 @@ def run(t):
 
     cell = plain(t.render("-w", 60, stdin="| a | ![logo](nope.png) |\n|---|---|\n| b | c |\n").out).split("\n")
     t.check("RND-IMAGE-7", cell[0].startswith("┌") and cell[1] == "│ a │ ▦ logo │", cell)
+
+    def segment(marker, data):
+        return b"\xff" + bytes([marker]) + struct.pack(">H", len(data) + 2) + data
+    frame = b"\x08" + struct.pack(">HH", 1000, 1000) + b"\x03" + b"\0" * 9
+    (t.dir / "photo.jpg").write_bytes(b"\xff\xd8" + segment(0xE1, b"x" * 60000) * 2 + segment(0xC0, frame) + b"\xff\xd9")
+    (t.dir / "tall.png").write_bytes(png(1, 1).replace(struct.pack(">II", 1, 1), struct.pack(">II", 1, 2**31 - 1)))
+    (t.dir / "low.bmp").write_bytes(b"BM" + b"\0" * 16 + struct.pack("<ii", 10, -2**31) + b"\0" * 40)
+    os.mkfifo(t.dir / "pipe")
+    odd = t.render("-w", 60, t.note("odd.md", "".join("![%s](%s)\n\nafter\n\n" % (n, n) for n in ("photo.jpg", "tall.png", "low.bmp", "pipe")))).out
+    t.check("RND-IMAGE-8", plain(odd).count("after") == 4 and reserved(odd, "photo.jpg") == reserved(odd, "tall.png") == 20
+            and reserved(odd, "low.bmp") == reserved(odd, "pipe") == 8, plain(odd))

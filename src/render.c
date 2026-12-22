@@ -517,8 +517,8 @@ static int image_rows(R *r, const char *src) {
     int rows = IMG_ROWS, iw, ih;
     if (path && img_pixel_size(path, &iw, &ih) && iw > 0 && ih > 0) {
         int target = r->width > 72 ? 72 : r->width;            /* cap display width */
-        int rr = (int)((double)ih / iw * target * 0.5 + 0.5);  /* 0.5 = cell w/h */
-        rows = rr < 3 ? 3 : (rr > 20 ? 20 : rr);
+        double rr = (double)ih / iw * target * 0.5 + 0.5;      /* 0.5 = cell w/h */
+        rows = rr < 3 ? 3 : (rr > 20 ? 20 : (int)rr);
     }
     free(path);
     return rows;
