@@ -19,22 +19,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
-
-/* Read dir/rel into a NUL-terminated buffer; *len gets the byte length, or NULL
- * on failure. Shared by the vault-scanning exports below. */
-static char *read_rel(const char *dir, const char *rel, size_t *len) {
-    char path[4096];
-    snprintf(path, sizeof path, "%s/%s", dir, rel);
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    char *s = read_file(f, len);
-    fclose(f);
-    return s;
-}
+#include <unistd.h>
 
 /* Write s to f as a JSON string literal, escaping as needed. */
 static void json_str_to(FILE *f, const char *s) {
@@ -133,7 +121,7 @@ void agent_links(const char *src, size_t len) {
 
 int agent_graph(const char *dir) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;                          /* unreadable root */
+    if (!probe) return 1;
     closedir(probe);
 
     Graph g;
@@ -212,42 +200,22 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
 
 /* ---- backlinks & recency -------------------------------------------------- */
 
-/* ASCII case-insensitive string equality. */
-static int ci_eq(const char *a, const char *b) {
-    for (; *a && *b; a++, b++) {
-        unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
-        if (ca >= 'A' && ca <= 'Z') ca += 32;
-        if (cb >= 'A' && cb <= 'Z') cb += 32;
-        if (ca != cb) return 0;
-    }
-    return *a == *b;
-}
-
-/* The first source line of `src` that mentions `needle` (case-insensitive),
- * trimmed of surrounding whitespace, copied into out[cap]; out is emptied if no
- * line matches. This is the "why it links here" snippet for a backlink. */
-static void mention_line(const char *src, const char *needle, char *out, size_t cap) {
+/* Copy the source line around byte `pos`, trimmed of surrounding whitespace, into
+ * out[cap]. This is the "why it links here" snippet for a backlink. */
+static void line_around(const char *src, size_t len, size_t pos, char *out, size_t cap) {
     out[0] = '\0';
-    size_t nl = strlen(needle);
-    if (nl == 0) return;
-    const char *line = src;
-    while (*line) {
-        const char *eol = strchr(line, '\n');
-        size_t llen = eol ? (size_t)(eol - line) : strlen(line);
-        for (size_t i = 0; i + nl <= llen; i++) {
-            if (strncasecmp(line + i, needle, nl) == 0) {
-                const char *s = line; size_t e = llen;
-                while (s < line + e && (*s == ' ' || *s == '\t')) s++;
-                while (e > (size_t)(s - line) && (line[e-1] == ' ' || line[e-1] == '\t' || line[e-1] == '\r')) e--;
-                size_t len = (size_t)(line + e - s);
-                if (len >= cap) len = cap - 1;
-                memcpy(out, s, len); out[len] = '\0';
-                return;
-            }
-        }
-        if (!eol) break;
-        line = eol + 1;
+    if (pos >= len) return;
+    size_t a = pos, b = pos;
+    while (a > 0 && src[a-1] != '\n') a--;
+    while (b < len && src[b] != '\n') b++;
+    while (a < b && strchr(" \t", src[a])) a++;
+    while (b > a && strchr(" \t\r", src[b-1])) b--;
+    if (b - a >= cap) {
+        b = a + cap - 1;
+        while (b > a && u8_cont((unsigned char)src[b])) b--;   /* keep the last character whole */
     }
+    memcpy(out, src + a, b - a);
+    out[b - a] = '\0';
 }
 
 int agent_backlinks(const char *dir, const char *note, int want_context) {
@@ -255,47 +223,47 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
     if (!probe) return 1;
     closedir(probe);
 
-    char target[512];
-    vault_stem(note, target, sizeof target);
-
-    VFiles files = {0};
-    vault_scan(dir, &files);
+    Graph g;
+    graph_build(dir, &g);
+    /* A bare name stands for every note called that; one with a folder for one note. A
+     * name no note has can still be linked to: those links are listed, found or not. */
+    int target = graph_find(&g, note), any = !strchr(note, '/');
 
     printf("{\"note\":");
     json_str(note);
-    printf(",\"backlinks\":[");
+    printf(",\"found\":%s,\"backlinks\":[", target >= 0 ? "true" : "false");
     int first = 1;
-    for (int k = 0; k < files.n; k++) {
+    for (int k = 0; k < g.nn; k++) {
         size_t len;
-        char *src = read_rel(dir, files.v[k], &len);
+        char *src = vault_read(dir, g.node[k], &len);
         if (!src) continue;
 
         VLinks l = {0};
         vault_links(src, len, &l);
-        int linked = 0;
-        for (int i = 0; i < l.n && !linked; i++) {
-            char stem[512];
-            vault_stem(l.v[i].target, stem, sizeof stem);
-            if (ci_eq(stem, target)) linked = 1;
+        int hit = -1;
+        for (int i = 0; i < l.n && hit < 0; i++) {
+            int to = graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
+            if (target < 0 ? vault_match(l.v[i].target, note)
+                           : to == target || (any && to >= 0 && vault_match(g.node[to], note))) hit = i;
         }
-        vlinks_free(&l);
 
-        if (linked) {
+        if (hit >= 0) {
             printf("%s{\"note\":", first ? "" : ",");
-            json_str(files.v[k]);
+            json_str(g.node[k]);
             if (want_context) {
                 char snippet[512];
-                mention_line(src, target, snippet, sizeof snippet);
+                line_around(src, len, vault_link_pos(src, len, hit), snippet, sizeof snippet);
                 printf(",\"context\":");
                 json_str(snippet);
             }
             putchar('}');
             first = 0;
         }
+        vlinks_free(&l);
         free(src);
     }
     puts("]}");
-    vfiles_free(&files);
+    graph_free(&g);
     return 0;
 }
 
@@ -688,7 +656,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
      * each section's full text for BM25. */
     for (int k = 0; k < files.n; k++) {
         size_t len;
-        char *src = read_rel(dir, files.v[k], &len);
+        char *src = vault_read(dir, files.v[k], &len);
         if (!src) continue;
         raw_tokens += receipt_estimate_tokens(src, len);
 

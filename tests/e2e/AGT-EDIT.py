@@ -1,4 +1,6 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 DOC = ("# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n## Notes\n\nnote body\n\n"
        "Setext Sec\n----------\n\nsetext body\n")
@@ -120,3 +122,11 @@ def run(t):
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)
+
+    raw = t.dir / "raw.md"
+
+    def after(before, *cmd):
+        """The bytes of a file holding `before` once the command has run, and its result."""
+        raw.write_bytes(before)
+        r = t.glance(cmd[0], raw, *cmd[1:], code=None)
+        return raw.read_bytes(), r

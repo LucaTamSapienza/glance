@@ -58,3 +58,21 @@ def run(t):
             and t.glance("--since", 99_999_999_999, v).json()["changed"] == [])
 
     t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=None).code == 1)
+
+    t.note("m/api.md", "# API\n")
+    t.note("m/x.md", "# X\n\na rapid therapist\n\nsee [[api]] here\n")
+    t.note("m/y.md", "# Y\n\napi first\n\nread [the docs][d] now\n\n[d]: api.md\n")
+    m = t.glance("--backlinks", "api", t.dir / "m", "--context").json()["backlinks"]
+    t.check("AGT-READS-13", {b["note"]: b["context"] for b in m} == {"x.md": "see [[api]] here", "y.md": "read [the docs][d] now"})
+
+    t.note("n/README.md", "# R\n\n[site](https://example.com/a/plan.md) [d](docs/README.md) [s](my%20plan.md)\n")
+    t.note("n/docs/README.md", "# D\n\n[up](../README.md)\n")
+    t.note("n/docs/use.md", "# U\n\n[here](README.md)\n")
+    t.note("n/plan.md", "# P\n")
+    t.note("n/my plan.md", "# M\n")
+    n = t.dir / "n"
+    edges = {(e["from"], e["to"]) for e in t.glance("--graph", n).json()["edges"]}
+    linking = {q: {b["note"] for b in t.glance("--backlinks", q, n).json()["backlinks"]} for q in ("plan", "docs/README.md")}
+    t.check("AGT-READS-14", edges == {("README.md", "docs/README.md"), ("README.md", "my plan.md"),
+                                      ("docs/README.md", "README.md"), ("docs/use.md", "docs/README.md")}
+            and linking == {"plan": set(), "docs/README.md": {"README.md", "docs/use.md"}})
