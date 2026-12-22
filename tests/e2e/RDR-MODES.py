@@ -1,5 +1,10 @@
 """RDR-MODES: Reader, Insert and Split, selection, resizing, and leaving glance."""
-from tui import Tui, scenario
+import os
+import signal
+import subprocess
+
+from e2e import bin_dir
+from tui import PATIENCE, Tui, scenario
 
 LONG = "\n\n".join("para%02d " % i + "word " * 40 for i in range(40)) + "\n"
 
@@ -126,6 +131,31 @@ def resizing(t):
         return good and ui.keys(":q<enter>").quits() == 0
 
 
+def terminal_gone(t):
+    """glance ends by itself when its terminal does; a glance left behind used a whole CPU."""
+    with Tui(t, "note\n") as ui:
+        os.kill(ui.s.pid, signal.SIGHUP)
+        restored = ui.quits() == -signal.SIGHUP and ui.left_on() == []
+    note = t.note("alone.md", "note\n")
+    p = subprocess.Popen([str(bin_dir() / "glance"), str(note)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, env=t.env(), start_new_session=True)
+    try:
+        err = p.communicate(timeout=PATIENCE)[1]
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        return False
+    return restored and p.returncode == 1 and "no terminal" in err
+
+
+def clipboard_fails(t):
+    """A pbcopy that ends without reading costs a message, not the unsaved text."""
+    with Tui(t, "word " * 60000 + "\n") as ui:
+        (ui.stubs.parent / "bin" / "pbcopy").write_text("#!/bin/sh\necho noise >&2\nexit 1\n")
+        ui.keys("V", "G", "y")
+        return ui.until(lambda u: u.bar == "clipboard unavailable") and "noise" not in ui.body
+
+
 @scenario
 def run(t):
     shown, moved = reader(t)
@@ -143,3 +173,5 @@ def run(t):
     t.check("RDR-MODES-10", selection_survives(t))
     t.check("RDR-MODES-11", resize_keeps_place(t))
     t.check("RDR-MODES-12", split_resize(t))
+    t.check("RDR-MODES-13", terminal_gone(t))
+    t.check("RDR-MODES-14", clipboard_fails(t))

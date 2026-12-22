@@ -28,3 +28,5 @@ Basis: feedback note on vi keys; commits `589dd12`, `a6bbfca`, `3b22e1f`, `0c90c
 - RDR-MODES-10  A selection still open when the note shrinks (a reload) or reflows (a resize) yanks text that is there; glance does not crash.
 - RDR-MODES-11  Resizing the terminal leaves the cursor in the paragraph I was reading. ("I should still be where I was reading")
 - RDR-MODES-12  Resizing in Split wraps the preview at the new width at once, with no word cut at the edge.
+- RDR-MODES-13  When its terminal goes away glance restores what it can and ends; started with no terminal it says so and exits 1. It never keeps running unseen. ("leaves my shell broken")
+- RDR-MODES-14  When the clipboard program is missing or fails, `y` says so; glance stays open and its errors do not land on the screen.

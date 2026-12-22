@@ -2,7 +2,9 @@
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700        /* posix_openpt and friends on Linux */
 #endif
-#define _DEFAULT_SOURCE
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE          /* cfmakeraw */
+#endif
 #include "tty_feed.h"
 
 #include <errno.h>
