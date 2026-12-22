@@ -19,6 +19,10 @@ SRC := src
 
 # Install the CLIs and native companion under PREFIX (e.g. PREFIX=~/.local).
 PREFIX ?= /usr/local
+# zsh and sh leave the ~ of PREFIX=~/.local alone, and quoted below it would name a real folder.
+ifneq ($(filter ~ ~/%,$(firstword $(PREFIX))),)
+override PREFIX := $(HOME)$(patsubst ~%,%,$(firstword $(PREFIX)))$(if $(word 2,$(PREFIX)), $(wordlist 2,$(words $(PREFIX)),$(PREFIX)))
+endif
 BINDIR := $(DESTDIR)$(PREFIX)/bin
 APPDIR := $(DESTDIR)$(PREFIX)/libexec/glance
 PREVIEW_APP := build/Glance.app
