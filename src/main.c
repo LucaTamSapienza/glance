@@ -70,7 +70,7 @@ static void print_help(void) {
 "                           OUT defaults to F with a .html extension\n"
 "  glance mcp [--root DIR]  serve the agent-memory tools over MCP (stdio JSON-RPC);\n"
 "                           they reach nothing outside DIR (default: the folder\n"
-"                           glance is started in)\n"
+"                           glance is started in; in / it must be given)\n"
 "  glance --theme NAME      open using colour theme NAME (see --list-themes)\n"
 "  glance --list-themes     list the available colour themes\n"
 "  glance --help            show this help\n"

@@ -342,6 +342,11 @@ int mcp_serve(const char *root) {
         fprintf(stderr, "glance mcp: cannot serve %s: %s\n", root ? root : "this folder", strerror(errno));
         return 2;
     }
+    if (!root && !strcmp(fence_root(), "/")) {       /* where Claude Desktop starts it: no limit at all */
+        fputs("glance mcp: started in /, which would open the whole disk to the tools; "
+              "name the folder they may reach: glance mcp --root DIR\n", stderr);
+        return 2;
+    }
     char *line = NULL;
     size_t cap = 0;
     ssize_t n;
