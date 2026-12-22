@@ -24,10 +24,48 @@ const LegendRow LEGEND_READER[] = {
     { NULL,      "Edit & files" },
     { "i",       "insert mode"  },
     { "e",       "split editor" },
+    { "u C-r",   "undo / redo"  },
     { "C-s",     "save"         },
     { ":w :q",   "write / quit" },
 };
 const int LEGEND_READER_N = (int)(sizeof LEGEND_READER / sizeof LEGEND_READER[0]);
+
+/* The help overlay, line by line. */
+const char *const LEGEND_HELP[] = {
+    "  glance — key bindings",
+    "",
+    "  Reader",
+    "    h j k l / arrows    move cursor",
+    "    g / G               top / bottom",
+    "    Ctrl-D / Ctrl-U     half page down / up",
+    "    PgDn / PgUp         page down / up",
+    "    i                   insert mode (edit)",
+    "    e                   split: editor + live preview",
+    "    t                   table of contents",
+    "    /                   search    (n / N next / prev)",
+    "    v / V               select chars / lines   (y yanks)",
+    "    u / Ctrl-R          undo / redo",
+    "    Ctrl-S              save",
+    "    :w :wq :q :q!       write / quit",
+    "    ?                   toggle this help",
+    "",
+    "  Vault (linked notes)",
+    "    Enter               follow link / [[wikilink]] under cursor",
+    "    -  / Ctrl-O         back to the previous file",
+    "    b                   backlinks (files that link here)",
+    "    Ctrl-G              graph explorer (links in / out)",
+    "",
+    "  Insert / Split",
+    "    Esc                 back to reader",
+    "    Ctrl-S              save",
+    "    Ctrl-Z / Ctrl-Y     undo / redo",
+    "    Ctrl-V              paste a clipboard image",
+    "    Alt/Ctrl + arrows   jump word left / right",
+    "    Cmd + arrows        line start / end  (also Ctrl-A / Ctrl-E)",
+    "",
+    "  press any key to close",
+};
+const int LEGEND_HELP_N = (int)(sizeof LEGEND_HELP / sizeof LEGEND_HELP[0]);
 
 /* Columns left for the document beside the panel; never negative. */
 int legend_content_cols(int total_cols, int open, int panel_w) {

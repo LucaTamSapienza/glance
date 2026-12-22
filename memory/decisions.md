@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — Unsaved text survives, and is offered, never put back unasked
+
+Luca's request. The draft of an unsaved note lies in the state folder and not beside the note, as vim's swap file does: agents read the vault and sync tools copy it. It is plain text with the note's name, so it can be read without glance. Restoring is a question, because the note may have changed since. A lock on the draft, not a pid, tells a live session's from one left behind: pids are used again. Undo works on whole lines swapped in and out, so a reload is a step like any other, and glance needs no merge or diff to give back the text that `r` drops.
+
 ## 2026-12-22 — One reading of a note (`source.c`)
 
 Reader and export prepared the note each on their own, and `--edit` parsed the raw file a third time and matched the results by line, so `replace` deleted a quoted heading that `--section` had not shown. Now one module cleans, parses and lists the headings for all of them. A heading in a quote or a list item belongs to the section around it and cannot be edited by name. A title underlined with `===` is a heading everywhere, as nobody types that by accident; `---` under text is only ever a rule, because people and agents use it as a separator (Luca, 2026-12-22).

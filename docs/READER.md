@@ -80,7 +80,7 @@ disabled) and says so on stderr; to keep it on, install the profile once:
 | `-` / `Ctrl-O` | back to previous file | `b` | backlinks panel |
 | `?` | key legend (sidebar) | `Ctrl-G` | graph explorer |
 | `Ctrl-P` | fuzzy file switcher | `T` | theme picker (live) |
-| `Ctrl-C` | quit; refuses with unsaved edits | | |
+| `Ctrl-C` | quit; refuses with unsaved edits | `u` / `Ctrl-R` | undo / redo |
 | `Ctrl-S` | save | `:w` `:wq` `:x` `:q` `:q!` | write / quit (vi-style) |
 
 **Frontmatter**: the YAML block between `---` lines at the top of a note shows as
@@ -102,6 +102,21 @@ shows a conflict prompt: `r` to reload (take the disk copy) or `k` to keep yours
 answer counts only after a short pause in typing (300 ms), any other key leaves the
 question open, and `:w` waits for it. When the file is deleted glance says so, keeps the
 text, and asks before you quit.
+
+**Undo** (`u` / `Ctrl-R` in the reader, `Ctrl-Z` / `Ctrl-Y` while editing) goes back one
+word typed, one run of deletions, one line break or one whole paste at a time, for as long
+as the note stays open. It also takes back a reload, so the text you gave up with `r`, or
+the version an agent replaced, is one key away; the file changes only when you save.
+
+**Unsaved text survives.** If the window closes or glance is killed, the next time you
+open that note it offers the text, at most a second old: `r` puts it back, unsaved; `d`
+throws it away (`Ctrl-R` takes that back while the note is open); `Esc` asks again next time. Until you save, the text is kept in
+`~/.local/state/glance/drafts` (or `$XDG_STATE_HOME`), readable only by you and outside
+your notes; saving, or leaving with `:q!`, removes it. Text typed over a piped note has no
+file and is not kept.
+
+**Saving takes turns** with `--edit`, the MCP tools and other glance windows. If the note
+changed at the last moment, glance asks as above instead of writing over it.
 
 Press `?` to slide out a **key legend** on the right; the document reflows into
 the space beside it. **Trackpad / mouse-wheel scrolling** works in every mode

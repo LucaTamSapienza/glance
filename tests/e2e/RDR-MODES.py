@@ -4,7 +4,7 @@ import signal
 import subprocess
 
 from e2e import bin_dir
-from tui import PATIENCE, Tui, scenario
+from tui import ANSWER_PAUSE, PATIENCE, Tui, scenario
 
 LONG = "\n\n".join("para%02d " % i + "word " * 40 for i in range(40)) + "\n"
 
@@ -164,6 +164,159 @@ def picture_pipe(t):
         return ui.saw("pic") and ui.synced()
 
 
+OFFER = "r: restore"
+
+
+def close_terminal(ui):
+    """The window is closed: nobody holds the other side of the terminal any more."""
+    os.close(ui.s.fd)
+    ui.s.fd = os.open(os.devnull, os.O_RDWR)
+    ui.s.reap(PATIENCE)
+    return ui.quit_status() is not None
+
+
+def hang_up(ui):
+    os.kill(ui.s.pid, signal.SIGHUP)
+    return ui.quits() == -signal.SIGHUP
+
+
+def crash(ui):
+    """Killed outright, once a draft had the time to be written."""
+    def kept():
+        return any(ui.s.state.rglob("*.md"))
+    ui.until(lambda u: kept(), patience=3)
+    os.kill(ui.s.pid, signal.SIGKILL)
+    return ui.quits() == -signal.SIGKILL
+
+
+def left_unsaved(t, end, mode="i"):
+    """A session that ended by `end` with `mine ` typed and not saved."""
+    with Tui(t, "start\n") as ui:
+        ui.keys(mode, "mine ").until(lambda u: "mine start" in u.body)
+        assert end(ui), "glance did not end"
+        assert ui.file() == "start\n", "the note was written"
+        return ui
+
+
+def answer(ui, key):
+    """Answer the question about a draft, as somebody who has read it."""
+    offered = ui.until(lambda u: OFFER in u.bar)
+    ui.pump(ANSWER_PAUSE)
+    ui.keys(key)
+    return offered
+
+
+def text_survives(t):
+    good = True
+    for end, mode in ((close_terminal, "i"), (hang_up, "e"), (crash, "i")):
+        old = left_unsaved(t, end, mode)
+        with Tui(t, {}, "n.md", beside=old) as ui:
+            good = good and answer(ui, "r") and ui.until(lambda u: "mine start" in u.body and "restored" in u.bar)
+            ui.keys("l")
+            good = good and ui.until(lambda u: "n.md *" in u.bar) and ui.file() == "start\n"
+            ui.keys("u")
+            good = good and ui.until(lambda u: "mine" not in u.body)
+            ui.keys("<c-r>").until(lambda u: "mine start" in u.body)
+            ui.keys(":wq<enter>")
+            good = good and ui.quits() == 0 and ui.file() == "mine start\n"
+        with Tui(t, {}, "n.md", beside=old) as ui:             # and it is over
+            good = good and ui.synced() and not any(ui.s.state.rglob("*.md"))
+    return good
+
+
+def reached_by_link(t):
+    """The question comes for every note opened, not only the first."""
+    with Tui(t, {"n.md": "start\n", "a.md": "[[n]]\n"}, "n.md") as old:
+        old.keys("i", "mine ").until(lambda u: "mine start" in u.body)
+        hang_up(old)
+        with Tui(t, {}, "a.md", beside=old) as ui:
+            quiet = ui.synced() and OFFER not in ui.bar
+            ui.keys("<enter>")
+            return quiet and answer(ui, "r") and ui.until(lambda u: "mine start" in u.body)
+
+
+def never_saved(t):
+    """A note that was not on disk yet."""
+    with Tui(t, {}, "new.md") as old:
+        old.keys("i", "first words").until(lambda u: "first words" in u.body)
+        hang_up(old)
+        with Tui(t, {}, "new.md", beside=old) as ui:
+            back = answer(ui, "r") and ui.until(lambda u: "first words" in u.body) and ui.file() is None
+            ui.keys(":w<enter>")
+            return back and ui.saved("first words")
+
+
+def drafts_end(t):
+    """Discarded, put off, saved, and left on purpose."""
+    old = left_unsaved(t, hang_up)
+    with Tui(t, {}, "n.md", beside=old) as ui:                 # other keys and Esc decide nothing
+        ui.until(lambda u: OFFER in u.bar)
+        ui.keys("l").until(lambda u: OFFER in u.bar)
+        ui.keys("i")
+        later = ui.until(lambda u: "INSERT" in u.bar)
+        ui.keys("<esc>", ":q<enter>")
+        later = later and ui.quits() == 0
+    with Tui(t, {}, "n.md", beside=old) as ui:
+        ui.until(lambda u: OFFER in u.bar)
+        ui.keys("<esc>")
+        later = later and ui.until(lambda u: OFFER not in u.bar)
+        ui.keys(":q<enter>")
+        later = later and ui.quits() == 0
+    with Tui(t, {}, "n.md", beside=old) as ui:
+        later = later and answer(ui, "d") and ui.until(lambda u: "discarded" in u.bar) and "mine" not in ui.body
+        ui.keys("<c-r>")
+        later = later and ui.until(lambda u: "mine start" in u.body)
+        ui.keys("u", ":q<enter>")
+        later = later and ui.quits() == 0
+    with Tui(t, {}, "n.md", beside=old) as ui:
+        gone = ui.synced() and OFFER not in ui.bar and not any(ui.s.state.rglob("*.md"))
+    for steps in (("<c-s>", "<esc>", ":q<enter>"), ("<esc>", ":q!<enter>"), ("<c-z>", "<esc>", ":q<enter>")):
+        with Tui(t, "start\n") as ui:
+            ui.keys("i", "mine ").until(lambda u: any(u.s.state.rglob("*.md")), patience=3)
+            wrote = any(ui.s.state.rglob("*.md"))
+            ui.keys(*steps)
+            gone = gone and wrote and ui.quits() == 0 and not any(ui.s.state.rglob("*.md"))
+    return later and gone
+
+
+def draft_is_private(t):
+    with Tui(t, "start\n") as ui:
+        ui.keys("i", "mine ").until(lambda u: any(u.s.state.rglob("*.md")), patience=3)
+        drafts = list(ui.s.state.rglob("*.md"))
+        mine = (len(drafts) == 1 and drafts[0].read_text() == "mine start\n" and drafts[0].stat().st_mode & 0o077 == 0
+                and drafts[0].parent.stat().st_mode & 0o077 == 0
+                and [p.name for p in ui.s.notes.iterdir() if p.is_file()] == ["n.md"])
+        with Tui(t, {}, "n.md", beside=ui) as other:           # it is not lost: its session is here
+            return mine and other.synced() and OFFER not in other.bar
+
+
+def draft_follows(t):
+    """The draft is of the note on the screen, also after a fast save and a link, once a full
+    or missing disk is back, and when the note was opened by a link whose file has gone."""
+    def texts(ui):
+        return [p.read_text() for p in ui.s.state.rglob("*.md")]
+    with Tui(t, {"n.md": "[other](o.md)\n", "o.md": "other\n"}, "n.md") as ui:
+        ui.keys("i", "X").until(lambda u: texts(u), patience=3)
+        ui.keys("<esc>").until(lambda u: "READER" in u.bar)
+        ui.keys(":w<enter><enter>iY").until(lambda u: "Yother" in u.body)
+        good = ui.until(lambda u: texts(u) == ["Yother\n"], patience=3)
+    with Tui(t, "start\n") as ui:
+        ui.s.state.write_text("in the way")
+        ui.keys("i", "mine ")
+        good = good and ui.until(lambda u: "can't keep a draft" in u.bar, patience=3)
+        ui.s.state.unlink()
+        good = good and hang_up(ui) and texts(ui) == ["mine start\n"]
+    with Tui(t, {"a.md": "start\n"}, "a.md") as host:
+        (host.s.notes / "link.md").symlink_to("a.md")
+        with Tui(t, {}, "link.md", beside=host) as old:
+            old.keys("i", "mine ").until(lambda u: "mine start" in u.body)
+            (host.s.notes / "a.md").unlink()
+            old.until(lambda u: "deleted" in u.bar)
+            hang_up(old)
+        with Tui(t, {}, "link.md", beside=host) as ui:
+            return good and ui.until(lambda u: OFFER in u.bar)
+
+
 @scenario
 def run(t):
     shown, moved = reader(t)
@@ -184,3 +337,7 @@ def run(t):
     t.check("RDR-MODES-13", terminal_gone(t))
     t.check("RDR-MODES-14", clipboard_fails(t))
     t.check("RDR-MODES-15", picture_pipe(t))
+    t.check("RDR-MODES-16", text_survives(t) and reached_by_link(t) and never_saved(t))
+    t.check("RDR-MODES-17", drafts_end(t))
+    t.check("RDR-MODES-18", draft_is_private(t))
+    t.check("RDR-MODES-19", draft_follows(t))

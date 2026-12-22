@@ -11,4 +11,8 @@ void user_config_load(void);
  * defined falls back to auto. Loads the config. */
 const Theme *user_theme(const char *name, int dark);
 
+/* Make `name` the default theme in ~/.config/glance/config, keeping the rest of the file.
+ * Returns 0 on success, -1 on failure. */
+int user_config_set_theme(const char *name);
+
 #endif

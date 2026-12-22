@@ -207,10 +207,17 @@ void editor_init(Editor *e, const char *src, size_t len) {
     if (e->n == 0) lines_insert(e, 0);   /* always at least one line */
 }
 
+/* Free n lines and the array that holds them. */
+static void lines_free(ELine *L, int n) {
+    for (int i = 0; i < n; i++) free(L[i].b);
+    free(L);
+}
+
 /* Release the buffer and reset it to an empty state. */
 void editor_free(Editor *e) {
-    for (size_t i = 0; i < e->n; i++) free(e->lines[i].b);
-    free(e->lines);
+    lines_free(e->lines, (int)e->n);
+    for (int i = 0; i < e->nstep; i++) lines_free(e->step[i].old, e->step[i].nold);
+    free(e->step);
     memset(e, 0, sizeof *e);
 }
 
@@ -234,6 +241,186 @@ char *editor_source(const Editor *e, size_t *out_len) {
     return out;
 }
 
+/* ---- history -------------------------------------------------------------- */
+
+enum { K_TYPE, K_BREAK, K_BACK, K_DEL, K_ADOPT };
+
+int editor_dirty(const Editor *e) { return e->done != e->saved; }
+
+void editor_saved(Editor *e, int on_disk) {
+    e->saved = on_disk ? e->done : -1;
+    e->open = 0;
+}
+
+/* Bytes the n lines at L hold. */
+static size_t lines_bytes(const ELine *L, int n) {
+    size_t sum = 0;
+    for (int i = 0; i < n; i++) sum += sizeof *L + L[i].len;
+    return sum;
+}
+
+/* Forget the steps [from, to): the oldest ones, or all that are undone. */
+static void steps_drop(Editor *e, int from, int to) {
+    if (from == to) return;                          /* there may be no array yet */
+    for (int i = from; i < to; i++) {
+        e->kept -= lines_bytes(e->step[i].old, e->step[i].nold);
+        lines_free(e->step[i].old, e->step[i].nold);
+    }
+    memmove(e->step + from, e->step + to, (size_t)(e->nstep - to) * sizeof *e->step);
+    e->nstep -= to - from;
+    if (from == e->done) { if (e->saved > from) e->saved = -1; return; }
+    e->done -= to;
+    e->saved = e->saved < to ? -1 : e->saved - to;
+}
+
+/* Out of memory: go on without a history, the text counting as unsaved. */
+static void steps_fail(Editor *e) {
+    steps_drop(e, e->done, e->nstep);
+    if (e->done) steps_drop(e, 0, e->done);
+    e->saved = -1;
+    e->open = 0;
+    e->changes++;
+}
+
+/* Copy n lines into the empty ones at `to`. */
+static void lines_copy(ELine *to, const ELine *from, int n) {
+    for (int i = 0; i < n; i++) {
+        to[i].cr = from[i].cr;
+        el_set(&to[i], from[i].b ? from[i].b : "", from[i].len);
+    }
+}
+
+/* Lines [at, at+nold) are about to become nnew lines: keep them as they are, in the last
+ * step when `join`, else in a new one. */
+static void record(Editor *e, int kind, int at, int nold, int nnew, int join) {
+    if (!join) {
+        steps_drop(e, e->done, e->nstep);
+        Step *all = realloc(e->step, (size_t)(e->nstep + 1) * sizeof *all);
+        if (!all) { steps_fail(e); return; }
+        e->step = all;
+        e->step[e->nstep++] = (Step){ .at = at, .cy0 = e->cy, .cx0 = e->cx, .kind = kind };
+        e->done = e->nstep;
+    }
+    /* What the step does not cover yet has not changed since before it. */
+    Step *s = &e->step[e->nstep - 1];
+    int end = s->at + s->nnew, lo = at < s->at ? at : s->at, hi = at + nold > end ? at + nold : end;
+    int before = s->at - lo, after = hi - end;
+    if (before || after) {
+        ELine *old = calloc((size_t)(before + s->nold + after) + 1, sizeof *old);
+        if (!old) { steps_fail(e); return; }
+        lines_copy(old, e->lines + lo, before);
+        if (s->nold) memcpy(old + before, s->old, (size_t)s->nold * sizeof *old);
+        lines_copy(old + before + s->nold, e->lines + end, after);
+        free(s->old);
+        e->kept += lines_bytes(old, before) + lines_bytes(old + before + s->nold, after);
+        s->old = old;
+        s->at = lo;
+        s->nold += before + after;
+        s->nnew += before + after;
+    }
+    s->nnew += nnew - nold;
+    e->open = 1;
+    e->changes++;
+    while (e->kept > UNDO_BYTES && e->nstep > 1) steps_drop(e, 0, 1);
+}
+
+/* Record an edit made at the cursor. It joins the last step when it carries on where that
+ * one ended, in the same way, or when both are part of a paste; `apart` starts a new one. */
+static void edit(Editor *e, int kind, int at, int nold, int nnew, int apart) {
+    const Step *s = e->open && e->done ? &e->step[e->done - 1] : NULL;
+    int goes_on = s && kind != K_BREAK && s->kind == kind && s->cy1 == e->cy && s->cx1 == e->cx && !apart;
+    record(e, kind, at, nold, nnew, s && (e->burst || goes_on));
+}
+
+/* An edit is over: the last step ends at the cursor. */
+static void edited(Editor *e) {
+    if (e->nstep) { e->step[e->nstep - 1].cy1 = e->cy; e->step[e->nstep - 1].cx1 = e->cx; }
+    e->goal_col = -1;
+}
+
+/* Put the nin lines of `in` in the place of lines [at, at+nout), which go to `out`. */
+static int splice(Editor *e, int at, int nout, const ELine *in, int nin, ELine *out) {
+    if (nin > nout) lines_reserve(e, (size_t)(nin - nout));
+    if (e->n + (size_t)nin - (size_t)nout > e->cap) return -1;
+    if (nout) memcpy(out, e->lines + at, (size_t)nout * sizeof *out);
+    memmove(e->lines + at + nin, e->lines + at + nout, (e->n - (size_t)(at + nout)) * sizeof *in);
+    if (nin) memcpy(e->lines + at, in, (size_t)nin * sizeof *in);
+    e->n += (size_t)nin - (size_t)nout;
+    return 0;
+}
+
+/* Move the cursor to (cy, cx), or to the nearest place there is. */
+static void go(Editor *e, int cy, int cx) {
+    e->cy = cy >= (int)e->n ? (int)e->n - 1 : cy < 0 ? 0 : cy;
+    const ELine *L = &e->lines[e->cy];
+    if ((size_t)cx > L->len) cx = (int)L->len;
+    while (cx > 0 && (size_t)cx < L->len && u8_cont((unsigned char)L->b[cx])) cx--;
+    e->cx = cx;
+    e->goal_col = -1;
+}
+
+/* Swap what step s holds with what stands in its place. Returns 0 if it cannot. */
+static int swap(Editor *e, Step *s) {
+    ELine *out = calloc((size_t)s->nnew + 1, sizeof *out);
+    if (!out || splice(e, s->at, s->nnew, s->old, s->nold, out) != 0) { free(out); return 0; }
+    e->kept -= lines_bytes(s->old, s->nold);
+    e->kept += lines_bytes(out, s->nnew);
+    free(s->old);
+    s->old = out;
+    int n = s->nold; s->nold = s->nnew; s->nnew = n;
+    e->open = 0;
+    e->changes++;
+    return 1;
+}
+
+int editor_undo(Editor *e) {
+    if (!e->done || !swap(e, &e->step[e->done - 1])) return 0;
+    const Step *s = &e->step[--e->done];
+    go(e, s->cy0, s->cx0);
+    return 1;
+}
+
+int editor_redo(Editor *e) {
+    if (e->done == e->nstep || !swap(e, &e->step[e->done])) return 0;
+    const Step *s = &e->step[e->done++];
+    go(e, s->cy1, s->cx1);
+    return 1;
+}
+
+/* Whether two lines are the same, ending included. */
+static int same_line(const ELine *a, const ELine *b) {
+    return a->len == b->len && a->cr == b->cr && (a->len == 0 || memcmp(a->b, b->b, a->len) == 0);
+}
+
+int editor_adopt(Editor *e, const char *src, size_t len, int join) {
+    Editor in;
+    editor_init(&in, src, len);
+    int a = 0, n = (int)e->n, m = (int)in.n, z = 0, ok = 1;
+    while (a < n && a < m && same_line(&e->lines[a], &in.lines[a])) a++;
+    while (z < n - a && z < m - a && same_line(&e->lines[n - 1 - z], &in.lines[m - 1 - z])) z++;
+    int nold = n - a - z, nnew = m - a - z;
+    ELine *out = calloc((size_t)nold + 1, sizeof *out);
+    if (nnew > nold) lines_reserve(e, (size_t)(nnew - nold));
+    if (!out || e->n + (size_t)nnew - (size_t)nold > e->cap) ok = 0;
+    else if (nold || nnew) {
+        join = join && e->done && e->done == e->nstep && e->step[e->done - 1].kind == K_ADOPT;
+        record(e, K_ADOPT, a, nold, nnew, join);
+        splice(e, a, nold, in.lines + a, nnew, out);           /* there is room: see above */
+        for (int i = 0; i < nold; i++) free(out[i].b);
+        for (int i = 0; i < nnew; i++) in.lines[a + i].b = NULL;    /* ours now */
+        if (e->nstep) {                               /* undo shows where it changed */
+            Step *s = &e->step[e->nstep - 1];
+            s->cy0 = s->cy1 = s->at;
+            s->cx0 = s->cx1 = 0;
+        }
+        e->open = 0;
+    }
+    free(out);
+    editor_free(&in);
+    go(e, e->cy, e->cx);
+    return ok;
+}
+
 /* ---- editing -------------------------------------------------------------- */
 
 /* The line the cursor is on. */
@@ -241,14 +428,24 @@ static ELine *cur(Editor *e) { return &e->lines[e->cy]; }
 
 /* Insert n bytes (no '\n') at the cursor and advance past them. */
 void editor_insert(Editor *e, const char *s, size_t n) {
+    const ELine *L = cur(e);
+    int word = n && !isspace((unsigned char)s[0]) && e->cx > 0 && isspace((unsigned char)L->b[e->cx - 1]);
+    edit(e, K_TYPE, e->cy, 1, 1, word);
     el_insert(cur(e), e->cx, s, n);
     e->cx += n;
-    e->dirty = 1;
-    e->goal_col = -1;
+    edited(e);
+}
+
+/* Insert c on the far side of the cursor, as part of the same step. */
+void editor_insert_after(Editor *e, char c) {
+    editor_insert(e, &c, 1);
+    e->cx--;
+    edited(e);
 }
 
 /* Split the current line at the cursor, moving the tail to a new line below. */
 void editor_newline(Editor *e) {
+    edit(e, K_BREAK, e->cy, 1, 2, 0);
     ELine *L = cur(e);
     size_t tail_len = L->len - e->cx;
     char *tail = L->b ? L->b + e->cx : "";        /* avoid memcpy(NULL,0) UB on an empty line */
@@ -262,18 +459,19 @@ void editor_newline(Editor *e) {
     L->len = e->cx;
     if (L->b) L->b[L->len] = '\0';
     e->cy++; e->cx = 0;
-    e->dirty = 1;
-    e->goal_col = -1;
+    edited(e);
 }
 
 /* Delete the rune before the cursor, or join with the previous line at col 0. */
 void editor_backspace(Editor *e) {
     if (e->cx > 0) {
+        edit(e, K_BACK, e->cy, 1, 1, 0);
         ELine *L = cur(e);
         size_t prev = e->cx - rune_before(L->b, e->cx);
         el_erase(L, prev, e->cx - prev);
         e->cx = prev;
     } else if (e->cy > 0) {
+        edit(e, K_BACK, e->cy - 1, 2, 1, 0);
         ELine *prevL = &e->lines[e->cy - 1];
         size_t join = prevL->len;
         ELine *L = cur(e);
@@ -284,16 +482,17 @@ void editor_backspace(Editor *e) {
     } else {
         return;
     }
-    e->dirty = 1;
-    e->goal_col = -1;
+    edited(e);
 }
 
 /* Delete the rune at the cursor, or pull up the next line at end of line. */
 void editor_delete(Editor *e) {
     ELine *L = cur(e);
     if ((size_t)e->cx < L->len) {
+        edit(e, K_DEL, e->cy, 1, 1, 0);
         el_erase(L, e->cx, rune_at(L->b, L->len, e->cx));
     } else if ((size_t)e->cy + 1 < e->n) {
+        edit(e, K_DEL, e->cy, 2, 1, 0);
         ELine *nl = &e->lines[e->cy + 1];
         el_insert(L, L->len, nl->b ? nl->b : "", nl->len);
         L->cr = nl->cr;
@@ -301,8 +500,7 @@ void editor_delete(Editor *e) {
     } else {
         return;
     }
-    e->dirty = 1;
-    e->goal_col = -1;
+    edited(e);
 }
 
 /* ---- movement ------------------------------------------------------------- */

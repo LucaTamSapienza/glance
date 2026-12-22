@@ -10,6 +10,7 @@
 #include <strings.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 void vault_stem(const char *name, char *out, size_t cap) {
     const char *base = strrchr(name, '/');
@@ -327,4 +328,37 @@ char *vault_find(const char *root, const char *name) {
     }
     vfiles_free(&f);
     return full;
+}
+
+char *vault_link(const char *note, const char *u) {
+    size_t n = strcspn(u, "#");                 /* note.md#heading addresses the note */
+    char name[4096], dir[4096], root[4096];
+    if (n == 0 || n + 4 > sizeof name) return NULL;
+    vault_root(note, root, sizeof root);
+    const char *slash = strrchr(note, '/');
+    snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - note) + 1 : 1, slash ? note : ".");
+    for (int decode = 0; decode < 2; decode++) {
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned hex;
+            if (decode && u[i] == '%' && i + 2 < n && isxdigit((unsigned char)u[i + 1]) &&
+                isxdigit((unsigned char)u[i + 2]) && sscanf(u + i + 1, "%2x", &hex) == 1 && hex) {
+                name[k++] = (char)hex; i += 2;
+            } else name[k++] = u[i];
+        }
+        name[k] = '\0';
+        int is_md = k > 3 && strcasecmp(name + k - 3, ".md") == 0;
+        char *full = NULL;
+        if (!is_md && !strchr(name, '/')) full = vault_find(root, name);
+        else {
+            if (!is_md) strcpy(name + k, ".md");
+            const char *from[] = { dir, is_md ? NULL : root };
+            for (int i = 0; i < 2 && from[i] && !full; i++) {
+                full = path_resolve(from[i], name);
+                if (full && access(full, F_OK) != 0) { free(full); full = NULL; }
+            }
+        }
+        if (full || !memchr(u, '%', n)) return full;
+    }
+    return NULL;
 }
