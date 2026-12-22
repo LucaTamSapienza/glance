@@ -11,6 +11,7 @@
  */
 #include "tui.h"
 #include "agent.h"
+#include "json.h"
 #include "mcp.h"
 #include "render.h"
 #include "theme.h"
@@ -66,10 +67,17 @@ static void print_help(void) {
 "                           repo root (index + status/decisions/lessons/history)\n"
 "                           and prints repo facts + a fill plan as JSON;\n"
 "                           --doctor going clean is the done-check\n"
+"  glance --create F T      create the note F (a name ending in .md) with text T, and\n"
+"                           its missing folders; a file that exists is refused\n"
 "  glance --edit F OP H T   edit section H of file F (OP=append|insert|replace\n"
 "                           |before, T=text), saved atomically; prints the new\n"
 "                           section (before = insert T just above the heading)\n"
-"  glance --set-frontmatter F K V   set YAML frontmatter key K to value V in F\n"
+"  glance --set-frontmatter F K V   set YAML frontmatter key K to value V in F;\n"
+"                           with --json V is a JSON string, number, true, false\n"
+"                           or list of these: '[\"a\",\"b\"]' --json\n"
+"                           --edit and --set-frontmatter take --if-rev REV, the\n"
+"                           \"rev\" that --section and every write print: if the\n"
+"                           note has changed since, nothing is written\n"
 "  glance --export F [OUT]   export F to HTML (or PDF if OUT ends in .pdf);\n"
 "                           OUT defaults to F with a .html extension\n"
 "  glance mcp [--root DIR]  serve the agent-memory tools over MCP (stdio JSON-RPC);\n"
@@ -130,8 +138,9 @@ static const struct { const char *name; int need; const char *usage; } COMMANDS[
     { "--graph",           1, "DIR" },
     { "--doctor",          0, "[DIR]" },
     { "--seed",            0, "[DIR]" },
-    { "--edit",            4, "FILE append|insert|replace|before HEADING TEXT" },
-    { "--set-frontmatter", 3, "FILE KEY VALUE" },
+    { "--create",          2, "FILE TEXT" },
+    { "--edit",            4, "FILE append|insert|replace|before HEADING TEXT [--if-rev REV]" },
+    { "--set-frontmatter", 3, "FILE KEY VALUE [--json] [--if-rev REV]" },
     { "--export",          1, "FILE [OUT]" },
     { "--theme",           1, "NAME [FILE]" },
     { "--ui",              0, "FILE" },
@@ -178,6 +187,18 @@ static int text(const char *option, const char *value, const char **out) {
     if (value && !*out) { *out = value; return 0; }
     fprintf(stderr, "glance: %s %s\n", option, value ? "is given twice" : "needs a value");
     return -1;
+}
+
+/* Read what may follow the arguments of a write, from argv[i] on: --if-rev REV, and --json
+ * where `json` is not NULL. Returns 0, or -1 after saying what is wrong: a guard that was
+ * mistyped must not be a guard that is not there. */
+static int write_options(int argc, char **argv, int i, const char **if_rev, int *json) {
+    for (; i < argc; i++) {
+        if (json && !strcmp(argv[i], "--json")) *json = 1;
+        else if (strcmp(argv[i], "--if-rev")) { unknown(argv[i]); return -1; }
+        else if (!(*if_rev = argv[++i])) { usage(argv[1]); return -1; }
+    }
+    return 0;
 }
 
 /* A --depth value, cut to what an int holds. */
@@ -284,8 +305,14 @@ int main(int argc, char **argv) {
         if (number("--since", argv[2], LONG_MIN, &ts) != 0) return 2;
         return agent_since(argv[3], ts);
     }
+    if (argc > 3 && !strcmp(argv[1], "--create")) {
+        /* glance --create FILE "text" */
+        return argc > 4 ? unknown(argv[4]) : agent_create(argv[2], argv[3]);
+    }
     if (argc > 5 && !strcmp(argv[1], "--edit")) {
-        /* glance --edit FILE OP "Heading" "text"  (OP = append|insert|replace|before) */
+        /* glance --edit FILE OP "Heading" "text" [--if-rev REV]  (OP = append|insert|replace|before) */
+        const char *if_rev = NULL;
+        if (write_options(argc, argv, 6, &if_rev, NULL) != 0) return 2;
         const char *file = argv[2], *opname = argv[3], *anchor = argv[4], *text = argv[5];
         int op;
         if (!strcmp(opname, "append")) op = 0;
@@ -293,11 +320,18 @@ int main(int argc, char **argv) {
         else if (!strcmp(opname, "replace")) op = 2;
         else if (!strcmp(opname, "before")) op = 3;
         else { fprintf(stderr, "glance --edit: OP must be append, insert, replace, or before\n"); return 2; }
-        return agent_edit(file, anchor, op, text);
+        return agent_edit(file, anchor, op, text, if_rev);
     }
     if (argc > 4 && !strcmp(argv[1], "--set-frontmatter")) {
-        /* glance --set-frontmatter FILE KEY VALUE */
-        return agent_frontmatter(argv[2], argv[3], argv[4]);
+        /* glance --set-frontmatter FILE KEY VALUE [--json] [--if-rev REV] */
+        const char *if_rev = NULL;
+        int is_json = 0;
+        if (write_options(argc, argv, 5, &if_rev, &is_json) != 0) return 2;
+        Json text = { .type = JSON_STR, .str = argv[4] }, *read = is_json ? json_parse(argv[4]) : NULL;
+        if (is_json && !read) { fprintf(stderr, "glance: --json needs a JSON value, not %s\n", argv[4]); return 2; }
+        int rc = agent_frontmatter(argv[2], argv[3], is_json ? read : &text, if_rev);
+        json_free(read);
+        return rc;
     }
     if (argc > 2 && !strcmp(argv[1], "--export")) {
         /* glance --export FILE [OUT]; OUT extension picks HTML/PDF, default .html */

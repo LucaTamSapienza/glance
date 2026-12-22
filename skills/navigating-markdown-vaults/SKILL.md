@@ -36,7 +36,8 @@ much you saved.
 | What changed | `glance --since <unix_ts> DIR` |
 | A file's outbound links / the whole graph | `glance --links FILE` · `glance --graph DIR` |
 | Edit a section (atomic) | `glance --edit FILE append\|insert\|replace\|before "Heading" "text"` |
-| Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` |
+| Create a note (never overwrites) | `glance --create FILE "text"` |
+| Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` (a list: `'["a","b"]' --json`) |
 
 `--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
 is what fits (some as full sections, some as cheaper abstracts), `truncated` is
@@ -58,6 +59,8 @@ embedding score for fuzzy matches.
 4. **To change a note, use `--edit`** — declare the heading and the text; glance
    splices it in and saves atomically. A heading that appears twice is refused with
    its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
+   When the new text depends on what you read, add `--if-rev` with the `rev` that `--section`
+   printed: a note changed since then is refused, so read it again and redo the edit.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

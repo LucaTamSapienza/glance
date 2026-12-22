@@ -113,8 +113,13 @@ hands the agent a blank cheque to "write anywhere."
 
 - `glance --edit FILE append|insert|replace|before "Heading" "text"` — resolve the
   heading boundaries, insert at the correct point, preserve everything else.
+- `glance --create FILE "text"` — a new note, never over a file that exists.
 - `glance --set-frontmatter FILE KEY VALUE` — YAML frontmatter as a
-  first-class, queryable/updatable surface.
+  first-class, queryable/updatable surface; `--json` reads VALUE as a JSON string,
+  number, boolean or list.
+- `--if-rev REV` on both edits — the revision that `--section` and every write
+  print; a write that knows an older one is refused, so two agents who read the same
+  section cannot silently undo each other. A write without it is not checked.
 - Wikilink integrity on rename, de-duplication, and **atomic** writes
   (temp file + rename — already implemented in `fs_save.c`).
 

@@ -5,8 +5,10 @@
 #include "source.h"
 
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* ---- a growable byte buffer ----------------------------------------------- */
 
@@ -207,35 +209,90 @@ static int fm_value_end(const char *src, const Ln *L, int i, int close) {
     return end;
 }
 
-/* Write a "key: value\n" frontmatter line into b, double-quoting the value when
- * it would otherwise be misparsed as YAML (a colon, a '#', leading/trailing
- * space, empty, or a leading indicator character). Returns 0 / -1. The value is
- * already known to be newline-free. */
-static int fm_pair(Buf *b, const char *key, const char *value) {
-    if (buf_str(b, key) || buf_str(b, ": ")) return -1;
-    int quote = value[0] == '\0';
-    for (const char *p = value; *p && !quote; p++)
-        if (*p == ':' || *p == '#' || *p == '"' || *p == '\\' || *p == '\t') quote = 1;
+/* The bytes of the character at p when YAML does not allow it as it is or takes it for the
+ * end of a line, which would let a value start a line of its own; else 0. */
+static int fm_odd(const char *p, unsigned *cp) {
+    const unsigned char *u = (const unsigned char *)p;
+    *cp = u[0];
+    if ((u[0] < 0x20 && u[0] != '\t') || u[0] == 0x7F) return 1;
+    if (u[0] == 0xC2 && u[1] >= 0x80 && u[1] < 0xA0) { *cp = u[1]; return 2; }
+    if (u[0] == 0xE2 && u[1] == 0x80 && (u[2] == 0xA8 || u[2] == 0xA9)) { *cp = 0x2000 + (u[2] & 0x3F); return 3; }
+    if (!strncmp(p, BOM, 3)) { *cp = 0xFEFF; return 3; }
+    return 0;
+}
+
+/* Is there such a character anywhere in s? */
+static int fm_has_odd(const char *s) {
+    unsigned cp;
+    while (*s && !fm_odd(s, &cp)) s++;
+    return *s != '\0';
+}
+
+/* Would YAML read the text s in a list as something else than text, or as two items? */
+static int fm_not_text(const char *s) {
+    static const char *const words[] = { "null", "true", "false", "yes", "no", "on", "off", "y", "n" };
+    for (size_t i = 0; i < sizeof words / sizeof *words; i++) if (!strcasecmp(s, words[i])) return 1;
+    return strchr("0123456789+-.~<=", s[0]) || strpbrk(s, ",[]{}?");
+}
+
+/* Write a string as a YAML scalar, double-quoting it when it would otherwise be misparsed
+ * (a colon, a '#', leading/trailing space, empty, a leading indicator character) and, for
+ * an item of a list, when it would not stay one piece of text. Returns 0 / -1. The string
+ * is already known to be newline-free. */
+static int fm_string(Buf *b, const char *value, int item) {
+    int quote = value[0] == '\0' || strpbrk(value, ":#\"\\\t") || fm_has_odd(value) || (item && fm_not_text(value));
     if (!quote) {
         size_t n = strlen(value);
         if (value[0] == ' ' || value[n-1] == ' ' || strchr("[]{}&*!|>'%@`,?-", value[0])) quote = 1;
     }
-    if (!quote) return buf_str(b, value) || buf_str(b, b->eol);
+    if (!quote) return buf_str(b, value);
     if (buf_str(b, "\"")) return -1;
-    for (const char *p = value; *p; p++) {
-        if ((*p == '"' || *p == '\\') && buf_add(b, "\\", 1)) return -1;
-        if (buf_add(b, p, 1)) return -1;
+    for (const char *p = value; *p; ) {
+        unsigned cp;
+        char esc[8];
+        int odd = fm_odd(p, &cp);
+        if (odd) snprintf(esc, sizeof esc, cp < 0x100 ? "\\x%02X" : "\\u%04X", cp);
+        else snprintf(esc, sizeof esc, "%s%c", *p == '"' || *p == '\\' ? "\\" : "", *p);
+        if (buf_str(b, esc)) return -1;
+        p += odd ? odd : 1;
     }
-    return buf_str(b, "\"") || buf_str(b, b->eol);
+    return buf_str(b, "\"");
 }
 
-char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
+/* Can `v` be written on the line of a key? NULL, or why not. */
+static const char *fm_refuse(const Json *v, int item) {
+    if (v && v->type == JSON_STR) return strpbrk(v->str, "\n\r") ? "the value must be a single line" : NULL;
+    if (v && (v->type == JSON_NUM || v->type == JSON_BOOL)) return NULL;
+    if (!v || v->type != JSON_ARR || item) return "the value must be text, a number, true or false, or a list of these";
+    for (int i = 0; i < v->n; i++) {
+        const char *why = fm_refuse(v->items[i], 1);
+        if (why) return why;
+    }
+    return NULL;
+}
+
+/* Write a value fm_refuse accepts; `item` when it is in a list. Returns 0 / -1. */
+static int fm_value(Buf *b, const Json *v, int item) {
+    if (v->type == JSON_STR) return fm_string(b, v->str, item);
+    if (v->type == JSON_NUM) return buf_str(b, v->str);
+    if (v->type == JSON_BOOL) return buf_str(b, v->boolean ? "true" : "false");
+    if (buf_str(b, "[")) return -1;
+    for (int i = 0; i < v->n; i++)
+        if ((i && buf_str(b, ", ")) || fm_value(b, v->items[i], 1)) return -1;
+    return buf_str(b, "]");
+}
+
+/* Write a "key: value\n" frontmatter line into b. Returns 0 / -1. */
+static int fm_pair(Buf *b, const char *key, const Json *value) {
+    return buf_str(b, key) || buf_str(b, ": ") || fm_value(b, value, 0) || buf_str(b, b->eol) ? -1 : 0;
+}
+
+char *edit_frontmatter(const char *src, size_t len, const char *key, const Json *value,
                        size_t *out_len, const char **why) {
     *why = "the key is not a plain YAML key";
-    if (!key || !*key || strpbrk(key, "\n\r:") || strchr(" \t#-?[]{},&*!|>%@`", key[0]) || strstr(key, " #"))
-        return NULL;
-    *why = "the value must be a single line";  /* a newline would corrupt the YAML */
-    if (!value || strpbrk(value, "\n\r")) return NULL;
+    if (!key || !*key || strpbrk(key, "\n\r:") || strchr(" \t#-?[]{},&*!|>%@`", key[0]) || strstr(key, " #") ||
+        fm_has_odd(key)) return NULL;
+    if ((*why = fm_refuse(value, 0))) return NULL;
     *why = "out of memory";
 
     int nline;

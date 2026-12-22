@@ -3,6 +3,8 @@
 
 #include "meta.h"
 
+#include "json.h"
+
 #include <stddef.h>
 
 /* Agent-facing structured exports. These print JSON to stdout so tools and LLM
@@ -25,8 +27,9 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract);
 int agent_neighbors(const char *dir, const char *note, int depth);
 
 /* Print the section of `src` addressed by `anchor` (a heading text or slug; NULL
- * = whole document) as a JSON object {anchor,found,level,start_line,end_line,
- * text,receipt}, where receipt accounts the section's tokens versus a whole-file
+ * = whole document) as a JSON object {anchor,found[,rev,level,start_line,
+ * end_line,text,receipt]}, where rev is the revision of the whole note, for a write that
+ * must not undo somebody else's, and receipt accounts the section's tokens versus a whole-file
  * read. This is the token-cheap bounded read behind `glance --section`. */
 void agent_section(const char *src, size_t len, const char *anchor);
 
@@ -62,16 +65,24 @@ int agent_doctor(const char *dir, long now);
  * `now` dates the seeded notes. Returns 0 on success, non-zero on failure. */
 int agent_seed(const char *dir, long now);
 
+/* Create the note `file` with `text`, its last line ended, and the folders on the way that
+ * are missing. Refuses a file that exists, whatever it is, and a name glance would not take
+ * for a note; nothing is left behind then. Prints {ok,file,bytes,rev} or {ok:false,error}.
+ * Returns 0 on success. */
+int agent_create(const char *file, const char *text);
+
 /* Surgically edit the section under heading `anchor` in `file` and write it back
  * atomically, through a symlink to the note it leads to; another glance writing the same
  * note waits its turn, and a read-only note is refused. `op` is an EditOp (0=append, 1=insert, 2=replace, 3=before).
- * Prints {ok,file,anchor,bytes,section} (the updated section) or
- * {ok:false,error} as JSON. Returns 0 on success, non-zero on failure. */
-int agent_edit(const char *file, const char *anchor, int op, const char *text);
+ * With `if_rev` (NULL: any) the note must still have that revision, checked under the same
+ * lock as the write. Prints {ok,file,anchor,bytes,rev,section} (the new revision and the
+ * updated section) or {ok:false,error} as JSON. Returns 0 on success, non-zero on failure. */
+int agent_edit(const char *file, const char *anchor, int op, const char *text, const char *if_rev);
 
-/* Set YAML frontmatter `key` to `value` in `file` and write it back atomically.
- * Prints {ok,file,key,value,bytes} or {ok:false,error}. Returns 0 on success. */
-int agent_frontmatter(const char *file, const char *key, const char *value);
+/* Set YAML frontmatter `key` to `value` (a string, a number, a boolean or a list of these)
+ * in `file` and write it back atomically; `if_rev` as in agent_edit. Prints
+ * {ok,file,key,value,bytes,rev} or {ok:false,error}. Returns 0 on success. */
+int agent_frontmatter(const char *file, const char *key, const Json *value, const char *if_rev);
 
 /* Scan `dir` for *.md files and print the link graph as {nodes,edges}. Edges
  * connect files via Markdown links and [[wikilinks]] resolved by base name.

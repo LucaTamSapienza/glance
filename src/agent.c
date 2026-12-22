@@ -6,6 +6,7 @@
 #include "section.h"
 #include "receipt.h"
 #include "edit.h"
+#include "create.h"
 #include "fs_save.h"
 #include "vault.h"
 #include "graph.h"
@@ -69,6 +70,22 @@ void json_str_to(FILE *f, const char *s) {
 /* Print s as a JSON string literal. */
 static void json_str(const char *s) { json_str_to(stdout, s); }
 
+/* Print a string, number, boolean or list of them as JSON. */
+static void json_value(const Json *v) {
+    if (v->type == JSON_STR) { json_str(v->str); return; }
+    if (v->type != JSON_ARR) { fputs(v->type == JSON_NUM ? v->str : v->boolean ? "true" : "false", stdout); return; }
+    putchar('[');
+    for (int i = 0; i < v->n; i++) { if (i) putchar(','); json_value(v->items[i]); }
+    putchar(']');
+}
+
+/* Print the member "rev", the revision of a note with this content. */
+static void print_rev(const char *src, size_t len) {
+    char rev[NOTE_REV];
+    note_rev(src, len, rev);
+    printf(",\"rev\":\"%s\"", rev);
+}
+
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
     Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
     TOC t = {0};
@@ -113,6 +130,7 @@ void agent_section(const char *src, size_t len, const char *anchor) {
     printf(",\"found\":%s", s.found ? "true" : "false");
 
     if (s.found) {
+        print_rev(src, len);
         char *text = section_text(d, s.start, s.end);
         Receipt r = {
             text ? receipt_estimate_tokens(text, strlen(text)) : 0,
@@ -537,13 +555,16 @@ static void note_close(Note *n) {
 
 /* Open `file` to change it: follow links to the real file, so that saving replaces the
  * note and not the link, and lock it, so that a second glance editing it waits and then
- * reads what this one wrote. Returns NULL when the note is open, else why it cannot be
- * changed. */
-static const char *note_open(const char *file, Note *n) {
+ * reads what this one wrote. With `if_rev` the note must still be at that revision.
+ * Returns NULL when the note is open, else why it cannot be changed. */
+static const char *note_open(const char *file, const char *if_rev, Note *n) {
     *n = (Note){0};
     n->fd = note_lock(file, 1, &n->path);
     if (n->fd >= 0) n->src = vault_read(NULL, n->path, &n->len);
     if (!n->src) return "cannot read file";
+    char rev[NOTE_REV];
+    note_rev(n->src, n->len, rev);
+    if (if_rev && strcmp(rev, if_rev)) return "the note is not at revision if_rev: read it again";
     return access(n->path, W_OK) == 0 ? NULL : "file is read-only";
 }
 
@@ -553,9 +574,26 @@ static int no_edit(const char *why) {
     return 1;
 }
 
-int agent_edit(const char *file, const char *anchor, int op, const char *text) {
+int agent_create(const char *file, const char *text) {
+    size_t n = strlen(text);
+    char *data = malloc(n + 2);
+    if (!data) return no_edit("out of memory");
+    memcpy(data, text, n + 1);
+    if (n && data[n-1] != '\n') { data[n++] = '\n'; data[n] = '\0'; }      /* a text file ends its last line */
+    const char *why = note_create(file, data, n);
+    if (why) { free(data); return no_edit(why); }
+    printf("{\"ok\":true,\"file\":");
+    json_str(file);
+    printf(",\"bytes\":%zu", n);
+    print_rev(data, n);
+    puts("}");
+    free(data);
+    return 0;
+}
+
+int agent_edit(const char *file, const char *anchor, int op, const char *text, const char *if_rev) {
     Note n;
-    const char *why = note_open(file, &n);
+    const char *why = note_open(file, if_rev, &n);
     if (why) { note_close(&n); return no_edit(why); }
 
     EditMatch m;
@@ -580,32 +618,36 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     json_str(file);
     printf(",\"anchor\":");
     json_str(anchor ? anchor : "");
-    printf(",\"bytes\":%zu,\"section\":", len);
+    printf(",\"bytes\":%zu", len);
+    print_rev(out, len);
+    printf(",\"section\":");
     json_str(sectext ? sectext : "");
     puts("}");
     free(sectext); doc_free(d); free(out);
     return 0;
 }
 
-int agent_frontmatter(const char *file, const char *key, const char *value) {
+int agent_frontmatter(const char *file, const char *key, const Json *value, const char *if_rev) {
     Note n;
-    const char *why = note_open(file, &n);
+    const char *why = note_open(file, if_rev, &n);
     if (why) { note_close(&n); return no_edit(why); }
 
     size_t len = 0;
     char *out = edit_frontmatter(n.src, n.len, key, value, &len, &why);
     int saved = out && atomic_write(n.path, out, len) == 0;
     note_close(&n);
-    free(out);
     if (!out) return no_edit(why);
-    if (!saved) return no_edit("write failed");
+    if (!saved) { free(out); return no_edit("write failed"); }
 
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"key\":");
     json_str(key);
     printf(",\"value\":");
-    json_str(value);
-    printf(",\"bytes\":%zu}\n", len);
+    json_value(value);
+    printf(",\"bytes\":%zu", len);
+    print_rev(out, len);
+    puts("}");
+    free(out);
     return 0;
 }

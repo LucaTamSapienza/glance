@@ -139,6 +139,7 @@ static int run_tool(const char *name, const Json *args) {
     const char *dir = json_str_or(json_get(args, "dir"), ".");
     const char *file = json_str_or(json_get(args, "file"), "");
     const char *note = json_str_or(json_get(args, "note"), "");
+    const char *if_rev = json_str_or(json_get(args, "if_rev"), NULL);
     double depth = json_num_or(json_get(args, "depth"), !strcmp(name, "vault_neighbors"));
     int hops = depth > INT_MAX ? INT_MAX : depth < 0 ? 0 : (int)depth;
     size_t len;
@@ -151,17 +152,18 @@ static int run_tool(const char *name, const Json *args) {
     if (!strcmp(name, "vault_graph"))     return agent_graph(dir);
     if (!strcmp(name, "vault_doctor"))    return agent_doctor(dir, (long)time(NULL));
     if (!strcmp(name, "vault_seed"))      return agent_seed(dir, (long)time(NULL));
+    if (!strcmp(name, "vault_create"))    return agent_create(file, json_str_or(json_get(args, "text"), ""));
     if (!strcmp(name, "vault_edit")) {
         const char *opname = json_str_or(json_get(args, "op"), "append");
         int op = !strcmp(opname, "append") ? 0 : !strcmp(opname, "insert") ? 1
                : !strcmp(opname, "replace") ? 2 : !strcmp(opname, "before") ? 3 : -1;
         if (op >= 0) return agent_edit(file, json_str_or(json_get(args, "heading"), NULL), op,
-                                       json_str_or(json_get(args, "text"), ""));
+                                       json_str_or(json_get(args, "text"), ""), if_rev);
         printf("{\"ok\":false,\"error\":\"op must be append, insert, replace, or before\"}");
         return 1;
     }
     if (!strcmp(name, "vault_set_frontmatter"))
-        return agent_frontmatter(file, json_str_or(json_get(args, "key"), ""), json_str_or(json_get(args, "value"), ""));
+        return agent_frontmatter(file, json_str_or(json_get(args, "key"), ""), json_get(args, "value"), if_rev);
 
     if (!(src = load_file(args, &len))) return 1;
     if (!strcmp(name, "vault_section"))      agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
@@ -174,12 +176,15 @@ static int run_tool(const char *name, const Json *args) {
 /* One tool's schema line: name, description, and a JSON Schema for its args. */
 typedef struct { const char *name, *desc, *schema; } ToolDef;
 
+/* The optional argument both edits share. */
+#define IF_REV "\"if_rev\":{\"type\":\"string\",\"description\":\"the rev you read: when the note has changed since, nothing is written\"}"
+
 static const ToolDef TOOLS[] = {
     { "vault_context",
       "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"},\"in\":{\"type\":\"string\",\"description\":\"only notes in this folder of dir, written from dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"only notes whose frontmatter has all of these, each KEY=VALUE, e.g. status=accepted; a list has each of its items\"},\"since\":{\"type\":\"string\",\"description\":\"only notes dated YYYY-MM-DD or later (frontmatter date or updated, else when the file was last written)\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
-      "Return one heading's subtree from a Markdown file (matched by heading text or slug), plus a token receipt versus reading the whole file.",
+      "Return one heading's subtree from a Markdown file (matched by heading text or slug), plus a token receipt versus reading the whole file and rev, the note's revision: pass it as if_rev when you write, and a change made in between is not undone.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
     { "vault_outline",
       "Print a file's heading tree, depth-bounded, optionally with each heading's first paragraph as an abstract.",
@@ -205,12 +210,15 @@ static const ToolDef TOOLS[] = {
     { "vault_seed",
       "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"any directory inside the repo (default .)\"}}}" },
+    { "vault_create",
+      "Create a new Markdown note holding the given text, and any folders missing on the way. A file that exists is never overwritten: the call is refused, and vault_edit is the way to change it. The name must end in .md. Returns rev, the note's revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\",\"description\":\"path of the new note, ending in .md\"},\"text\":{\"type\":\"string\",\"description\":\"the whole note, frontmatter included\"}},\"required\":[\"file\",\"text\"]}" },
     { "vault_edit",
-      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body, before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused. All other formatting is preserved.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}},\"required\":[\"file\",\"heading\",\"text\"]}" },
+      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body, before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused. All other formatting is preserved. Returns the updated section and rev, the note's new revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
     { "vault_set_frontmatter",
-      "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"file\",\"key\",\"value\"]}" },
+      "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically. Returns rev, the note's new revision.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"boolean\",\"array\"],\"items\":{\"type\":[\"string\",\"number\",\"boolean\"]},\"description\":\"for a list send a JSON array, not text that looks like one\"}," IF_REV "},\"required\":[\"file\",\"key\",\"value\"]}" },
 };
 static const int NTOOLS = (int)(sizeof TOOLS / sizeof TOOLS[0]);
 

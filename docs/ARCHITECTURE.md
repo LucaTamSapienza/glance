@@ -53,7 +53,8 @@ src/
   terms.c        what a word is in a question and a note: accents, endings, filler words
   context.c      budget planner: score order, diversity, coarse-to-fine, manifest
   meta.c         what a note's frontmatter says of it: status, dates, the filters of --context
-  edit.c         surgical source edits: section append/insert/replace, frontmatter
+  edit.c         surgical source edits: section append/insert/replace, frontmatter values as YAML
+  create.c       a new note: which names it may have, the folders on the way, nothing left on failure
   doctor.c       vault hygiene facts: note size/age, link degree, dangling links
   seed.c         brain scaffolding: vault note templates, repo facts, fill plan
   json.c         a small dependency-free JSON parser (for the MCP server)
@@ -127,9 +128,10 @@ testdata/        sample.md showcase + an example vault/
   chords carry real modifier bits; teardown always pops it either way. Don't
   flip the default without testing exit in real terminals (iTerm2 especially).
 - **A note changes only under its lock.** `--edit` holds `note_lock` from reading the file
-  to replacing it; the TUI saves through `note_save`, which also refuses a file that is not
+  to replacing it, and compares `--if-rev` in between, never before; the TUI saves through `note_save`, which also refuses a file that is not
   the version last seen (`App.seen`), that it cannot read, or that somebody else has just
-  created. Never write a note in another way.
+  created. `--create` needs no lock because `atomic_create` puts the whole file where nothing
+  is, or fails. Never write a note in another way.
 - **The editor's text is the truth in every mode.** `App.ed` lives as long as the note is
   open; `App.src` is a copy of it for rendering. A new text enters through `editor_adopt`,
   so that undo covers it, and `editor_dirty` is the only answer to "is it saved?".
