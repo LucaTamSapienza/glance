@@ -199,6 +199,7 @@ receipt.
 
 ```sh
 glance --context "QUERY" DIR --budget N [--semantic]     # budgeted retrieval (above)
+       [--in FOLDER] [--where KEY=VALUE]... [--since DATE]  #   only over some notes
 glance --section "FILE#Heading"        # one heading's subtree + a token receipt
 glance --outline FILE [--depth N] [--abstract]           # heading tree, bounded
 glance --neighbors "Note" DIR [--depth H]                # link-graph neighbourhood

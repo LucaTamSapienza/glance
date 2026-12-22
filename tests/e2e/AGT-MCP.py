@@ -186,3 +186,29 @@ def run(t):
     ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
     unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))
     t.check("AGT-MCP-25", unsaid.code == 2 and not unsaid.out and "--root DIR" in unsaid.err and said.code == 0 and '"result"' in said.out)
+
+    # The filters of vault_context, as a client sends them.
+    t.note("facts/dec/new.md", "---\nstatus: accepted\ndate: 2026-10-01\ntags: [api]\n---\n# Cache\n\ncache redis\n")
+    t.note("facts/dec/old.md", "---\nstatus: superseded\ndate: 2026-08-01\ntags: [api]\n---\n# Cache\n\ncache redis\n")
+    t.note("facts/other.md", "# Cache\n\ncache redis\n")
+    facts = t.dir / "facts"
+
+    def ask(**filters):
+        """Ask vault_context about the cache; returns (isError, its answer)."""
+        payload, result = t.tool("vault_context", dir=str(facts), query="cache", **filters)
+        return result["isError"], payload
+
+    same = [(dict(where=["tags=api", "status=accepted"]), ["--where", "tags=api", "--where", "status=accepted"]),
+            (dict([("in", "dec")]), ["--in", "dec"]), (dict(since="2026-09-01"), ["--since", "2026-09-01"]),
+            (dict([("in", "dec")], where=["statu=x"], budget=300), ["--in", "dec", "--where", "statu=x", "--budget", 300])]
+    got = [(ask(**f), t.glance("--context", "cache", facts, *a).json()) for f, a in same]
+    t.check("AGT-MCP-50", all(tool == (False, cli) for tool, cli in got) and [len(cli["chunks"]) for _, cli in got] == [1, 2, 2, 0], got)
+    bad = [ask(**f) for f in (dict(where="status=accepted"), dict(where=["status"]), dict(where=[1]), dict(where={"status": "accepted"}),
+                              dict(since=1767225600), dict(since="soon"), dict([("in", "nowhere")]), dict([("in", 3)]))]
+    free = [ask(**f) for f in ({}, dict([("in", None)], where=None, since=None), dict(where=[]))]
+    t.check("AGT-MCP-51", all(err and p["ok"] is False and p["error"] for err, p in bad)
+            and all(not err and len(p["chunks"]) == 3 for err, p in free) and free[0] == free[1] == free[2], bad)
+    ways = ["../private", str(t.dir / "private"), "door", "../none", str(t.dir / "none"), "none"]
+    got = [answers(call(1, "vault_context", **{"dir": ".", "query": "secret", "in": w}), root=kept)[1] for w in ways]
+    t.check("AGT-MCP-52", all(err and "s.md" not in text for err, text in got)
+            and [text for _, text in got[:2]] == [text for _, text in got[3:5]] and got[2][1].replace("door", "none") == got[5][1], got)

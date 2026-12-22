@@ -48,6 +48,10 @@ static void print_help(void) {
 "                           over vault DIR as JSON (--budget N caps tokens,\n"
 "                           default 4000, 0 = no cap;\n"
 "                           --semantic fuses embedding similarity with the lexical score)\n"
+"                           and only over some notes: --in FOLDER of the vault,\n"
+"                           --where KEY=VALUE in the frontmatter (repeat it: all must\n"
+"                           hold; a list has each of its items), --since YYYY-MM-DD\n"
+"                           (frontmatter date or updated, else the file's own time)\n"
 "  glance --links FILE      print the file's outbound links as JSON\n"
 "  glance --backlinks N DIR notes linking to N as JSON (--context adds the line)\n"
 "  glance --neighbors N DIR link-graph neighbourhood of note N (--depth H hops)\n"
@@ -118,7 +122,7 @@ static char *load(const char *path, size_t *len) {
 static const struct { const char *name; int need; const char *usage; } COMMANDS[] = {
     { "--outline",         1, "FILE [--depth N] [--abstract]" },
     { "--section",         1, "FILE[#HEADING]" },
-    { "--context",         1, "QUESTION [DIR] [--budget N] [--semantic]" },
+    { "--context",         1, "QUESTION [DIR] [--budget N] [--semantic] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
     { "--links",           1, "FILE" },
     { "--backlinks",       2, "NOTE DIR [--context]" },
     { "--neighbors",       2, "NOTE DIR [--depth N]" },
@@ -165,6 +169,14 @@ static int number(const char *what, const char *text, long least, long *out) {
     if (text && *text && !*end && !errno && *out >= least) return 0;
     fprintf(stderr, "glance: %s needs a whole number%s, not %s\n", what,
             least == 0 ? ", 0 or more" : "", text && *text ? text : "nothing");
+    return -1;
+}
+
+/* Take the value of `option`, given once and not left out, into *out. Returns 0, or -1
+ * after saying what is wrong. */
+static int text(const char *option, const char *value, const char **out) {
+    if (value && !*out) { *out = value; return 0; }
+    fprintf(stderr, "glance: %s %s\n", option, value ? "is given twice" : "needs a value");
     return -1;
 }
 
@@ -322,17 +334,24 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc > 2 && !strcmp(argv[1], "--context")) {
-        /* glance --context "QUERY" [DIR] [--budget N] [--semantic]; DIR = ".". */
+        /* glance --context "QUERY" [DIR] [--budget N] [--semantic] and filters; DIR = ".". */
         const char *query = argv[2], *dir = ".";
         long budget = CONTEXT_DEFAULT_BUDGET;
         int semantic = 0;
+        NoteFilter only = { .where = calloc((size_t)argc, sizeof *only.where) };
+        if (!only.where) { fputs("glance: out of memory\n", stderr); return 1; }
         for (int i = 3; i < argc; i++) {
             if (!strcmp(argv[i], "--semantic")) semantic = 1;
+            else if (!strcmp(argv[i], "--in"))    { if (text("--in", argv[++i], &only.in) != 0) return 2; }
+            else if (!strcmp(argv[i], "--since")) { if (text("--since", argv[++i], &only.since) != 0) return 2; }
+            else if (!strcmp(argv[i], "--where")) { if (text("--where", argv[++i], &only.where[only.nwhere]) != 0) return 2; only.nwhere++; }
             else if (!strcmp(argv[i], "--budget")) { if (number("--budget", argv[++i], 0, &budget) != 0) return 2; }
             else if (argv[i][0] == '-') return unknown(argv[i]);
             else dir = argv[i];
         }
-        return agent_context(dir, query, (size_t)budget, semantic);
+        int rc = agent_context(dir, query, (size_t)budget, semantic, &only);
+        free(only.where);
+        return rc;
     }
 
     const char *preview_path = NULL;

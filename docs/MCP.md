@@ -71,7 +71,7 @@ section.
 
 | Tool | Arguments | Returns |
 |------|-----------|---------|
-| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says when there are no results |
+| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt; `found` is false when the heading is missing. A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
 | `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
@@ -83,6 +83,24 @@ section.
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_edit`      | `file`, `heading`, `text`, `op?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value` | set a YAML frontmatter key, saved atomically |
+
+### Asking only some notes
+`vault_context` takes three filters, and a note must pass all that are given. The command
+line has the same ones (`--in`, `--where`, repeated for several, `--since`).
+
+| Filter | Example | Keeps the notes |
+|--------|---------|-----------------|
+| `in` | `"clients/acme"` | in that folder of `dir` and its subfolders |
+| `where` | `["status=accepted", "tags=api"]` | whose frontmatter has each value, alone or as an item of a list (`[a, b]` or `- a` lines). The whole value counts, case and accents do not; `[[Acme]]` is found as `Acme` |
+| `since` | `"2026-11-01"` | dated that day or later: the later of `date` and `updated` in the frontmatter, or without either the day the file was last written. A copy or a clone writes files anew, so an old undated note can pass; one changed since is not hidden |
+
+The answer then has `filtered_notes`, how many notes passed, and its receipt compares with
+reading those notes only. When none passes, `message` says so and names a key that no note
+has. A malformed filter, and a folder without notes, are errors.
+
+With or without filters, a chunk carries what its note's frontmatter says of it, when it
+does: `status` (or `stato`), `superseded_by`, `date` (or `data`) and `updated`. A note that
+was replaced (see [DESIGN.md](DESIGN.md) §6) ranks lower, and is marked in `truncated` too.
 
 Each tool's result is a text content block whose text is the same JSON the
 corresponding `glance --…` command prints, so an agent can parse it directly.

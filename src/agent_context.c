@@ -11,11 +11,14 @@
 #include "embed.h"
 #include "vault.h"
 #include "graph.h"
+#include "meta.h"
 
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 /* One retrievable unit: a section of a note, with both projections precomputed. */
 typedef struct {
@@ -44,6 +47,10 @@ static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor,
 
 /* Strength of the graph prior relative to a section's own BM25 score. */
 #define CTX_GRAPH_ALPHA 0.25
+/* What is left of the score of a section whose note says it was replaced. On ten invented
+ * pairs of an old and a new decision (2026-12-22) 0.7 put the new one first in 9, no less
+ * than 0.4, and still gave the old one first in 9 when only it had the answer. */
+#define CTX_REPLACED 0.7
 /* Embedding dimension and the weight of the semantic signal in the fused score. */
 #define CTX_EMBED_DIM      256
 #define CTX_SEMANTIC_LAMBDA 1.0
@@ -63,25 +70,28 @@ static char *stream_done(FILE *f, char **out) {
 
 /* One retrieved section as a `chunks` element (its trailing comma included, so
  * the estimate of the parts never falls below the whole). Caller frees. */
-static char *chunk_json(const char *note, const Sec *s, int abstract) {
+static char *chunk_json(const char *note, const NoteMeta *m, const Sec *s, int abstract) {
     char *out = NULL; size_t n = 0;
     FILE *f = open_memstream(&out, &n);
     if (!f) return NULL;
     fputs("{\"note\":", f);        json_str_to(f, note);
     fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
+    meta_json(f, m);
     fprintf(f, ",\"granularity\":\"%s\",\"score\":%.3f,\"text\":", abstract ? "abstract" : "section", s->score);
     json_str_to(f, abstract ? s->abstract : s->full);
     fprintf(f, ",\"tokens\":%zu},", abstract ? s->abstract_tokens : s->full_tokens);
     return stream_done(f, &out);
 }
 
-/* One left-out section as a `truncated` element, trailing comma included. */
-static char *left_out_json(const char *note, const Sec *s) {
+/* One left-out section as a `truncated` element, trailing comma included. What its note
+ * says of itself is there only when that is a reason not to ask for it. */
+static char *left_out_json(const char *note, const NoteMeta *m, const Sec *s) {
     char *out = NULL; size_t n = 0;
     FILE *f = open_memstream(&out, &n);
     if (!f) return NULL;
     fputs("{\"note\":", f);        json_str_to(f, note);
     fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
+    if (m->replaced) meta_json(f, m);
     fprintf(f, ",\"score\":%.3f,\"tokens\":%zu},", s->score, s->full_tokens);
     return stream_done(f, &out);
 }
@@ -102,10 +112,31 @@ static int put_part(FILE *f, char *part, int last) {
     return 0;
 }
 
+/* What the filters left: how many notes, -1 without filters, and when it is none, a key
+ * asked for that no note has, or NULL. */
+typedef struct { int notes; const char *no_key; } Kept;
+
+/* Print why there are no chunks, as the `message` member. */
+static void message_json(FILE *f, const CtxPlan *plan, Kept kept) {
+    fputs("\"message\":", f);
+    if (kept.notes == 0 && kept.no_key) {
+        char *key = strndup(kept.no_key, strcspn(kept.no_key, "=")), *say = NULL;
+        size_t n = 0;
+        FILE *m = open_memstream(&say, &n);
+        if (m) { fprintf(m, "no note passes the filters: none has the key %s", key ? key : ""); fclose(m); }
+        json_str_to(f, say ? say : "");
+        free(key); free(say);
+    } else {
+        json_str_to(f, kept.notes == 0 ? "no note passes the filters"
+                     : plan->ntrunc ? "no result fits this budget; raise it" : "no results");
+    }
+    fputc(',', f);
+}
+
 /* The whole answer as one JSON line. `listed` of the plan's left-out sections are
  * named, the rest only counted. The caller frees it; NULL on allocation failure. */
-static char *context_json(const char *query, size_t budget, int semantic, const VFiles *files,
-                          const Sec *sec, const int *cand2sec, const CtxPlan *plan, int listed,
+static char *context_json(const char *query, size_t budget, int semantic, Kept kept, const VFiles *files,
+                          const NoteMeta *meta, const Sec *sec, const int *cand2sec, const CtxPlan *plan, int listed,
                           const Receipt *r) {
     char *out = NULL; size_t n = 0;
     FILE *f = open_memstream(&out, &n);
@@ -113,20 +144,19 @@ static char *context_json(const char *query, size_t budget, int semantic, const 
     fputs("{\"query\":", f);
     json_str_to(f, query);
     fprintf(f, ",\"budget_tokens\":%zu,\"semantic\":%s,", budget, semantic ? "true" : "false");
-    if (plan->npick == 0)
-        fprintf(f, "\"message\":\"%s\",", plan->ntrunc ? "no result fits this budget; raise it"
-                                                    : "no results");
+    if (kept.notes >= 0) fprintf(f, "\"filtered_notes\":%d,", kept.notes);
+    if (plan->npick == 0) message_json(f, plan, kept);
     int bad = 0;
     fputs("\"chunks\":[", f);
     for (int i = 0; i < plan->npick; i++) {
         const Sec *s = &sec[cand2sec[plan->picks[i].cand]];
-        bad |= put_part(f, chunk_json(files->v[s->note], s, plan->picks[i].granularity == CTX_ABSTRACT),
+        bad |= put_part(f, chunk_json(files->v[s->note], &meta[s->note], s, plan->picks[i].granularity == CTX_ABSTRACT),
                         i == plan->npick - 1);
     }
     fputs("],\"truncated\":[", f);
     for (int i = 0; i < listed; i++) {
         const Sec *s = &sec[cand2sec[plan->trunc[i]]];
-        bad |= put_part(f, left_out_json(files->v[s->note], s), i == listed - 1);
+        bad |= put_part(f, left_out_json(files->v[s->note], &meta[s->note], s), i == listed - 1);
     }
     char rj[160];
     receipt_to_json(rj, sizeof rj, r);
@@ -174,7 +204,23 @@ static void index_section(Bm25 *ix, int id, const char *note, const TOC *t, int 
     free(all);
 }
 
-int agent_context(const char *dir, const char *query, size_t budget, int semantic) {
+/* Whether the note dir/rel, whose text is src, passes the filters. `seen`: see filter_where. */
+static int note_passes(const NoteFilter *q, const char *dir, const char *rel, const char *src, size_t len,
+                       const NoteMeta *m, char *seen) {
+    char path[4096];
+    struct stat st;
+    if (!filter_where(q, src, len, seen)) return 0;
+    if (!q->since) return 1;
+    snprintf(path, sizeof path, "%s/%s", dir, rel);
+    return filter_since(q, m, stat(path, &st) == 0 ? st.st_mtime : time(NULL));
+}
+
+int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only) {
+    static const NoteFilter all = {0};
+    if (!only) only = &all;
+    int filtered = only->in || only->nwhere || only->since;
+    const char *wrong = filter_wrong(only);
+    if (wrong) { printf("{\"ok\":false,\"error\":\"%s\"}\n", wrong); return 1; }
     DIR *probe = opendir(dir);
     if (!probe) return no_vault();
     closedir(probe);
@@ -182,6 +228,23 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     VFiles files = {0};
     vault_scan(dir, &files);
     if (files.cut) { vfiles_free(&files); return too_large(); }
+    int inside = !only->in;
+    for (int k = 0; k < files.n && !inside; k++) inside = filter_in(only, files.v[k]);
+    if (!inside) {                                 /* a mistyped folder must not pass for no answer */
+        fputs("{\"ok\":false,\"error\":\"no notes in this folder of the vault\",\"in\":", stdout);
+        json_str_to(stdout, only->in);
+        puts("}");
+        vfiles_free(&files);
+        return 1;
+    }
+    NoteMeta *meta = calloc((size_t)(files.n ? files.n : 1), sizeof *meta);
+    char *seen = calloc((size_t)only->nwhere + 1, 1);
+    if (!meta || !seen) {
+        free(meta); free(seen); vfiles_free(&files);
+        puts("{\"error\":\"out of memory\"}");
+        return 1;
+    }
+    Kept kept = { filtered ? 0 : -1, NULL };
 
     Sec   *sec = NULL;
     int    nsec = 0, cap = 0;
@@ -192,8 +255,11 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
      * each section's full text for BM25. */
     for (int k = 0; k < files.n; k++) {
         size_t len;
-        char *src = vault_read(dir, files.v[k], &len);
+        char *src = filter_in(only, files.v[k]) ? vault_read(dir, files.v[k], &len) : NULL;
         if (!src) continue;
+        meta_read(src, len, &meta[k]);
+        if (filtered && !note_passes(only, dir, files.v[k], src, len, &meta[k], seen)) { free(src); continue; }
+        if (filtered) kept.notes++;
         raw_tokens += receipt_estimate_tokens(src, len);
 
         Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
@@ -220,6 +286,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
         free(src);
     }
     bm25_finalize(ix);
+    for (int i = only->nwhere - 1; i >= 0; i--) if (!seen[i]) kept.no_key = only->where[i];
 
     /* BM25 base scores. */
     Bm25Hit *hits = malloc((size_t)(nsec ? nsec : 1) * sizeof *hits);
@@ -288,6 +355,10 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     for (int s = 0; s < nsec; s++)
         if (sec[s].score > 0.0) sec[s].score += file_bonus[sec[s].note];
 
+    /* What was replaced stays findable, but below an equal answer that still holds. */
+    for (int s = 0; s < nsec; s++)
+        if (meta[sec[s].note].replaced) sec[s].score *= CTX_REPLACED;
+
     /* Candidates = sections with a positive score, priced as they will be printed. */
     size_t room = (size_t)(nsec ? nsec : 1);
     CtxCand *cand = malloc(room * sizeof *cand);
@@ -297,10 +368,11 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     for (int s = 0; s < nsec && ok; s++) {
         if (sec[s].score <= 0.0) continue;
         const char *note = files.v[sec[s].note];
+        const NoteMeta *m = &meta[sec[s].note];
         cand2sec[ncand] = s;
-        list_cost[ncand] = part_cost(left_out_json(note, &sec[s]));
-        cand[ncand++] = (CtxCand){ sec[s].note, sec[s].score, part_cost(chunk_json(note, &sec[s], 0)),
-                                   part_cost(chunk_json(note, &sec[s], 1)) };
+        list_cost[ncand] = part_cost(left_out_json(note, m, &sec[s]));
+        cand[ncand++] = (CtxCand){ sec[s].note, sec[s].score, part_cost(chunk_json(note, m, &sec[s], 0)),
+                                   part_cost(chunk_json(note, m, &sec[s], 1)) };
         ok = list_cost[ncand-1] != CTX_NO_COST && cand[ncand-1].full_tokens != CTX_NO_COST &&
              cand[ncand-1].abstract_tokens != CTX_NO_COST;
     }
@@ -319,7 +391,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
          * A higher bill never shortens the line, so this settles. */
         Receipt r = { 0, raw_tokens };
         for (;;) {
-            line = context_json(query, budget, semantic, &files, sec, cand2sec, &plan, listed, &r);
+            line = context_json(query, budget, semantic, kept, &files, meta, sec, cand2sec, &plan, listed, &r);
             size_t used = line ? receipt_estimate_tokens(line, strlen(line)) : r.used_tokens;
             if (used == r.used_tokens) break;
             r.used_tokens = used;
@@ -345,6 +417,8 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     for (int s = 0; s < nsec; s++) { free(sec[s].anchor); free(sec[s].full); free(sec[s].abstract); }
     free(sec);
     bm25_free(ix);
+    for (int k = 0; k < files.n; k++) meta_free(&meta[k]);
+    free(meta); free(seen);
     vfiles_free(&files);
     return rc;
 }

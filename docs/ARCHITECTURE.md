@@ -52,6 +52,7 @@ src/
   embed.c        embedding seam: Embedder interface + a hashing default + cosine
   terms.c        what a word is in a question and a note: accents, endings, filler words
   context.c      budget planner: score order, diversity, coarse-to-fine, manifest
+  meta.c         what a note's frontmatter says of it: status, dates, the filters of --context
   edit.c         surgical source edits: section append/insert/replace, frontmatter
   doctor.c       vault hygiene facts: note size/age, link degree, dangling links
   seed.c         brain scaffolding: vault note templates, repo facts, fill plan

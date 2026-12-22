@@ -1,6 +1,8 @@
 #ifndef GLANCE_AGENT_H
 #define GLANCE_AGENT_H
 
+#include "meta.h"
+
 #include <stddef.h>
 
 /* Agent-facing structured exports. These print JSON to stdout so tools and LLM
@@ -86,8 +88,11 @@ int agent_graph(const char *dir);
  * the included sections (full or, coarse-to-fine, abstract); `truncated` names the
  * best sections left out and `truncated_more` counts the others. The budget and the
  * receipt cover the whole printed line; one too small for the bare frame yields no
- * chunks and a receipt above it. With no chunks, `message` says why. Returns 0 on success, non-zero if the directory
- * can't be read. */
-int agent_context(const char *dir, const char *query, size_t budget, int semantic);
+ * chunks and a receipt above it. With no chunks, `message` says why. A chunk carries what
+ * its note says of itself (NoteMeta), and one of a replaced note ranks lower.
+ * `only` keeps to some notes: the answer then has `filtered_notes`, how many they are, and
+ * its receipt compares with reading those. Returns 0 on success, non-zero if the directory
+ * can't be read, a filter is malformed or its folder has no notes. */
+int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only);
 
 #endif /* GLANCE_AGENT_H */

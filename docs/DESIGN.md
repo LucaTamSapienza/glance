@@ -153,6 +153,15 @@ personal Markdown corpus, fully local.
 - **Signal fusion.** Lexical (**BM25**, default) + **structural** (the heading
   tree) + **relational** (the link graph as a relevance prior — 1-hop expansion /
   personalized-PageRank-style propagation) + **dense** (optional, behind a flag).
+- **What was replaced comes second.** A note is replaced when its frontmatter has a
+  `superseded_by`, or a `status` (or `stato`) that starts with superseded, archived,
+  deprecated, obsolete or replaced, or in Italian superata, archiviata, sostituita,
+  deprecata or obsoleta. Its sections keep 0.7 of their score: enough to come after an
+  equal answer that still holds, little enough to come first when only they answer. They
+  are never dropped, and every chunk carries the status and dates its note has, so the
+  reader can judge (`meta.c`).
+- **Filters come before ranking.** Folder, frontmatter values and date choose the notes;
+  only those are read into the index, and the receipt's `raw_tokens` counts only them.
 - **Knapsack-under-budget assembly.** Retrieval is not top-*k*. It is an
   optimization of *information per token under a ceiling*: return the maximum
   value that fits in N tokens.
@@ -275,7 +284,7 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 |---|---|
 | `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
 | `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
-| `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
+| `glance --context "QUERY" DIR [--budget N] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty and `filtered_notes` with a filter |
 | `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
 | `glance --since TS DIR` | notes modified after Unix time TS |

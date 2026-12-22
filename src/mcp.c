@@ -117,6 +117,21 @@ static char *load_file(const Json *args, size_t *len) {
     return s;
 }
 
+/* Run vault_context: its filters come as text and a list of texts. */
+static int run_context(const char *dir, const Json *args) {
+    const Json *where = json_get(args, "where");
+    int n = where && where->type == JSON_ARR ? where->n : 0;
+    NoteFilter only = { .in = json_str_or(json_get(args, "in"), NULL), .since = json_str_or(json_get(args, "since"), NULL),
+                        .where = calloc((size_t)n + 1, sizeof *only.where), .nwhere = n };
+    if (!only.where) { fputs("{\"ok\":false,\"error\":\"out of memory\"}", stdout); return 1; }
+    for (int i = 0; i < n; i++) only.where[i] = where->items[i]->str;
+    int rc = agent_context(dir, json_str_or(json_get(args, "query"), ""),
+                           (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
+                           json_bool_or(json_get(args, "semantic"), 0), &only);
+    free(only.where);
+    return rc;
+}
+
 /* Run the named tool with `args`, which fit its schema, printing its JSON answer.
  * Returns the exit status of the matching command: 1 is a failure, 2 is a doctor
  * with findings. */
@@ -129,10 +144,7 @@ static int run_tool(const char *name, const Json *args) {
     size_t len;
     char *src;
 
-    if (!strcmp(name, "vault_context"))
-        return agent_context(dir, json_str_or(json_get(args, "query"), ""),
-                             (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
-                             json_bool_or(json_get(args, "semantic"), 0));
+    if (!strcmp(name, "vault_context")) return run_context(dir, args);
     if (!strcmp(name, "vault_neighbors")) return agent_neighbors(dir, note, hops);
     if (!strcmp(name, "vault_backlinks")) return agent_backlinks(dir, note, json_bool_or(json_get(args, "context"), 0));
     if (!strcmp(name, "vault_since"))     return agent_since(dir, (long)json_num_or(json_get(args, "since"), 0));
@@ -164,8 +176,8 @@ typedef struct { const char *name, *desc, *schema; } ToolDef;
 
 static const ToolDef TOOLS[] = {
     { "vault_context",
-      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). With no chunks, message says whether there are no results or the budget is too small.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"}},\"required\":[\"dir\",\"query\"]}" },
+      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"},\"in\":{\"type\":\"string\",\"description\":\"only notes in this folder of dir, written from dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"only notes whose frontmatter has all of these, each KEY=VALUE, e.g. status=accepted; a list has each of its items\"},\"since\":{\"type\":\"string\",\"description\":\"only notes dated YYYY-MM-DD or later (frontmatter date or updated, else when the file was last written)\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
       "Return one heading's subtree from a Markdown file (matched by heading text or slug), plus a token receipt versus reading the whole file.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
@@ -280,6 +292,11 @@ static int check_args(const char *schema, const Json *args, char *err, size_t ca
             snprintf(err, cap, "%s must be a string", props->keys[i]);
         else if (!strcmp(type, "boolean") && v->type != JSON_BOOL)
             snprintf(err, cap, "%s must be true or false", props->keys[i]);
+        else if (!strcmp(type, "array")) {
+            int texts = v->type == JSON_ARR;
+            for (int k = 0; texts && k < v->n; k++) texts = v->items[k]->type == JSON_STR;
+            if (!texts) snprintf(err, cap, "%s must be a list of strings", props->keys[i]);
+        }
         else if (!strcmp(type, "integer") && (v->type != JSON_NUM || v->num != floor(v->num) || v->num > whole ||
                                               v->num < json_num_or(least, -whole)))
             snprintf(err, cap, "%s must be a whole number%s", props->keys[i], least ? ", 0 or more" : "");

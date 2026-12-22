@@ -28,6 +28,7 @@ much you saved.
 | Need | Command |
 |------|---------|
 | Best context for a query, under a token budget | `glance --context "Q" DIR --budget 4000` |
+| …only in a folder, by frontmatter value or by date | add `--in FOLDER`, `--where status=accepted` (repeatable), `--since 2026-11-01` |
 | One heading's subtree (+ receipt) | `glance --section "FILE#Heading"` |
 | Heading tree, bounded | `glance --outline FILE --depth 2 --abstract` |
 | Link-graph neighbourhood | `glance --neighbors "Note" DIR --depth 2` |
