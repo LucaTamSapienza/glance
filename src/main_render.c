@@ -12,6 +12,7 @@
 #include "doc_html.h"
 #include "html_images.h"
 #include "theme.h"
+#include "user_config.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -19,6 +20,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <libgen.h>
+#include <limits.h>
 #include <sys/ioctl.h>
 
 /* Width of the controlling terminal, or 80 when it can't be determined. */
@@ -36,7 +38,7 @@ static const char *pull_theme(int *argc, char **argv) {
         if (!strcmp(argv[i], "--theme")) {
             const char *val = argv[i + 1];
             for (int j = i; j + 2 < *argc; j++) argv[j] = argv[j + 2];
-            *argc -= 2;
+            argv[*argc -= 2] = NULL;
             return val;
         }
     }
@@ -60,9 +62,15 @@ int main(int argc, char **argv) {
     const char *theme_name = pull_theme(&argc, argv);
     int as_html = pull_flag(&argc, argv, "--html");
     int width = 0, dark = 1, opt;
+    char *end;
     while ((opt = getopt(argc, argv, "w:lh")) != -1) {
         switch (opt) {
-            case 'w': width = atoi(optarg); break;
+            case 'w': {
+                long w = strtol(optarg, &end, 10);
+                if (!*optarg || *end || w < 0) { fprintf(stderr, "%s: -w needs a whole number, not %s\n", argv[0], optarg); return 2; }
+                width = w > INT_MAX ? INT_MAX : (int)w;
+                break;
+            }
             case 'l': dark = 0; break;
             case 'h':
                 printf("usage: %s [-w width] [-l] [--theme name] [--html] [file.md]\n"
@@ -79,8 +87,9 @@ int main(int argc, char **argv) {
         }
     }
     if (width <= 0) width = term_width();
-    const Theme *theme = theme_name ? theme_by_name(theme_name) : NULL;
-    if (!theme) theme = theme_auto(dark);   /* -l → auto-light; unknown → auto */
+    /* -l → auto-light; unknown → auto. A page looks like `glance --export`, in the
+     * configured default theme; ANSI output stays on auto unless a theme is named. */
+    const Theme *theme = user_theme(theme_name ? theme_name : as_html && dark ? NULL : "auto", dark);
 
     FILE *f = stdin;
     char dirbuf[4096]; const char *base = NULL;
@@ -93,8 +102,8 @@ int main(int argc, char **argv) {
 
     size_t len = 0;
     char *src = read_file(f, &len);
+    if (!src || ferror(f)) { perror(optind < argc ? argv[optind] : "stdin"); free(src); return 1; }
     if (f != stdin) fclose(f);
-    if (!src) { fprintf(stderr, "read failed\n"); return 1; }
 
     if (as_html) {
         char tbuf[256]; const char *title = "glance";

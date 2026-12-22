@@ -27,3 +27,7 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-9  `--since TS` lists only notes modified after the timestamp.
 - AGT-READS-10  `--outline` of a missing file exits 1.
 - AGT-READS-11 [gap]  `--backlinks` for a note that does not exist says so instead of answering an empty list, and a missing folder prints an error. ("a mistake looks like an empty result")
+- AGT-READS-40  A command with an argument missing, or an option glance does not know, exits 2 with a message on stderr instead of opening the editor. ("a mistake looks like an empty result")
+- AGT-READS-41  A budget, depth or time that is not a whole number in range exits 2 and prints no answer. ("a mistake looks like an empty result")
+- AGT-READS-42  A folder given as the file exits 1 and names it. ("a mistake looks like an empty result")
+- AGT-READS-43  `--section` finds a heading or a file whose name contains `#`.

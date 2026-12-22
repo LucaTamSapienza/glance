@@ -16,6 +16,7 @@
 #include "theme.h"
 #include "export.h"
 #include "preview.h"
+#include "user_config.h"
 #include "util.h"
 
 #include <stdio.h>
@@ -23,9 +24,11 @@
 #include <string.h>
 #include <libgen.h>
 #include <errno.h>
+#include <limits.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 
 /* Print the full usage: invocation forms, subcommands, and every key binding,
  * so `glance --help` is the single place that documents the whole program. */
@@ -101,24 +104,84 @@ static void print_help(void) {
 /* Read a whole file into a buffer; prints an error and returns NULL on failure. */
 static char *load(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
-    if (!f) { perror(path); return NULL; }
-    char *s = read_file(f, len);
-    fclose(f);
+    char *s = f ? read_file(f, len) : NULL;
+    if (!s || ferror(f)) {                             /* a folder opens, but does not read */
+        perror(path);
+        free(s);
+        s = NULL;
+    }
+    if (f) fclose(f);
     return s;
 }
 
-/* Load ~/.config/glance/config (if present) into the theme registry, so the
- * configured default and any custom themes are known. */
-static void load_user_config(void) {
-    const char *home = getenv("HOME");
-    if (!home) return;
-    char path[4096];
-    snprintf(path, sizeof path, "%s/.config/glance/config", home);
-    FILE *f = fopen(path, "rb");
-    if (!f) return;
-    size_t n; char *b = read_file(f, &n);
-    fclose(f);
-    if (b) { theme_load_config(b); free(b); }
+/* The commands that take arguments: how many they need, and how they are called. */
+static const struct { const char *name; int need; const char *usage; } COMMANDS[] = {
+    { "--outline",         1, "FILE [--depth N] [--abstract]" },
+    { "--section",         1, "FILE[#HEADING]" },
+    { "--context",         1, "QUESTION [DIR] [--budget N] [--semantic]" },
+    { "--links",           1, "FILE" },
+    { "--backlinks",       2, "NOTE DIR [--context]" },
+    { "--neighbors",       2, "NOTE DIR [--depth N]" },
+    { "--since",           2, "UNIX_TIME DIR" },
+    { "--graph",           1, "DIR" },
+    { "--doctor",          0, "[DIR]" },
+    { "--seed",            0, "[DIR]" },
+    { "--edit",            4, "FILE append|insert|replace|before HEADING TEXT" },
+    { "--set-frontmatter", 3, "FILE KEY VALUE" },
+    { "--export",          1, "FILE [OUT]" },
+    { "--theme",           1, "NAME [FILE]" },
+    { "--ui",              0, "FILE" },
+};
+
+/* Print how the command is called; returns 2, the exit status of a usage error. */
+static int usage(const char *command) {
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof *COMMANDS; i++)
+        if (!strcmp(command, COMMANDS[i].name))
+            fprintf(stderr, "usage: glance %s %s\n", command, COMMANDS[i].usage);
+    return 2;
+}
+
+/* Say that `arg` means nothing here; returns 2. */
+static int unknown(const char *arg) {
+    fprintf(stderr, "glance: unknown option %s (see glance --help)\n", arg);
+    return 2;
+}
+
+/* Is argv[1], which starts with a dash, a command with all the arguments it needs?
+ * Without this a mistyped command would open the TUI on a file of that name.
+ * Returns 0, or 2 after saying what is wrong. */
+static int check_command(int argc, char **argv) {
+    for (size_t i = 0; i < sizeof COMMANDS / sizeof *COMMANDS; i++)
+        if (!strcmp(argv[1], COMMANDS[i].name)) return argc - 2 < COMMANDS[i].need ? usage(argv[1]) : 0;
+    return unknown(argv[1]);
+}
+
+/* Read the whole of `text` as a number of at least `least` into *out. Returns 0, or
+ * -1 after naming `what` on stderr. */
+static int number(const char *what, const char *text, long least, long *out) {
+    char *end = NULL;
+    errno = 0;
+    *out = text ? strtol(text, &end, 10) : 0;
+    if (text && *text && !*end && !errno && *out >= least) return 0;
+    fprintf(stderr, "glance: %s needs a whole number%s, not %s\n", what,
+            least == 0 ? ", 0 or more" : "", text && *text ? text : "nothing");
+    return -1;
+}
+
+/* A --depth value, cut to what an int holds. */
+static int as_depth(long n) { return n > INT_MAX ? INT_MAX : (int)n; }
+
+/* Where the anchor of a --section FILE#HEADING argument starts, or NULL if it is all
+ * a file name. Both may hold a '#': the file is the shortest part that exists. */
+static char *find_anchor(char *arg) {
+    if (access(arg, F_OK) == 0) return NULL;
+    for (char *hash = strchr(arg, '#'); hash; hash = strchr(hash + 1, '#')) {
+        *hash = '\0';
+        int found = access(arg, F_OK) == 0;
+        *hash = '#';
+        if (found) return hash;
+    }
+    return strchr(arg, '#');
 }
 
 /* Run an agent-facing JSON export over a file. Returns the process exit code. */
@@ -137,7 +200,7 @@ static const char *pull_theme(int *argc, char **argv) {
         if (!strcmp(argv[i], "--theme")) {
             const char *val = argv[i + 1];
             for (int j = i; j + 2 < *argc; j++) argv[j] = argv[j + 2];
-            *argc -= 2;
+            argv[*argc -= 2] = NULL;
             return val;
         }
     }
@@ -153,46 +216,55 @@ int main(int argc, char **argv) {
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "--list-themes")) {
-        load_user_config();               /* so custom themes show too */
+        user_config_load();               /* so custom themes show too */
         for (int i = 0; i < theme_count(); i++) printf("%s\n", theme_at(i)->name);
         return 0;
     }
     if (argc > 1 && (!strcmp(argv[1], "-k") || !strcmp(argv[1], "--keys")))
         return tui_keyprobe();
     if (argc > 1 && !strcmp(argv[1], "mcp")) return mcp_serve();
+    if (argc > 1 && argv[1][0] == '-' && check_command(argc, argv) != 0) return 2;
     if (argc > 2 && !strcmp(argv[1], "--outline")) {
         /* glance --outline FILE [--depth N] [--abstract] */
         const char *fpath = argv[2];
-        int depth = 0, abstract = 0;
+        long depth = 0;
+        int abstract = 0;
         for (int i = 3; i < argc; i++) {
-            if (!strcmp(argv[i], "--depth") && i + 1 < argc) depth = (int)strtol(argv[++i], NULL, 10);
-            else if (!strcmp(argv[i], "--abstract")) abstract = 1;
+            if (!strcmp(argv[i], "--abstract")) abstract = 1;
+            else if (strcmp(argv[i], "--depth")) return unknown(argv[i]);
+            else if (number("--depth", argv[++i], 0, &depth) != 0) return 2;
         }
         size_t l; char *s = load(fpath, &l);
         if (!s) return 1;
-        agent_outline_ex(s, l, depth, abstract);
+        agent_outline_ex(s, l, as_depth(depth), abstract);
         free(s);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[1], "--neighbors")) {
         /* glance --neighbors "Note" DIR [--depth N] */
         const char *note = argv[2], *dir = argv[3];
-        int depth = 1;
-        for (int i = 4; i < argc; i++)
-            if (!strcmp(argv[i], "--depth") && i + 1 < argc) depth = (int)strtol(argv[++i], NULL, 10);
-        return agent_neighbors(dir, note, depth);
+        long depth = 1;
+        for (int i = 4; i < argc; i++) {
+            if (strcmp(argv[i], "--depth")) return unknown(argv[i]);
+            if (number("--depth", argv[++i], 0, &depth) != 0) return 2;
+        }
+        return agent_neighbors(dir, note, as_depth(depth));
     }
     if (argc > 2 && !strcmp(argv[1], "--links"))   return run_export(agent_links, argv[2]);
     if (argc > 3 && !strcmp(argv[1], "--backlinks")) {
         /* glance --backlinks "Note" DIR [--context] */
         const char *note = argv[2], *dir = argv[3];
         int want_context = 0;
-        for (int i = 4; i < argc; i++) if (!strcmp(argv[i], "--context")) want_context = 1;
+        for (int i = 4; i < argc; i++) {
+            if (strcmp(argv[i], "--context")) return unknown(argv[i]);
+            want_context = 1;
+        }
         return agent_backlinks(dir, note, want_context);
     }
     if (argc > 3 && !strcmp(argv[1], "--since")) {
         /* glance --since TIMESTAMP DIR */
-        long ts = strtol(argv[2], NULL, 10);
+        long ts;
+        if (number("--since", argv[2], LONG_MIN, &ts) != 0) return 2;
         return agent_since(argv[3], ts);
     }
     if (argc > 5 && !strcmp(argv[1], "--edit")) {
@@ -222,9 +294,7 @@ int main(int argc, char **argv) {
             snprintf(outbuf, sizeof outbuf, "%s.html", tmp);
             out = outbuf;
         }
-        const Theme *th = theme_name ? theme_by_name(theme_name) : NULL;
-        if (!th) th = theme_auto(1);
-        return export_file(in, out, th);
+        return export_file(in, out, user_theme(theme_name, 1));
     }
     if (argc > 2 && !strcmp(argv[1], "--graph"))   return agent_graph(argv[2]);
     if (argc > 1 && !strcmp(argv[1], "--doctor")) {
@@ -237,18 +307,10 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[1], "--section")) {
         /* Argument is "FILE#anchor"; a bare "FILE" selects the whole document. */
-        char *arg = argv[2], *hash = strrchr(arg, '#');
-        char fpath[1024];
-        const char *anchor = NULL;
-        if (hash) {
-            size_t flen = (size_t)(hash - arg);
-            if (flen >= sizeof fpath) flen = sizeof fpath - 1;
-            memcpy(fpath, arg, flen); fpath[flen] = '\0';
-            anchor = hash + 1;
-        } else {
-            snprintf(fpath, sizeof fpath, "%s", arg);
-        }
-        size_t l; char *s = load(fpath, &l);
+        char *hash = find_anchor(argv[2]);
+        const char *anchor = hash ? hash + 1 : NULL;
+        if (hash) *hash = '\0';
+        size_t l; char *s = load(argv[2], &l);
         if (!s) return 1;
         agent_section(s, l, anchor);
         free(s);
@@ -257,14 +319,15 @@ int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--context")) {
         /* glance --context "QUERY" [DIR] [--budget N] [--semantic]; DIR = ".". */
         const char *query = argv[2], *dir = ".";
-        size_t budget = CONTEXT_DEFAULT_BUDGET;
+        long budget = CONTEXT_DEFAULT_BUDGET;
         int semantic = 0;
         for (int i = 3; i < argc; i++) {
-            if (!strcmp(argv[i], "--budget") && i + 1 < argc) budget = (size_t)strtoul(argv[++i], NULL, 10);
-            else if (!strcmp(argv[i], "--semantic")) semantic = 1;
+            if (!strcmp(argv[i], "--semantic")) semantic = 1;
+            else if (!strcmp(argv[i], "--budget")) { if (number("--budget", argv[++i], 0, &budget) != 0) return 2; }
+            else if (argv[i][0] == '-') return unknown(argv[i]);
             else dir = argv[i];
         }
-        return agent_context(dir, query, budget, semantic);
+        return agent_context(dir, query, (size_t)budget, semantic);
     }
 
     const char *preview_path = NULL;
@@ -274,6 +337,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     if (ui) return preview_open(preview_path, theme_name);
+    if (argc > 2 && argv[2][0] == '-') return !strcmp(argv[2], "--theme") ? usage(argv[2]) : unknown(argv[2]);
 
     /* Piped stdin with no file argument: act as a filter — render the document
      * to stdout, like glance-render — instead of opening the TUI. A pipe can't
@@ -286,11 +350,8 @@ int main(int argc, char **argv) {
         struct winsize ws;
         int width = (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
                         ? ws.ws_col : 80;
-        load_user_config();                    /* honour the configured default theme */
-        const char *want = theme_name ? theme_name : theme_default_name();
-        const Theme *th = (want && strcmp(want, "auto")) ? theme_by_name(want) : NULL;
-        if (!th) th = theme_auto(1);           /* a pipe can't report polarity: dark */
-        Doc *doc = render_doc_themed(ssrc, slen, width, th, NULL);
+        /* a pipe can't report the terminal's polarity: dark */
+        Doc *doc = render_doc_themed(ssrc, slen, width, user_theme(theme_name, 1), NULL);
         free(ssrc);
         if (!doc) { fprintf(stderr, "render failed\n"); return 1; }
         char *out = doc_to_ansi(doc);
@@ -301,32 +362,23 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    FILE *f = stdin;
     char title[256] = "stdin";
-    const char *path = NULL;
+    const char *path = argc > 1 ? argv[1] : NULL;
     char *src = NULL;
     size_t len = 0;
 
-    if (argc > 1) {
-        path = argv[1];
+    if (path) {
         char tmp[1024];
-        snprintf(tmp, sizeof tmp, "%s", argv[1]);
+        snprintf(tmp, sizeof tmp, "%s", path);
         snprintf(title, sizeof title, "%s", basename(tmp));
-        f = fopen(argv[1], "rb");
-        if (!f) {
-            /* A missing path is not an error: open an empty buffer and keep the
-             * name, so the first :w / Ctrl-S creates the file (like vim). Any
-             * other failure (permissions, a directory) is still fatal. */
-            if (errno != ENOENT) { perror(argv[1]); return 1; }
-            src = calloc(1, 1);
-        }
-    }
-
-    if (!src) {
-        src = read_file(f, &len);
-        if (f != stdin) fclose(f);
-        if (!src) { fprintf(stderr, "read failed\n"); return 1; }
-    }
+        /* A missing path is not an error: open an empty buffer and keep the name, so
+         * the first :w / Ctrl-S creates the file (like vim). Any other failure
+         * (permissions, a directory) is fatal. */
+        struct stat st;
+        if (stat(path, &st) != 0 && errno == ENOENT) src = calloc(1, 1);
+        else if (!(src = load(path, &len))) return 1;
+    } else src = read_file(stdin, &len);
+    if (!src) { fprintf(stderr, "read failed\n"); return 1; }
 
     int rc = tui_run(src, len, path, title, theme_name);
     free(src);

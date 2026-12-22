@@ -31,6 +31,7 @@ src/
   preview.c      launches the native preview (glance FILE --ui)
   preview_macos.m   its macOS window (WebKit)  ·  preview_linux.c   its Linux window (WebKitGTK)
   theme.c        color themes: built-in palettes, chrome derivation, config parser
+  user_config.c  load ~/.config/glance/config and pick the theme, outside the TUI
   highlight.c    spec-driven per-language code highlighter (token classes)
   frontmatter.c  recognise the YAML block at the top of a note
   html_images.c  put an exported page's images inside it as data: URIs

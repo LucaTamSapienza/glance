@@ -58,3 +58,23 @@ def run(t):
             and t.glance("--since", 99_999_999_999, v).json()["changed"] == [])
 
     t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=None).code == 1)
+
+    # Command lines that ask for nothing glance knows end at once with status 2; none opens the editor.
+    doc = t.note("cli/doc.md", "# C# notes\n\nsharp\n\n## Q #1\n\none\n")
+    wrong = [["--outline"], ["--section"], ["--links"], ["--context"], ["--backlinks", "a"], ["--neighbors", "a"], ["--since", "5"],
+             ["--graph"], ["--edit", doc, "append", "x"], ["--set-frontmatter", doc, "k"], ["--export"], ["--theme"],
+             ["--version"], ["--outlin", doc], [doc, "--outline"],
+             ["--outline", doc, "--dept", "1"], ["--context", "q", t.dir, "--budgte", "9"]]
+    got = [t.glance(*a, code=None) for a in wrong]
+    t.check("AGT-READS-40", all(r.code == 2 and not r.out and ("usage: " in r.err or "unknown option" in r.err) for r in got))
+    numbers = [["--context", "sharp", t.dir, "--budget", n] for n in ("abc", "4k", "-1", "9" * 30, "")]
+    numbers += [["--context", "sharp", t.dir, "--budget"], ["--outline", doc, "--depth", "x"], ["--neighbors", "doc", t.dir, "--depth", "1.5"],
+                ["--since", "2026-12-01", t.dir]]
+    got = [t.glance(*a, code=None) for a in numbers]
+    t.check("AGT-READS-41", all(r.code == 2 and not r.out and "needs a whole number" in r.err for r in got))
+    got = [t.glance(flag, t.dir / "cli", code=None) for flag in ("--outline", "--section", "--links")]
+    t.check("AGT-READS-42", all(r.code == 1 and not r.out and "cli" in r.err for r in got))
+    hashed = t.note("cli/a#b.md", "# H\n")
+    t.check("AGT-READS-43", all(t.glance("--section", a, code=None).out.startswith('{"anchor":"%s","found":true' % anchor)
+                                for a, anchor in (("%s#C# notes" % doc, "C# notes"), ("%s#Q #1" % doc, "Q #1"),
+                                                  (hashed, ""), ("%s#H" % hashed, "H"))))

@@ -4,8 +4,7 @@
 #endif
 #include "preview.h"
 #include "doc_html.h"
-#include "theme.h"
-#include "util.h"
+#include "user_config.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -27,20 +26,7 @@ extern char **environ;
 /* Keep renderer types on the C side: AppKit also defines a type named Style. */
 char *preview_html(const char *src, size_t len, const char *title,
                    const char *theme_name, int system_dark, int *actual_dark) {
-    const char *home = getenv("HOME");
-    if (home) {
-        char path[PATH_MAX];
-        int n = snprintf(path, sizeof path, "%s/.config/glance/config", home);
-        if (n > 0 && (size_t)n < sizeof path) {
-            FILE *f = fopen(path, "rb");
-            if (f) {
-                size_t size;
-                char *config = read_file(f, &size);
-                fclose(f);
-                if (config) { theme_load_config(config); free(config); }
-            }
-        }
-    }
+    user_config_load();
     const char *name = theme_name ? theme_name : "auto";
     const Theme *theme = theme_by_name(name);
     if (!theme) theme = theme_auto(system_dark);
