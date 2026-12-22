@@ -7,6 +7,7 @@
  * that was active before it (including a heading's colour).
  */
 #include "render.h"
+#include "frontmatter.h"
 #include "theme.h"
 #include "preprocess.h"
 #include "highlight.h"
@@ -113,6 +114,7 @@ typedef struct {
     int           nls;
     const int    *map;       /* pp-line -> source-line (0-based), or NULL */
     int           nmap;
+    int    skipped;          /* source lines above the parsed text (frontmatter) */
     int    cur_src;          /* 1-based source line of the latest text, or 0 */
     int    line_src;         /* source line tagged onto the pending Doc line, or 0 */
     int    code_line_src;    /* source line of the next code-block line to emit */
@@ -154,7 +156,7 @@ static int src_line_at(R *r, const char *t) {
         if (r->ls[mid] <= off) { ppl = mid; lo = mid + 1; } else hi = mid - 1;
     }
     int src = (ppl < r->nmap) ? r->map[ppl] : ppl;
-    return src + 1;
+    return r->skipped + src + 1;
 }
 
 /* Save / restore the current inline style around a nested span or block. */
@@ -820,6 +822,26 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
 
 /* ---- entry / teardown ----------------------------------------------------- */
 
+/* Show the lines of a frontmatter block of `fm` bytes as written, muted, and count
+ * them so the text below keeps its source lines. */
+static void frontmatter(R *r, const char *src, size_t fm) {
+    Style st; memset(&st, 0, sizeof st);
+    st.has_fg = 1; st.fg = quote_fg(r->theme); st.dim = 1;
+    size_t pos = 0, n;
+    const char *s;
+    for (int line = 2; (s = frontmatter_line(src, fm, &pos, &n)); line++)
+        do {
+            size_t cut = frontmatter_cut(s, n, r->width);
+            if (cut) runs_push(&r->line, &r->line_n, &r->line_cap, s, cut, st);
+            r->line_cols = u8_width(s, cut);
+            r->line_src = line;
+            line_commit(r);
+            s += cut; n -= cut;
+        } while (n > 0);
+    line_commit(r);                /* blank line before the note */
+    for (size_t i = 0; i < fm; i++) r->skipped += src[i] == '\n';
+}
+
 /* render_doc with basedir = NULL; see render.h. */
 Doc *render_doc(const char *src, size_t len, int width, int dark) {
     return render_doc_at(src, len, width, dark, NULL);
@@ -844,6 +866,10 @@ Doc *render_doc_themed(const char *src, size_t len, int width,
     r.width = doc->width;
     r.theme = theme;
     r.basedir = basedir;
+
+    size_t fm = frontmatter_len(src, len);
+    if (fm) frontmatter(&r, src, fm);
+    src += fm; len -= fm;
 
     MD_PARSER parser;
     memset(&parser, 0, sizeof parser);

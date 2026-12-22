@@ -83,6 +83,9 @@ disabled) and says so on stderr; to keep it on, install the profile once:
 | `Ctrl-C` | quit; refuses with unsaved edits | | |
 | `Ctrl-S` | save | `:w` `:wq` `:x` `:q` `:q!` | write / quit (vi-style) |
 
+**Frontmatter**: the YAML block between `---` lines at the top of a note shows as
+dimmed lines, one per field, in the reader, the preview and exports.
+
 **Fuzzy file switcher** (`Ctrl-P`): type to filter every file in the vault by a
 subsequence match (ranked best-first), `↑`/`↓` or `Ctrl-N`/`Ctrl-P` to move,
 `Enter` to open, `Esc` to close.

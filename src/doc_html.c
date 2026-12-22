@@ -11,6 +11,7 @@
  * JavaScript and no external assets.
  */
 #include "doc_html.h"
+#include "frontmatter.h"
 #include "render.h"
 #include "highlight.h"
 
@@ -383,7 +384,9 @@ static void emit_style(SB *o, const Theme *t) {
 
     hexcolor(hx, t->quote);
     snprintf(buf, sizeof buf,
-        "blockquote{border-left:3px solid %s;margin:1rem 0;padding:.2rem 1rem;color:%s;opacity:.9;}\n", hx, hx);
+        "blockquote{border-left:3px solid %s;margin:1rem 0;padding:.2rem 1rem;color:%s;opacity:.9;}\n"
+        "pre.frontmatter{background:none;padding:0;color:%s;opacity:.8;font-size:.85em;white-space:pre-wrap;}\n",
+        hx, hx, hx);
     sb_puts(o, buf);
     hexcolor(hx, t->rule);
     snprintf(buf, sizeof buf, "hr{border:none;border-top:1px solid %s;margin:1.5rem 0;}\n", hx);
@@ -424,6 +427,15 @@ char *md_to_html(const char *src, size_t len, const Theme *theme, const char *ti
     parser.enter_span  = cb_enter_span;
     parser.leave_span  = cb_leave_span;
     parser.text        = cb_text;
+
+    size_t fm = frontmatter_len(src, len), pos = 0, n;
+    if (fm) {                                          /* shown as written, not parsed */
+        const char *s;
+        sb_puts(&c.out, "<pre class=\"frontmatter\">");
+        while ((s = frontmatter_line(src, fm, &pos, &n))) { sb_esc_text(&c.out, s, n); sb_puts(&c.out, "\n"); }
+        sb_puts(&c.out, "</pre>\n");
+        src += fm; len -= fm;
+    }
 
     if (md_parse(src, (MD_SIZE)len, &parser, &c) != 0) {
         free(c.out.data); free(c.code.data);

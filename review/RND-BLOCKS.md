@@ -10,6 +10,10 @@ intent: owner
 
 I open a real note, one an agent wrote for me, and read it. I look first at whether I can read it without thinking about Markdown: titles stand out, lists nest, paragraphs wrap inside the window, and no stars or hashes are left over. Then I try the sloppy things I type, like a space before the closing stars or dashes under a line of text. I reject it at once if a word, a space or a line of my note disappears or changes, because then I am not reading what is in the file. Consecutive lines joining into one paragraph is normal Markdown. I don't care about matching every CommonMark corner case, or about the exact glyph used for a bullet.
 
+> Added on 2026-12-22 at Luca's word:
+
+The frontmatter shows as dimmed lines, one per field.
+
 Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; commits `027334e` and `49fe98c` (tolerant Markdown), `26f9ba6` (heading chip); memory/status.md, Open.
 
 ## Checks
@@ -26,5 +30,7 @@ Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; 
 - RND-BLOCKS-8  A bold span closed after a space renders bold with its words joined, and text over a stray `---` stays a plain paragraph followed by a rule. ("the sloppy things I type")
 - RND-BLOCKS-9  Piped input renders byte-for-byte like the same file, and `glance` with piped stdin renders like `glance-render`.
 - RND-BLOCKS-10  Dark, light and `--theme nord` output differ in colour only: the visible text is identical.
+- RND-BLOCKS-13  The YAML block at the top shows each of its lines as written and muted, indentation and `#` comments included, without its `---` fences; a line longer than the width wraps and loses nothing. ("dimmed lines, one per field")
+- RND-BLOCKS-14  A note that opens with a rule, or whose `---` is never closed, is read as Markdown.
 - RND-BLOCKS-11 [gap]  Two bold code spans on one line keep the spaces and words between them. ("a space or a line of my note disappears")
 - RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.

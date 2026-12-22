@@ -72,6 +72,11 @@ def run(t):
             and all(s in kept.err for s in ("a.png (remote)", "gone.png (not found)", "secret.png (not an image)"))
             and "R0lG" not in kept.err)
 
+    md = "# T\n\na\n\n---\n\nb\n"
+    plain_body = t.render("--html", stdin=md).out.split("<main>\n")[1]
+    front = t.render("--html", stdin="---\ntitle: a <b> & c\ntags:\n  - x\n---\n" + md).out.split("<main>\n")[1]
+    t.check("RND-HTML-12", front == '<pre class="frontmatter">title: a &lt;b&gt; &amp; c\ntags:\n  - x\n</pre>\n' + plain_body)
+
     missing = t.glance("--export", t.dir / "nope.md", code=None)
     t.check("RND-HTML-7", missing.code == 1 and not (t.dir / "nope.html").exists()
             and t.render("--html", t.dir / "nope.md", code=None).code == 1)

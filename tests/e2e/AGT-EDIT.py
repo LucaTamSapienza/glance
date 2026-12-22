@@ -109,6 +109,14 @@ def run(t):
             ok = ok and r.code == 0 and sib.read() == text.replace("\nold\n", "\nnew\n")
     t.check("AGT-EDIT-15", ok)
 
+    top = "---\n# Tasks\nTasks: 1\n---\n\n"
+    fronted = t.note("fronted.md", top + "# T\n\n## Tasks\n\nold\n\n## End\n\nend\n")
+    r = t.glance("--edit", fronted, "replace", "Tasks", "new", code=None)
+    r2 = t.glance("--edit", fronted, "append", "Tasks: 1", "x", code=None)
+    t.check("AGT-EDIT-16", r.code == 0 and r2.code == 1
+            and fronted.read() == top + "# T\n\n## Tasks\n\nnew\n\n## End\n\nend\n"
+            and [h["title"] for h in t.glance("--outline", fronted).json()] == ["T", "Tasks", "End"])
+
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)

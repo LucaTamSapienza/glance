@@ -30,4 +30,5 @@ Basis: STRATEGY.md "One renderer" (the person and the agent cannot see different
 - RND-HTML-8 [manual]  `glance --export F OUT.pdf` writes a valid PDF when a converter (Chrome, wkhtmltopdf or weasyprint) is installed; it needs a converter and can take seconds.
 - RND-HTML-10  A local image is inside the page as a `data:` URI holding the file's exact bytes, written as Markdown or as a raw `<img>`, with a space or `&` in its name, its path taken from the note's folder; its other attributes stay. ("The page carries its images inside it")
 - RND-HTML-11  A remote or missing image, or a file that is not an image whatever its name says, keeps its URL, is named on stderr, and the export still succeeds.
+- RND-HTML-12  The frontmatter comes first in the page, one line per field, escaped and muted, and the text below renders as it does without it. ("It should be the same document")
 - RND-HTML-9 [gap]  The sloppy Markdown the terminal repairs means the same in the page: text over `---` stays a paragraph and `**bold **` is bold. ("a construct means one thing in the terminal and another in the page")

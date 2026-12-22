@@ -1,5 +1,6 @@
 /* edit.c — surgical edits on raw Markdown source (see edit.h). */
 #include "edit.h"
+#include "frontmatter.h"
 #include "render.h"
 #include "section.h"   /* section_title_matches */
 #include "toc.h"
@@ -190,7 +191,9 @@ static void scan_heads(const char *src, const Ln *L, int nline, const char *anch
     int fence = 0, flen = 0; char fch = 0;
     const char *html = NULL;                           /* what ends the open HTML block */
     char title[512];
+    size_t fm = nline ? frontmatter_len(src, L[nline-1].off + L[nline-1].full) : 0;
     for (int i = 0; i < nline; i++) {
+        if (L[i].off < fm) continue;                   /* `key: x` over the closing --- */
         const char *s = src + L[i].off; size_t cl = L[i].clen;
         char fc; int frl, finfo;
         if (!html && fence_line(s, cl, &fc, &frl, &finfo)) {
