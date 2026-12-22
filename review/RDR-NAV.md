@@ -14,13 +14,16 @@ Basis: STRATEGY.md (Obsidian covers the full GUI; the folder is the vault); memo
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest). [gap] marks behaviour the judgment asks for and glance does not have yet.
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill.
 
-- RDR-NAV-1 [manual]  Enter on a `[[wikilink]]` opens the note found by name anywhere in the vault.
-- RDR-NAV-2 [manual]  `-` and `Ctrl-O` return to the previous note with the cursor where I left it, repeatedly. ("I am back on the same line")
-- RDR-NAV-3 [manual]  Enter on a link to a missing note leaves me in the current note and says the link is dead. ("A dead link should tell me it is dead")
-- RDR-NAV-4 [manual]  `b` lists the linking notes by file name and Enter opens one; with none, the status bar says there are no backlinks.
-- RDR-NAV-5 [manual]  `Ctrl-G` shows inbound notes on the left and outbound on the right; `Space` re-centres.
-- RDR-NAV-6 [manual]  `Ctrl-P` filters by a subsequence (typing `rdme` finds `README.md`), ranks the best match first, Enter opens it and `Esc` closes.
-- RDR-NAV-7 [manual]  Enter on an `http` link hands it to the system browser.
-- RDR-NAV-8 [manual]  Enter on a link with unsaved edits does not throw them away. ("moving away throws out unsaved text")
+- RDR-NAV-1  Enter on a `[[wikilink]]` opens the note found by name anywhere in the vault.
+- RDR-NAV-2  `-` and `Ctrl-O` return to the previous note with the cursor where I left it, repeatedly. ("I am back on the same line")
+- RDR-NAV-3  Enter on a link to a missing note leaves me in the current note and says the link is dead. ("A dead link should tell me it is dead")
+- RDR-NAV-4  `b` lists the linking notes by file name and Enter opens one; with none, the status bar says there are no backlinks.
+- RDR-NAV-5  `Ctrl-G` shows inbound notes on the left and outbound on the right; `Space` re-centres.
+- RDR-NAV-6  `Ctrl-P` filters by a subsequence (typing `rdme` finds `README.md`), ranks the best match first, Enter opens it and `Esc` closes.
+- RDR-NAV-7  Enter on an `http` link hands it to the system browser.
+- RDR-NAV-8  Enter on a link with unsaved edits does not throw them away. ("moving away throws out unsaved text")
+- RDR-NAV-9  A link with `#heading`, with `%20`, or written as `[[folder/note]]` from the vault root opens that very note, also when another folder has one with the same name. ("a link opens the wrong note")
+- RDR-NAV-10  After more jumps than the history holds, going back still returns through the latest notes; one deleted meanwhile is skipped with a message. ("going back loses my place")
+- RDR-NAV-11  With more backlinks than rows, the selected one stays visible in the panel and in the graph.

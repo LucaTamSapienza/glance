@@ -75,8 +75,8 @@ typedef struct {
     TOC    toc;
     int    toc_sel;              /* selected TOC entry */
     char  *path;                 /* current file (owned), or NULL for stdin */
-    char  *back[64];             /* navigation back-stack of file paths (owned) */
-    int    nback;
+    struct { char *path; int line, col, top; } back[64];   /* where Enter left each note, */
+    int    nback;                                          /* oldest first (paths owned) */
     Watch  watch;                /* file watcher for the current file's dir */
     int    wfd;                  /* watcher kqueue fd, or -1 */
     Feed   feed;                 /* paces the terminal's input (see tty_feed.h) */
@@ -1491,15 +1491,6 @@ static void set_title(App *a, const char *path) {
     snprintf(a->title, sizeof a->title, "%s", basename(tmp));
 }
 
-/* Resolve `rel` against the directory of `base`; returns an owned path. */
-static char *resolve_path(const char *base, const char *rel) {
-    if (rel[0] == '/' || !base) return strdup(rel);
-    char tmp[1024], out[2048];
-    snprintf(tmp, sizeof tmp, "%s", base);
-    snprintf(out, sizeof out, "%s/%s", dirname(tmp), rel);
-    return strdup(out);
-}
-
 /* Point the file watcher at the current file's directory. */
 static void rewatch(App *a) {
     watch_close(&a->watch);
@@ -1534,49 +1525,82 @@ static int is_external(const char *u) {
            strncmp(u, "mailto:", 7) == 0 || strncmp(u, "ftp://", 6) == 0;
 }
 
-/* Load `full` into the app, pushing the current file onto the back-stack. */
+/* Load `full` into the app, pushing the current file and place onto the back-stack; a
+ * full stack forgets its oldest entry. */
 static void navigate_to(App *a, const char *full) {
     char *cur = a->path ? strdup(a->path) : NULL;
-    if (load_into(a, full) == 0) {
-        if (cur && a->nback < 64) a->back[a->nback++] = cur; else free(cur);
-        snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
-    } else {
-        free(cur);
+    int line = a->rcur_line, col = a->rcur_col, top = a->top, max = (int)(sizeof a->back / sizeof *a->back);
+    if (load_into(a, full) != 0) { free(cur); return; }
+    if (cur && a->nback == max) {
+        free(a->back[0].path);
+        memmove(a->back, a->back + 1, (size_t)--a->nback * sizeof *a->back);
     }
+    if (cur) {
+        a->back[a->nback].path = cur; a->back[a->nback].top = top;
+        a->back[a->nback].line = line; a->back[a->nback++].col = col;
+    }
+    snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
 }
 
-/* Follow a link: external URLs open in the browser; a relative .md path resolves
- * against the current file; a bare [[wikilink]] name is searched across the
- * whole vault (recursively) — the way Obsidian resolves links. */
+/* The path of the note that link target `u` names, owned, or NULL when there is none. A
+ * bare name is looked up across the vault. A path is taken from the current note's
+ * folder, as written and then with %XX decoded; without ".md" it is a wikilink, which
+ * Obsidian writes from the vault's root, so it is tried from there too. */
+static char *link_path(App *a, const char *u) {
+    size_t n = strcspn(u, "#");                 /* note.md#heading addresses the note */
+    char name[4096], dir[4096], root[4096];
+    if (n == 0 || n + 4 > sizeof name) return NULL;
+    vault_root(a->path, root, sizeof root);
+    for (int decode = 0; decode < 2; decode++) {
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned hex;
+            if (decode && u[i] == '%' && i + 2 < n && isxdigit((unsigned char)u[i + 1]) &&
+                isxdigit((unsigned char)u[i + 2]) && sscanf(u + i + 1, "%2x", &hex) == 1 && hex) {
+                name[k++] = (char)hex; i += 2;
+            } else name[k++] = u[i];
+        }
+        name[k] = '\0';
+        int is_md = k > 3 && strcasecmp(name + k - 3, ".md") == 0;
+        char *full = NULL;
+        if (!is_md && !strchr(name, '/')) full = vault_find(root, name);
+        else {
+            if (!is_md) strcpy(name + k, ".md");
+            const char *from[] = { doc_dir(a, dir, sizeof dir), is_md ? NULL : root };
+            for (int i = 0; i < 2 && from[i] && !full; i++) {
+                full = path_resolve(from[i], name);
+                if (full && access(full, F_OK) != 0) { free(full); full = NULL; }
+            }
+        }
+        if (full || !memchr(u, '%', n)) return full;
+    }
+    return NULL;
+}
+
+/* Follow a link: external URLs open in the browser, anything else is a note. */
 static void open_link_target(App *a, const char *u) {
     if (is_external(u)) { snprintf(a->msg, sizeof a->msg, open_url(u) == 0 ? "opening %s" : "can't open %s", u); return; }
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "can't follow links from stdin"); return; }
     if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
-
-    size_t ul = strlen(u);
-    int is_md = ul > 3 && strcasecmp(u + ul - 3, ".md") == 0;
-    if (strchr(u, '/') || is_md) {                 /* a path: resolve relatively */
-        char file[1024];
-        snprintf(file, sizeof file, is_md ? "%s" : "%s.md", u);
-        char *full = resolve_path(a->path, file);
-        navigate_to(a, full);
-        free(full);
-    } else {                                        /* a wikilink name: vault-wide */
-        char root[4096]; vault_root(a->path, root, sizeof root);
-        char *full = vault_find(root, u);
-        if (!full) { snprintf(a->msg, sizeof a->msg, "not found in vault: [[%s]]", u); return; }
-        navigate_to(a, full);
-        free(full);
-    }
+    char *full = link_path(a, u);
+    if (full) navigate_to(a, full);
+    else snprintf(a->msg, sizeof a->msg, "dead link, no such note: %s", u);
+    free(full);
 }
 
-/* Return to the previously viewed file. */
+/* Return to the previously viewed file, at the place it was left. One that is gone is
+ * dropped, so the next press goes further back. */
 static void go_back(App *a) {
     if (a->nback == 0) { snprintf(a->msg, sizeof a->msg, "no file to go back to"); return; }
     if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return; }
-    char *prev = a->back[--a->nback];
-    if (load_into(a, prev) == 0) snprintf(a->msg, sizeof a->msg, "← %s", a->title);
-    free(prev);
+    int i = --a->nback;
+    if (load_into(a, a->back[i].path) == 0) {
+        a->rcur_line = a->back[i].line; a->rcur_col = a->rcur_goal = a->back[i].col;
+        a->top = a->back[i].top;
+        reader_clamp_cursor(a);
+        snprintf(a->msg, sizeof a->msg, "← %s", a->title);
+    }
+    free(a->back[i].path);
 }
 
 /* Scan the whole vault (recursively) for .md files that link to the current
@@ -2336,7 +2360,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     shutdown_tui();
     feed_close(&a.feed);
     for (int i = 0; i < a.nbl; i++) free(a.bl[i]);
-    for (int i = 0; i < a.nback; i++) free(a.back[i]);
+    for (int i = 0; i < a.nback; i++) free(a.back[i].path);
     graph_free(&a.graph);
     vfiles_free(&a.fuzzy_files);
     free(a.fuzzy_filt);
