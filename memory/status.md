@@ -93,7 +93,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
 - **Other gaps in the review notes** (`make test` lists every `[gap]` check): `vault_context` on a missing folder answers an empty success (AGT-MCP-10); a TOC jump lands on the last row (RDR-TOC-6).
-- **Live reload misses in-place writes on macOS (found 2026-12-21):** kqueue watches the folder, which changes on a rename but not when a program rewrites the file in place (`echo > note.md`, many agents); inotify on Linux sees both.
 - **Bold around inline code loses spaces (found 2026-12-21):** ``**`-`** (or x) and **`b`**`` renders as `-(or x) and**b**`. preprocess.c tightens each code-free segment alone, so the closing `**` of one span pairs with the opening `**` of the next.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent

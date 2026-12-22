@@ -111,3 +111,7 @@ Linux: it caught a leak in `json_test.c` that macOS never could.
 ## A line number good enough for the cursor is not good enough for a write
 
 On 2026-12-21 `--edit` started finding headings through `Line.source_line`, which render.c fills to place the Reader cursor. A heading starting with an entity (`### &amp;`) had no line of its own and inherited its parent's, so `replace` deleted the parent's other sections. A comparison of 652 edits against the old build had passed, because no document held such a heading; the Codex review found it. `edit.c` now writes only to a line that is a heading of the same level and that no other heading claims, and refuses otherwise. What proved it was random documents whose right result was known beforehand, not a comparison between builds.
+
+## Rewriting a file in place empties it first
+
+On 2026-12-22 live reload on macOS learned to see in-place writes (kqueue reports them only on the file itself, not on its folder, so `fswatch.c` watches both and looks the file up again after each event). Reading at the first event is a trap: `open(path, "w")` empties the note before the new text arrives, so the view would flash blank and the reader would land at the top. `watch_drain` waits for a 40 ms pause, up to 320 ms.
