@@ -1,7 +1,7 @@
 /* edit.c — surgical edits on raw Markdown source (see edit.h). */
 #include "edit.h"
 #include "frontmatter.h"
-#include "section.h"   /* section_matches */
+#include "heading.h"
 #include "source.h"
 
 #include <limits.h>
@@ -102,19 +102,6 @@ static int blank_src(const char *s, size_t n) {
     return 1;
 }
 
-/* Which headings match the anchor. A match by text outranks matches by slug only. */
-static void match_heads(const Head *h, int n, const char *anchor, EditMatch *m, int *target) {
-    int best = 0;
-    for (int i = 0; i < n; i++) {
-        int how = section_matches(h[i].title, h[i].raw, anchor);
-        if (how > best) { best = how; m->n = 0; }
-        if (!how || how < best) continue;
-        if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = h[i].line;
-        m->n++;
-        *target = i;
-    }
-}
-
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
                    size_t *out_len, EditMatch *m) {
     int nline, t = -1;
@@ -124,7 +111,7 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     src += bom; len -= bom;
     Source in;
     int bad = source_open(&in, src, len);
-    if (!bad) match_heads(in.head, in.nhead, anchor, m, &t);
+    if (!bad) m->n = heads_match(in.head, in.nhead, anchor, &t, 1);
     if (m->n == 1 && in.head[t].depth) { m->n = 0; m->why = "heading is inside a quote or a list"; }
     if (bad) m->why = "out of memory";
     int target = 0, tspan = 0, end = 0;    /* the section, in source lines from 0 */

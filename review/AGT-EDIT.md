@@ -25,7 +25,7 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-9  A heading underlined with `===` ends the section above it: appended text lands before it.
 - AGT-EDIT-10  `--set-frontmatter` creates a block when none exists, updates a key in place without duplicating it, and quotes a value containing a colon.
 - AGT-EDIT-11  `--set-frontmatter` with a newline in the value exits 1 and leaves the file byte-identical.
-- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears (also with CRLF line endings, as a link, underlined with `===` or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
+- AGT-EDIT-12  An edit naming a heading that appears twice exits 1, reports the lines where it appears and a name for each (also with CRLF line endings, as a link, underlined with `===` or in a quote) and leaves the file byte-identical. ("picks for me when my request was ambiguous")
 - AGT-EDIT-13  An unknown operation exits non-zero and leaves the file byte-identical. ("an operation it doesn't know")
 - AGT-EDIT-14  A heading inside an HTML comment, underlined ones included, which no reader sees, neither matches nor makes the visible one ambiguous.
 - AGT-EDIT-16  With frontmatter on top, an edit lands in the named section, the block stays byte-identical, and neither its comments nor its last field count as headings.
@@ -47,3 +47,6 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-31  An edit leaves the next heading whole when it is underlined with `===` and starts or ends with something that shows no text of its own: a picture, a link broken over two lines.
 - AGT-EDIT-32  Such a heading is edited by its own name, as shown or as typed, and only its own section changes.
 - AGT-EDIT-33  A pipe, or a note's or pipe's name with a slash after it, is refused at once instead of being waited for.
+- AGT-EDIT-60  Of several headings with the same text, `Parent > Child` edits that one, and `Title @LINE` one of two under the same parent; everything else stays byte-identical. ("in the section I named, and everything else untouched")
+- AGT-EDIT-61  A path or a line that fits several headings or none is refused and leaves the file byte-identical, so a line number that is out of date edits nothing. ("picks for me when my request was ambiguous")
+- AGT-EDIT-62  A heading whose own text holds ` > ` is edited by that text, not taken for a path.

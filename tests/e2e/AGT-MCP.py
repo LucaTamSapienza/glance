@@ -186,3 +186,17 @@ def run(t):
     ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
     unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))
     t.check("AGT-MCP-25", unsaid.code == 2 and not unsaid.out and "--root DIR" in unsaid.err and said.code == 0 and '"result"' in said.out)
+
+    # What a name means, and the refusal when it means several things, is the command line's answer.
+    t.note("twins/a/status.md", "# S\n\n## Now\n\n### Open\n\none\n\n## Then\n\n### Open\n\ntwo\n")
+    t.note("twins/b/status.md", "# S\n\n[[status]]\n")
+    twins, one = str(t.dir / "twins"), str(t.dir / "twins/a/status.md")
+    pairs = [(("vault_backlinks", dict(dir=twins, note=n)), ("--backlinks", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_neighbors", dict(dir=twins, note=n)), ("--neighbors", n, twins)) for n in ("status", "b/status")]
+    pairs += [(("vault_section", dict(file=one, heading=h)), ("--section", "%s#%s" % (one, h))) for h in ("Open", "Then > Open")]
+    got = answers(*[call(i, tool, **a) for i, ((tool, a), _) in enumerate(pairs)])
+    cli = [t.glance(*argv, code=None) for _, argv in pairs]
+    before = open(one).read()
+    edits = answers(*[call(h, "vault_edit", file=one, heading=h, op="replace", text="new") for h in ("Open", "Then > Open")])
+    t.check("AGT-MCP-40", all(got[i] == (r.code == 1, r.out) for i, r in enumerate(cli)) and [r.code for r in cli] == [1, 0] * 3
+            and edits["Open"][0] and not edits["Then > Open"][0] and open(one).read().rstrip() == before.replace("two", "new").rstrip(), got)

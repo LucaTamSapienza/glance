@@ -71,3 +71,16 @@ def run(t):
     start = time.time()
     rep = t.glance("--doctor", t.dir / "many").json()
     t.check("AGT-DOCTOR-10", time.time() - start < 4 and rep["summary"]["notes"] == 500 and note(rep, "d0/n0.md")["inbound"] == 9)
+
+    # A shared name is a fact worth a look, not a problem: the link works. One whose folders are wrong does not.
+    for name, text in {"a/status": "[[index]]", "b/status": "[[status]] [[index]]", "index": "[[status]] [[status]] [[a/status]] [[b/status]]"}.items():
+        t.note("s/%s.md" % name, "# N\n\n%s\n" % text)
+    r = t.glance("--doctor", t.dir / "s", code=None)
+    rep = r.json()
+    t.check("AGT-DOCTOR-30", r.code == 0 and rep["summary"]["clean"] is True and rep["summary"].get("ambiguous") == 1
+            and note(rep, "index.md").get("ambiguous") == [{"link": "status", "notes": 2, "leads_to": "a/status.md"}]
+            and all(n["flags"] == [] for n in rep["notes"]) and "ambiguous" not in note(rep, "b/status.md"))
+    t.note("s/index.md", "# N\n\n[[old/status]] [moved](old/one.md) [[a/status]] [[b/status]] [[one]]\n")
+    t.note("s/c/one.md", "# One\n\n[[index]]\n")
+    r = t.glance("--doctor", t.dir / "s", code=None)
+    t.check("AGT-DOCTOR-31", r.code == 2 and note(r.json(), "index.md")["dangling"] == ["old/status"])

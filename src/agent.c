@@ -1,5 +1,6 @@
 /* agent.c — JSON exports of Markdown structure for tools and agents. */
 #include "agent.h"
+#include "ambiguous.h"
 #include "render.h"
 #include "toc.h"
 #include "section.h"
@@ -73,8 +74,7 @@ static void json_str_to(FILE *f, const char *s) {
     fputc('"', f);
 }
 
-/* Print s as a JSON string literal. */
-static void json_str(const char *s) { json_str_to(stdout, s); }
+void json_str(const char *s) { json_str_to(stdout, s); }
 
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
     Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
@@ -111,9 +111,10 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
 
 void agent_outline(const char *src, size_t len) { agent_outline_ex(src, len, 0, 0); }
 
-void agent_section(const char *src, size_t len, const char *anchor) {
+int agent_section(const char *src, size_t len, const char *anchor) {
     Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
     Section s = section_find(d, anchor);
+    if (s.found > 1) { doc_free(d); return ambiguous_heading(src, len, anchor); }
 
     printf("{\"anchor\":");
     json_str(anchor ? anchor : "");
@@ -135,6 +136,7 @@ void agent_section(const char *src, size_t len, const char *anchor) {
     }
     puts("}");
     doc_free(d);
+    return 0;
 }
 
 void agent_links(const char *src, size_t len) {
@@ -185,12 +187,15 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
     Graph g;
     graph_build(dir, &g);
     if (g.cut) { graph_free(&g); return too_large(); }
-    int start = graph_find(&g, note);
+    int same[AMBIGUOUS_SHOWN], named = graph_named(&g, note, same, AMBIGUOUS_SHOWN), start = same[0];
+    if (named > 1) { ambiguous_note(&g, note, same, named); graph_free(&g); return 1; }
 
     printf("{\"note\":");
     json_str(note);
-    if (start < 0) { puts(",\"found\":false,\"neighbors\":[]}"); graph_free(&g); return 0; }
-    printf(",\"found\":true,\"depth\":%d,\"neighbors\":[", depth);
+    if (!named) { puts(",\"found\":false,\"neighbors\":[]}"); graph_free(&g); return 0; }
+    fputs(",\"found\":true,\"resolved\":", stdout);
+    json_str(g.node[start]);
+    printf(",\"depth\":%d,\"neighbors\":[", depth);
 
     int n = g.nn ? g.nn : 1;
     int *dist    = malloc((size_t)n * sizeof(int));
@@ -261,13 +266,14 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
     Graph g;
     graph_build(dir, &g);
     if (g.cut) { graph_free(&g); return too_large(); }
-    /* A bare name stands for every note called that; one with a folder for one note. A
-     * name no note has can still be linked to: those links are listed, found or not. */
-    int target = graph_find(&g, note), any = !strchr(note, '/');
+    int same[AMBIGUOUS_SHOWN], named = graph_named(&g, note, same, AMBIGUOUS_SHOWN), target = named ? same[0] : -1;
+    if (named > 1) { ambiguous_note(&g, note, same, named); graph_free(&g); return 1; }
 
     printf("{\"note\":");
     json_str(note);
-    printf(",\"found\":%s,\"backlinks\":[", target >= 0 ? "true" : "false");
+    printf(",\"found\":%s", named ? "true" : "false");
+    if (named) { fputs(",\"resolved\":", stdout); json_str(g.node[target]); }
+    fputs(",\"backlinks\":[", stdout);
     int first = 1;
     for (int k = 0; k < g.nn; k++) {
         size_t len;
@@ -278,9 +284,9 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
         vault_links(src, len, &l);
         int hit = -1;
         for (int i = 0; i < l.n && hit < 0; i++) {
-            int to = graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
-            if (target < 0 ? vault_match(l.v[i].target, note)
-                           : to == target || (any && to >= 0 && vault_match(g.node[to], note))) hit = i;
+            /* a name no note has can still be linked to: those links are listed */
+            int to = graph_resolve(&g, k, l.v[i].target, NULL);
+            if (named ? to == target : to < 0 && graph_same_name(l.v[i].target, note)) hit = i;
         }
 
         if (hit >= 0) {
@@ -346,7 +352,7 @@ int agent_doctor(const char *dir, long now) {
     if (why) return why == 2 ? too_large() : no_vault();
 
     int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
-        unreadable = 0;
+        unreadable = 0, unclear = 0;
     printf("{\"vault\":");
     json_str(dir);
     printf(",\"notes\":[");
@@ -372,7 +378,16 @@ int agent_doctor(const char *dir, long now) {
             if (d) putchar(',');
             json_str(dn->dangling[d]);
         }
-        printf("],\"flags\":[");
+        putchar(']');
+        for (int d = 0; d < dn->nunclear; d++) {   /* a fact and no flag: the link does work */
+            printf("%s{\"link\":", d ? "," : ",\"ambiguous\":[");
+            json_str(dn->unclear[d].link);
+            printf(",\"notes\":%d,\"leads_to\":", dn->unclear[d].notes);
+            json_str(dn->unclear[d].leads_to);
+            fputs(d == dn->nunclear - 1 ? "}]" : "}", stdout);
+        }
+        unclear += dn->nunclear;
+        printf(",\"flags\":[");
         int nf = 0;
         if (dn->unreadable)   printf("%s\"unreadable\"", nf++ ? "," : "");
         if (is_over)          printf("%s\"oversized\"", nf++ ? "," : "");
@@ -384,8 +399,8 @@ int agent_doctor(const char *dir, long now) {
     int clean = !(oversized || stale || orphans || with_dangling || with_todos ||
                   unreadable);
     printf("],\"summary\":{\"notes\":%d,\"oversized\":%d,\"stale\":%d,\"orphans\":%d,"
-           "\"dangling\":%d,\"todos\":%d,\"unreadable\":%d,\"clean\":%s},\"ok\":true}\n",
-           rep.n, oversized, stale, orphans, with_dangling, with_todos, unreadable,
+           "\"dangling\":%d,\"todos\":%d,\"unreadable\":%d,\"ambiguous\":%d,\"clean\":%s},\"ok\":true}\n",
+           rep.n, oversized, stale, orphans, with_dangling, with_todos, unreadable, unclear,
            clean ? "true" : "false");
 
     doctor_free(&rep);
@@ -903,13 +918,9 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     size_t len = 0;
     char *out = edit_section(n.src, n.len, anchor, (EditOp)op, text ? text : "", &len, &m);
     int saved = out && atomic_write(n.path, out, len) == 0;
+    if (m.n > 1) ambiguous_heading(n.src, n.len, anchor);
     note_close(&n);
-    if (m.n > 1) {
-        printf("{\"ok\":false,\"error\":\"heading is ambiguous\",\"matches\":%d,\"lines\":[", m.n);
-        for (int i = 0; i < m.n && i < EDIT_MATCH_LINES; i++) printf("%s%d", i ? "," : "", m.lines[i]);
-        puts("]}");
-        return 1;
-    }
+    if (m.n > 1) return 1;
     if (!out) return no_edit(m.why);
     if (!saved) { free(out); return no_edit("write failed"); }
 

@@ -36,3 +36,9 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-20  A heading in a quote or a list item is listed by its text alone and does not end the section around it, its own section ends with the quote or item, and a heading without text ends a section. ("It must be that thing and nothing else")
 - AGT-READS-21  A picture in a section costs its one line: no blank room for a drawing nobody sees, and the same answer whether the file is there or not. ("It must be that thing and nothing else")
 - AGT-READS-22 [manual]  A folder with more than 100,000 notes or a million entries (`glance --graph ~`) is refused within seconds with a reason, instead of an answer that leaves notes out. ("a mistake looks like an empty result")
+- AGT-READS-40  A link by a name that several notes have leads to the one in its own folder, else to the nearest, the same on every disk; one with a folder leads there, or to the only note of that name.
+- AGT-READS-41  `--neighbors` and `--backlinks` refuse a name that several notes have, with their number and the paths of at most 20; each path works and `resolved` says which note was used; a name with the wrong folder is not found. ("It must be that thing and nothing else")
+- AGT-READS-42  `--section` refuses a heading that appears several times, with its lines and a name for each that returns that section alone: `Parent > Child`, or `Title @LINE` for two under one parent. ("It must be that thing and nothing else")
+- AGT-READS-43  A heading whose own text holds ` > ` or ` @7` is found by that text, and a path may go through one.
+- AGT-READS-44  A link that leads out of the vault (`../log.md` at its root) is no link to a note of that name inside.
+- AGT-READS-45  A note with 2,000 headings that all look like paths is still answered in under 5 seconds, with at most 20 candidates.

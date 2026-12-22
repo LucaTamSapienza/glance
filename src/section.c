@@ -1,6 +1,7 @@
 /* section.c — extract a heading's subtree from a rendered Doc, by anchor.
  * The headings and where their sections end come from the TOC. */
 #include "section.h"
+#include "heading.h"
 #include "toc.h"
 #include "util.h"
 
@@ -124,14 +125,11 @@ Section section_find(const Doc *d, const char *anchor) {
     if (!anchor || !*anchor) return (Section){ 0, (int)d->nline, 0, 1 };
     Section r = {0, 0, 0, 0};
     TOC t = {0};
+    int hit = 0;
     toc_build(d, &t);
-    int best = 0;                          /* the first by text, else the first by slug */
-    for (int i = 0; i < t.n; i++) {
-        int how = section_matches(t.v[i].title, t.v[i].raw, anchor);
-        if (how <= best) continue;
-        best = how;
-        r = (Section){ t.v[i].line, t.v[i].end, t.v[i].level, 1 };
-    }
+    r.found = heads_match(d->heads, d->nhead, anchor, &hit, 1);
+    for (int i = 0; r.found && i < t.n; i++)
+        if (t.v[i].line == d->heads[hit].row) { r.start = t.v[i].line; r.end = t.v[i].end; r.level = t.v[i].level; }
     toc_free(&t);
     return r;
 }

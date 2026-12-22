@@ -237,8 +237,8 @@ glance --set-frontmatter FILE KEY VALUE
 ```
 
 The heading is matched by text or slug, and headings inside fenced code are
-ignored. A heading that appears twice is refused, with its line numbers, rather
-than guessed. `before` inserts the text immediately above the heading, which is how
+ignored. A heading that appears twice is refused rather than guessed, with a name for
+each one: `"1.2 > Added"` is the `Added` under `1.2`. `--section` takes the same names. `before` inserts the text immediately above the heading, which is how
 to add a new entry to a dated, ordered log.
 
 ## Also a reader for humans

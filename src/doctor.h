@@ -7,6 +7,9 @@
  * This module only measures; judgements (what counts as oversized or stale)
  * belong to the caller (agent.c applies the documented thresholds). */
 
+/* A link whose name several notes have, with no folder to tell them apart. */
+typedef struct { char *link, *leads_to; int notes; } DoctorUnclear;
+
 typedef struct {
     char  *note;        /* path relative to the vault root, owned */
     int    lines;       /* source lines in the note */
@@ -15,6 +18,8 @@ typedef struct {
     int    outbound;    /* distinct notes this note links to (self-links excluded) */
     char **dangling;    /* link targets that resolve to nothing, owned, deduped */
     int    ndangling;
+    DoctorUnclear *unclear;   /* owned, each link once */
+    int    nunclear;
     int    todos;       /* TODO:/TODO(/FIXME markers left in the text (fences skipped) */
     int    unreadable;  /* the note could not be read; other facts are absent */
 } DoctorNote;

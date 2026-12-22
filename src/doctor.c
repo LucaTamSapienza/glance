@@ -37,14 +37,14 @@ static void count_markers(const char *t, size_t size, void *ud) {
         }
 }
 
-/* True if link target `t` in node `from` (as written, possibly "note#heading") leads to
- * something in the vault: a note, or — when the target carries an extension, e.g. an
- * image embed — a file relative to the linking note's directory or to the vault root. */
-static int target_resolves(const char *root, const Graph *g, int from, const char *t, int wiki) {
+/* True if link target `t` in node `from` (as written, possibly "note#heading"), which leads
+ * to no note, still leads to something: the note itself, or — when the target carries an
+ * extension, e.g. an image embed — a file relative to the linking note's directory or to
+ * the vault root. */
+static int leads_to_file(const char *root, const Graph *g, int from, const char *t) {
     char clean[512], decoded[512];
     snprintf(clean, sizeof clean, "%.*s", (int)strcspn(t, "#"), t);
     if (!clean[0]) return 1;             /* a pure in-page anchor */
-    if (graph_resolve(g, from, t, wiki) >= 0) return 1;
     if (!strchr(clean, '.')) return 0;   /* bare note name: the stem search decided */
     struct stat st;
     char path[4096];
@@ -71,6 +71,18 @@ static void push_dangling(DoctorNote *dn, const char *name) {
     dn->dangling = grown;
     dn->dangling[dn->ndangling] = strdup(name);
     if (dn->dangling[dn->ndangling]) dn->ndangling++;
+}
+
+/* Record that link `name` could mean any of `notes` notes, unless that is already known. */
+static void push_unclear(DoctorNote *dn, const char *name, const char *leads_to, int notes) {
+    for (int i = 0; i < dn->nunclear; i++)
+        if (!strcmp(dn->unclear[i].link, name)) return;
+    DoctorUnclear *grown = realloc(dn->unclear, (size_t)(dn->nunclear + 1) * sizeof *grown);
+    if (!grown) return;
+    dn->unclear = grown;
+    DoctorUnclear u = { strdup(name), strdup(leads_to), notes };
+    if (u.link && u.leads_to) dn->unclear[dn->nunclear++] = u;
+    else { free(u.link); free(u.leads_to); }
 }
 
 /* Deterministic report order: sort by note path. */
@@ -128,7 +140,9 @@ int doctor_scan(const char *root, DoctorReport *out) {
                 size_t bn = strlen(base);
                 if (bn < 4 || strcasecmp(base + bn - 3, ".md") != 0) continue;
             }
-            if (!target_resolves(root, &g, i, t, links.v[l].wiki)) push_dangling(dn, t);
+            int same, to = graph_resolve(&g, i, t, &same);
+            if (to >= 0 && same > 1) push_unclear(dn, t, g.node[to], same);
+            if (to < 0 && !leads_to_file(root, &g, i, t)) push_dangling(dn, t);
         }
         vlinks_free(&links);
         free(src);
@@ -157,6 +171,8 @@ void doctor_free(DoctorReport *out) {
         free(out->v[i].note);
         for (int d = 0; d < out->v[i].ndangling; d++) free(out->v[i].dangling[d]);
         free(out->v[i].dangling);
+        for (int u = 0; u < out->v[i].nunclear; u++) { free(out->v[i].unclear[u].link); free(out->v[i].unclear[u].leads_to); }
+        free(out->v[i].unclear);
     }
     free(out->v);
     out->v = NULL;

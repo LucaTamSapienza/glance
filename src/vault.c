@@ -1,4 +1,4 @@
-/* vault.c — extract links from Markdown via md4c (Markdown links + wikilinks). */
+/* vault.c — the files of a vault and the links in them, via md4c (Markdown links + wikilinks). */
 #include "vault.h"
 #include "util.h"
 
@@ -11,16 +11,6 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-void vault_stem(const char *name, char *out, size_t cap) {
-    const char *base = strrchr(name, '/');
-    base = base ? base + 1 : name;
-    snprintf(out, cap, "%s", strstr(name, "://") ? "" : base);   /* a URL names no note */
-    char *hash = strchr(out, '#');   /* [[note#heading]] addresses the note */
-    if (hash) *hash = '\0';
-    size_t n = strlen(out);
-    if (n > 3 && strcasecmp(out + n - 3, ".md") == 0) out[n - 3] = '\0';
-}
 
 int vault_decode(const char *t, char *out, size_t cap) {
     int changed = 0;
@@ -45,55 +35,6 @@ char *vault_read(const char *root, const char *rel, size_t *len) {
     char *s = read_file(f, len);
     fclose(f);
     return s;
-}
-
-/* Copy a note path or link target into out as it is compared: lowercase ASCII, with
- * no "#heading", no ".md", and "." and ".." steps resolved. */
-static void path_key(const char *path, char *out, size_t cap) {
-    size_t o = 0;
-    if (*path == '/') out[o++] = '/';
-    size_t root = o;
-    while (*path && *path != '#') {
-        size_t n = strcspn(path, "/#");
-        if (n == 2 && !strncmp(path, "..", 2)) {
-            while (o > root && out[o-1] != '/') o--;
-            if (o > root) o--;
-        } else if (n && !(n == 1 && *path == '.') && o + n + 2 < cap) {
-            if (o > root) out[o++] = '/';
-            for (size_t i = 0; i < n; i++) out[o++] = (char)(path[i] >= 'A' && path[i] <= 'Z' ? path[i] + 32 : path[i]);
-        }
-        path += n;
-        while (*path == '/') path++;
-    }
-    if (o > 3 && !memcmp(out + o - 3, ".md", 3)) o -= 3;
-    out[o] = '\0';
-}
-
-/* Does `s` end in "/" + `tail`? */
-static int ends_in(const char *s, const char *tail) {
-    size_t n = strlen(s), t = strlen(tail);
-    return n > t && s[n-t-1] == '/' && !strcmp(s + n - t, tail);
-}
-
-int vault_match(const char *rel, const char *name) {
-    char have[256], want[256], a[4096], b[4096];
-    vault_stem(rel, have, sizeof have);
-    vault_stem(name, want, sizeof want);
-    if (!want[0] || strcasecmp(have, want)) return 0;
-    if (!strchr(name, '/')) return 1;             /* a bare name: the first note wins */
-    path_key(rel, a, sizeof a);
-    path_key(name, b, sizeof b);
-    if (!strcmp(a, b)) return 1 << 20;
-    if (ends_in(b, a)) return 3 + (int)strlen(a);    /* a full path: the longest tail */
-    return ends_in(a, b) ? 2 : 1;
-}
-
-void vault_join(const char *note, const char *target, char *out, size_t cap) {
-    const char *slash = strrchr(note, '/');
-    snprintf(out, cap, "%.*s/%s", slash ? (int)(slash - note) : 1, slash ? note : ".", target);
-    char *key = strdup(out);
-    if (key) path_key(key, out, cap);
-    free(key);
 }
 
 /* Append a link (copying len bytes of target), growing the array as needed. */
@@ -311,59 +252,4 @@ void vault_root(const char *path, char *out, size_t cap) {
         *up = '\0';
     }
     snprintf(out, cap, "%s", start);             /* no marker: the file's dir */
-}
-
-char *vault_find(const char *root, const char *name) {
-    VFiles f = {0};
-    vault_scan(root, &f);
-    char decoded[4096];
-    int hit = -1, best = 0;
-    for (int pass = 0; pass < 2 && hit < 0; pass++) {
-        if (pass && !vault_decode(name, decoded, sizeof decoded)) break;
-        for (int i = 0; i < f.n; i++) {
-            int how = vault_match(f.v[i], pass ? decoded : name);
-            if (how > best) { best = how; hit = i; }
-        }
-    }
-    char *full = NULL;
-    if (hit >= 0) {
-        size_t need = strlen(root) + strlen(f.v[hit]) + 2;
-        full = malloc(need);
-        if (full) snprintf(full, need, "%s/%s", root, f.v[hit]);
-    }
-    vfiles_free(&f);
-    return full;
-}
-
-char *vault_link(const char *note, const char *u) {
-    size_t n = strcspn(u, "#");                 /* note.md#heading addresses the note */
-    char name[4096], dir[4096], root[4096];
-    if (n == 0 || n + 4 > sizeof name) return NULL;
-    vault_root(note, root, sizeof root);
-    const char *slash = strrchr(note, '/');
-    snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - note) + 1 : 1, slash ? note : ".");
-    for (int decode = 0; decode < 2; decode++) {
-        size_t k = 0;
-        for (size_t i = 0; i < n; i++) {
-            unsigned hex;
-            if (decode && u[i] == '%' && i + 2 < n && isxdigit((unsigned char)u[i + 1]) &&
-                isxdigit((unsigned char)u[i + 2]) && sscanf(u + i + 1, "%2x", &hex) == 1 && hex) {
-                name[k++] = (char)hex; i += 2;
-            } else name[k++] = u[i];
-        }
-        name[k] = '\0';
-        int is_md = k > 3 && strcasecmp(name + k - 3, ".md") == 0;
-        char *full = NULL;
-        if (!is_md && !strchr(name, '/')) full = vault_find(root, name);
-        else {
-            if (!is_md) strcpy(name + k, ".md");
-            const char *from[] = { dir, is_md ? NULL : root };
-            for (int i = 0; i < 2 && from[i] && !full; i++) {
-                full = path_resolve(from[i], name);
-                if (full && access(full, F_OK) != 0) { free(full); full = NULL; }
-            }
-        }
-        if (full || !memchr(u, '%', n)) return full;
-    }
-    return NULL;
 }

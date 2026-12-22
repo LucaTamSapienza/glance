@@ -13,24 +13,38 @@ typedef struct {
     int     nn;
     int     cut;            /* the vault was too large to read whole (see VFiles) */
     char   *root;           /* the vault's real path, owned */
-    int    *first, *next;   /* nodes chained by a hash of their stem, for graph_find */
+    int    *first, *next;   /* nodes chained by a hash of their stem, for looking them up */
     GEdge  *edge;
     int     ne, ecap;
 } Graph;
 
-/* Build the graph by scanning `root` recursively; the links stay out when `cut` is set. `g` is zero-initialised by
- * the caller (or cleared here). */
+/* Find the notes under `root` recursively, without their links. `g` is cleared here. */
+void graph_names(const char *root, Graph *g);
+
+/* Build the graph: the notes and, unless `cut` is set, the links between them. */
 void graph_build(const char *root, Graph *g);
 
 void graph_free(Graph *g);
 
-/* Index of the node that is the file `path_or_name`, or else matches it best by name
- * (see vault_match), or -1. */
-int graph_find(const Graph *g, const char *path_or_name);
+/* Index of the node that is the file at `path`, or -1. */
+int graph_at(const Graph *g, const char *path);
 
-/* Index of the node that link `target` in node `from` leads to, or -1. A Markdown link
- * (`wiki` 0) means the file at that path from the note, percent-escapes decoded; when
- * there is none it is looked up by name, as a [[wikilink]] is. */
-int graph_resolve(const Graph *g, int from, const char *target, int wiki);
+/* The notes that `name` means when somebody asks for one, by the rule of names.h: a file,
+ * a path in the vault, the end of one, or a bare name. Returns how many there are and
+ * writes the indexes of the first `cap`, those nearest to the root first, into out. */
+int graph_named(const Graph *g, const char *name, int *out, int cap);
+
+/* Index of the node that link `target` in node `from` leads to, or -1; it is tried as
+ * written and then with its percent-escapes decoded. *rivals, when not NULL, gets how many
+ * notes answer to it equally well: with more than one, the nearest to `from` is taken. */
+int graph_resolve(const Graph *g, int from, const char *target, int *rivals);
+
+/* Would link `target` lead to a note called `name`, if there were one? */
+int graph_same_name(const char *target, const char *name);
+
+/* The path of the note that link `target`, found in the file `note`, leads to: owned, or
+ * NULL when there is none. Like graph_resolve, over the vault around the note, but a path
+ * also opens a file the vault does not list, such as one outside it. */
+char *graph_follow(const char *note, const char *target, int *rivals);
 
 #endif /* GLANCE_GRAPH_H */

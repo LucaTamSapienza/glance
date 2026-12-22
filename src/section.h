@@ -15,14 +15,13 @@ typedef struct {
     int start;   /* first Doc line of the section (the heading line) */
     int end;     /* one past the last Doc line of the section */
     int level;   /* heading level 1..6 of the matched heading (0 = whole doc) */
-    int found;   /* 1 if a matching heading was found, else 0 */
+    int found;   /* how many headings match: 0 is none, and with more than 1 these are the first's */
 } Section;
 
-/* Locate the section whose heading matches `anchor`, matching either the
- * heading's exact text (trimmed, ASCII case-insensitive) or its GitHub-style
- * slug, so both "Some Heading" and "some-heading" resolve; text wins over slug. A NULL or empty
- * anchor selects the whole document (start=0, end=nline, level=0, found=1).
- * On no match, found=0. */
+/* Locate the section under the heading that `anchor` means (see heads_match): its text,
+ * trimmed and ASCII case-insensitive, or its GitHub-style slug, so both "Some Heading" and
+ * "some-heading" resolve, or a path, "Parent > Child". A NULL or empty anchor selects the
+ * whole document (start=0, end=nline, level=0, found=1). */
 Section section_find(const Doc *d, const char *anchor);
 
 /* Concatenate the plain text of Doc lines [start,end), one line per '\n', into

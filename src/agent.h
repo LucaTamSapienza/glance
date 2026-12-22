@@ -8,6 +8,9 @@
  * without rendering or a server — just `glance --graph .`. The ones over a vault print
  * {ok:false,error} and return 1 when its folder cannot be read. */
 
+/* Print s as a JSON string literal; a byte that is not UTF-8 becomes U+FFFD. */
+void json_str(const char *s);
+
 /* Print the heading outline of `src` as a JSON array of {level,title,line}. */
 void agent_outline(const char *src, size_t len);
 
@@ -17,25 +20,28 @@ void agent_outline(const char *src, size_t len);
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract);
 
 /* Print the link-graph neighbourhood of `note` within the vault at `dir` out to
- * `depth` hops (<=0 means 1) as {note,found,depth,neighbors:[{note,distance,
- * direction}]}, where direction is outbound/backlink/both for direct neighbours
- * and "path" further out. Returns 0 on success, non-zero if dir is unreadable. */
+ * `depth` hops (<=0 means 1) as {note,found,resolved,depth,neighbors:[{note,distance,
+ * direction}]}, where `resolved` is the note the name led to and direction is
+ * outbound/backlink/both for direct neighbours and "path" further out. A name that several
+ * notes have is refused (see ambiguous.h). Returns 0 on success, 1 on refusal or if dir is
+ * unreadable. */
 int agent_neighbors(const char *dir, const char *note, int depth);
 
-/* Print the section of `src` addressed by `anchor` (a heading text or slug; NULL
- * = whole document) as a JSON object {anchor,found,level,start_line,end_line,
+/* Print the section of `src` addressed by `anchor` (see heads_match; NULL = whole document) as a JSON object {anchor,found,level,start_line,end_line,
  * text,receipt}, where receipt accounts the section's tokens versus a whole-file
- * read. This is the token-cheap bounded read behind `glance --section`. */
-void agent_section(const char *src, size_t len, const char *anchor);
+ * read. This is the token-cheap bounded read behind `glance --section`. An anchor that several headings
+ * match is refused (see ambiguous.h). Returns 0, or 1 on refusal. */
+int agent_section(const char *src, size_t len, const char *anchor);
 
 /* Print the links in `src` as a JSON array of {target,wiki}. */
 void agent_links(const char *src, size_t len);
 
-/* Print the notes in the vault at `dir` that link to `note` (resolved by stem)
- * as {note,found,backlinks:[{note[,context]}]}; with `want_context`, each backlink
+/* Print the notes in the vault at `dir` that link to `note` (a name or a path)
+ * as {note,found,resolved,backlinks:[{note[,context]}]}; with `want_context`, each backlink
  * carries the source line that holds the link. `found` is false when no note has that
- * name, so a mistyped one does not look like a note nobody links to. Returns 0 on success,
- * non-zero if dir is unreadable. */
+ * name, so a mistyped one does not look like a note nobody links to; a name that several
+ * notes have is refused (see ambiguous.h). Returns 0 on success, 1 on refusal or if dir is
+ * unreadable. */
 int agent_backlinks(const char *dir, const char *note, int want_context);
 
 /* Print the notes in the vault at `dir` modified after the Unix time `since` as
@@ -47,7 +53,7 @@ int agent_since(const char *dir, long since);
  * per note, its size, age relative to `now` (Unix seconds), distinct link
  * degree, dangling links (wikilinks, embeds, relative .md links), TODO/FIXME
  * markers, and maintenance flags (unreadable/oversized/stale/orphan/
- * dangling-links) — the mechanical check behind a memory protocol. The
+ * dangling-links), plus the links whose name several notes have, which are no finding — the mechanical check behind a memory protocol. The
  * summary carries "clean". Returns 0 when clean, 2 when the report has
  * findings, 1 (with {ok:false,error}) if dir is unreadable. */
 int agent_doctor(const char *dir, long now);
@@ -72,7 +78,7 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text);
 int agent_frontmatter(const char *file, const char *key, const char *value);
 
 /* Scan `dir` for *.md files and print the link graph as {nodes,edges}. Edges
- * connect files via Markdown links and [[wikilinks]] resolved by base name.
+ * connect files via Markdown links and [[wikilinks]], resolved as names.h says.
  * Returns 0 on success, non-zero if the directory can't be read. */
 int agent_graph(const char *dir);
 

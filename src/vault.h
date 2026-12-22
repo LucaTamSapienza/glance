@@ -31,20 +31,6 @@ size_t vault_link_pos(const char *src, size_t len, int k);
 /* Call fn with each piece of text in `src` that is not code, inline or in a block. */
 void vault_text(const char *src, size_t len, void (*fn)(const char *, size_t, void *), void *ud);
 
-/* Write the "stem" of a file or link name into out: drop any directory part, a
- * "#heading" anchor, and a trailing ".md". Used to match a [[wikilink]] or
- * relative path to a file. The stem of a URL is empty: it names no note. */
-void vault_stem(const char *name, char *out, size_t cap);
-
-/* How well note `rel` (a path in the vault) answers to `name`: 0 when the stems
- * differ, 1 for the stem alone, more when `name` has folders and they agree too.
- * Among notes with one stem the best match is meant, the first one on a tie. */
-int vault_match(const char *rel, const char *name);
-
-/* Write into out the vault path, as vault_match compares them, that the relative link
- * `target` in note `note` points at. */
-void vault_join(const char *note, const char *target, char *out, size_t cap);
-
 /* Copy link target `t` into out with its %XX escapes decoded (`my%20note.md`).
  * Returns 1 if there were any and the result fits. */
 int vault_decode(const char *t, char *out, size_t cap);
@@ -71,16 +57,5 @@ void vfiles_free(VFiles *out);
  * `.git` or `.obsidian` entry; if none, use the file's own directory. The root
  * is written to `out`. */
 void vault_root(const char *path, char *out, size_t cap);
-
-/* Resolve a [[wikilink]] name to the file under `root` that matches it best (see
- * vault_match), searching the whole tree. Returns an owned absolute-ish path (root/rel), or
- * NULL if no file matches. */
-char *vault_find(const char *root, const char *name);
-
-/* The path of the note that link target `u`, found in `note`, names: owned, or NULL when
- * there is none. A bare name is looked up across the vault. A path is taken from the
- * note's folder, as written and then with %XX decoded; without ".md" it is a wikilink,
- * which Obsidian writes from the vault's root, so it is tried from there too. */
-char *vault_link(const char *note, const char *u);
 
 #endif /* GLANCE_VAULT_H */

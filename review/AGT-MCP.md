@@ -41,3 +41,4 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-23  With `--root` the doctor does not tell whether a file a link names outside `DIR` exists, while a missing one inside is still reported. ("treat the other end as hostile")
 - AGT-MCP-24  `initialize` tells the client which folder the tools reach.
 - AGT-MCP-25  Started in `/` without `--root`, as Claude Desktop does, it ends with status 2 and a message that asks for `--root`; `--root /` is taken at its word. ("treat the other end as hostile")
+- AGT-MCP-40  A note or heading that means several things is refused through MCP with the answer of the command line, flagged `isError`, and the longer name works in both. ("same command, same answer")

@@ -7,7 +7,7 @@ description: Use when reading, searching, retrieving context from, or editing a 
 
 glance is an **agent-native memory layer** over a folder of `.md` files: it reads
 the vault for a fraction of the tokens a raw read costs, resolves `[[wikilinks]]`
-by stem across the whole tree, and writes back surgically. Prefer it over loading
+by name across the whole tree, and writes back surgically. Prefer it over loading
 whole files or grepping — and check the **token receipt** it prints to see how
 much you saved.
 
@@ -55,8 +55,9 @@ embedding score for fuzzy matches.
 3. **For "how does this connect"**, use `--graph` / `--neighbors` for hubs,
    orphans, and clusters before reasoning about content.
 4. **To change a note, use `--edit`** — declare the heading and the text; glance
-   splices it in and saves atomically. A heading that appears twice is refused with
-   its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
+   splices it in and saves atomically. A heading that appears twice is refused, here and
+   by `--section`, with `candidates` (`"1.2 > Added"`): repeat the command with the one you
+   mean, or ask which. A note name that several notes have is refused the same way. Don't reconstruct the file yourself.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

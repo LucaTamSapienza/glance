@@ -13,6 +13,7 @@ struct MD_PARSER;    /* md4c.h, for the files that hand in callbacks */
 typedef struct {
     int   level;        /* 1..6 */
     int   depth;        /* how many quotes and list items hold it; 0 = of the note itself */
+    int   up;           /* the heading right above it in the outline, or -1; one without text is none */
     int   line, span;   /* its first source line, from 1 (0: unknown), and how many it takes */
     char *title;        /* its text as drawn, "" when it has none */
     char *raw;          /* its text as typed, without the # marks */

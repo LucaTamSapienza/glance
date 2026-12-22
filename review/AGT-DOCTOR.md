@@ -24,3 +24,5 @@ Basis: memory/decisions.md 2026-07-11 and 2026-07-10; commit `3c00c8f` (false al
 - AGT-DOCTOR-8  `TODO:` in inline code, in an indented code block, in a code block that opens on a list item, or at the end of a longer word is no marker; one in a list item or an HTML comment is. ("a word in a sentence or an example in a code block")
 - AGT-DOCTOR-9  A link written `my%20note.md` finds "my note.md" and counts as inbound there; one to a missing note is still dangling. ("it complains about things that are fine")
 - AGT-DOCTOR-10  500 notes with 10 links each are judged in under 4 seconds.
+- AGT-DOCTOR-30  A link whose name several notes have, none of them beside it, is listed once under `ambiguous` with their number and the note it leads to; it is no flag, and the vault stays clean. ("it complains about things that are fine")
+- AGT-DOCTOR-31  A link with a folder that no note of that name is in is dangling when several notes have the name, and fine when only one does. ("it must name the right note and exit 2")

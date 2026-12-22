@@ -72,20 +72,42 @@ section.
 | Tool | Arguments | Returns |
 |------|-----------|---------|
 | `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says when there are no results |
-| `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt; `found` is false when the heading is missing. A heading's exact text wins over its slug |
+| `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt; `found` is false when the heading is missing, and one that appears several times is refused (see *Names that mean several things*). A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
-| `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
-| `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line |
+| `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction; `resolved` is the note the name led to |
+| `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line; `resolved` is the note the name led to |
 | `vault_since`     | `dir`, `since`            | notes modified after a Unix timestamp |
 | `vault_links`     | `file`                    | a file's outbound links |
 | `vault_graph`     | `dir`                     | the whole vault's link graph |
-| `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
+| `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean`. A link whose name several notes have is listed under `ambiguous`, with the note it leads to: a fact, no flag |
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_edit`      | `file`, `heading`, `text`, `op?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value` | set a YAML frontmatter key, saved atomically |
 
 Each tool's result is a text content block whose text is the same JSON the
 corresponding `glance --…` command prints, so an agent can parse it directly.
+
+## Names that mean several things
+
+glance does not pick one for you. The refusal is an error (`isError`, exit status 1)
+that lists what to ask for instead, at most 20 of them, and `matches` counts them all:
+
+```json
+{"ok":false,"error":"several notes have this name","note":"status","matches":2,"candidates":["a/status.md","b/status.md"]}
+{"ok":false,"error":"heading is ambiguous","matches":3,"lines":[5,11,19],"candidates":["1.2 > Added","1.1 > Added","Added @19"]}
+```
+
+- **A `note`** is a name (`status`), the end of a path (`a/status`) or a path. A name
+  whose folder is wrong is not found.
+- **A `heading`** is a heading's text, its slug, or a path in the outline,
+  `Parent > Child`, each part right above the next. Two with the same text under the
+  same parent are told apart by their line, `Added @19`; when the note has changed and
+  the line is another, nothing matches. The exact text of a heading comes first, so one
+  called "A > B" is found by that. `vault_section` and `vault_edit` read it alike.
+- **A link** cannot be refused, so it follows one rule everywhere, the Reader included:
+  the note at its path; else, for a bare name, the one in the same folder; else the only
+  one with that name; else the nearest, which the doctor lists as `ambiguous`. A path that
+  fits none of several notes with that name is dangling.
 
 ## Protocol notes
 

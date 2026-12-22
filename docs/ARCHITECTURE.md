@@ -43,10 +43,13 @@ src/
   fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
   tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
-  vault.c        vault scan + wikilink resolution (the folder is the vault)
+  vault.c        vault scan, the links in a note (the folder is the vault)
+  names.c        which note a name means: the one rule for links and for names agents give
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
   # agent-memory layer:
   section.c      heading anchor -> subtree + abstract projection (bounded reads)
+  heading.c      which heading an anchor means: text, slug, `Parent > Child`, `Title @LINE`
+  ambiguous.c    the answers that refuse to guess and list the candidates
   receipt.c      token-cost estimate + saved-% receipt
   bm25.c         Okapi BM25 lexical ranking index (the retrieval core)
   embed.c        embedding seam: Embedder interface + a hashing default + cosine
@@ -91,9 +94,14 @@ testdata/        sample.md showcase + an example vault/
   defensive (the audit that shaped this: `docs/archive/REVIEW.md`).
 - **The vault is a folder.** Reading never requires setup: no index file, no
   metadata. `vault.c` finds the root by walking up to a `.git`/`.obsidian`
-  marker and scans it recursively; bare `[[names]]` resolve by stem across the
-  whole tree. (`--seed` scaffolds plain notes for a new brain; it creates no
+  marker and scans it recursively; bare `[[names]]` resolve across the
+  whole tree, the note in the same folder first. (`--seed` scaffolds plain notes for a new brain; it creates no
   index and changes nothing about how a vault is read.)
+- **A name means one thing everywhere.** Every link goes through `graph_resolve` (the
+  Reader's through `graph_follow`, which adds files the scan does not list), every note an
+  agent names through `graph_named`, both on `name_rank`; every heading through
+  `heads_match`. What means several things is refused by `ambiguous.c`, never picked; only
+  a link gets the nearest note, and the doctor says so.
 - **Cursor sync is offset-based and exact.** `render.c` records each visual
   line's source line during the parse (`source_line` → `Line.source_line`);
   `source.c` recovers the original line across inserted blanks.
