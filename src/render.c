@@ -551,9 +551,20 @@ static void li_marker(R *r) {
     word_run(r, " ", 1, plain);
 }
 
+/* Finish the text above a new block: an item of a tight list has no paragraph around
+ * its text, so nothing else ends it. A block that draws no first word of its own (a
+ * list, code, a table, a rule) leaves the item's bullet on a line by itself. */
+static void end_text(R *r, MD_BLOCKTYPE next) {
+    if (next == MD_BLOCK_UL || next == MD_BLOCK_OL || next == MD_BLOCK_CODE ||
+        next == MD_BLOCK_TABLE || next == MD_BLOCK_HR) li_marker(r);
+    flush_word(r);
+    if (r->line_has) line_commit(r);
+}
+
 /* Open a block: set up styling, indentation, list/quote nesting, or a rule. */
 static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     R *r = ud;
+    if (!r->in_table) end_text(r, type);
     switch (type) {
         case MD_BLOCK_DOC: break;
         case MD_BLOCK_H: {
@@ -573,15 +584,11 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_P: break;
         case MD_BLOCK_QUOTE: r->quote_depth++; break;
         case MD_BLOCK_UL:
-            flush_word(r);
-            if (r->line_has) line_commit(r);
             if (r->list_depth < MAX_LIST) r->list_mark[r->list_depth] = 0;
             r->list_depth++;
             break;
         case MD_BLOCK_OL: {
             MD_BLOCK_OL_DETAIL *d = detail;
-            flush_word(r);
-            if (r->line_has) line_commit(r);
             if (r->list_depth < MAX_LIST) {
                 r->list_mark[r->list_depth] = 1;
                 r->ol_next[r->list_depth] = (int)d->start;
@@ -589,7 +596,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             r->list_depth++;
             break;
         }
-        case MD_BLOCK_LI: r->li_pending = 1; break;
+        case MD_BLOCK_LI: r->li_pending = 1; r->cur_src = 0; break;
         case MD_BLOCK_HR: {
             Style rs; memset(&rs, 0, sizeof rs);
             rs.has_fg = 1; rs.fg = rule_fg(r->theme); rs.dim = 1;
@@ -611,8 +618,6 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         }
         case MD_BLOCK_TABLE: {
             MD_BLOCK_TABLE_DETAIL *d = detail;
-            flush_word(r);
-            if (r->line_has) line_commit(r);
             r->in_table = 1; r->tbl_nrow = 0; r->tbl_col = 0;
             r->tbl_ncol = d ? (int)d->col_count : 0;
             if (r->tbl_ncol > MAX_COLS) r->tbl_ncol = MAX_COLS;
@@ -679,9 +684,9 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             if (r->list_depth == 0) line_commit(r);
             break;
         case MD_BLOCK_LI:
+            li_marker(r);              /* an empty item still counts */
             flush_word(r);
             if (r->line_has) line_commit(r);
-            r->li_pending = 0;
             break;
         case MD_BLOCK_HR: break;
         case MD_BLOCK_CODE: {

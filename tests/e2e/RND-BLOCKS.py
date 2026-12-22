@@ -86,3 +86,10 @@ def run(t):
     t.check("RND-BLOCKS-15", drawn.split("\n")[0].strip() == "Top"
             and all(w in drawn for w in ("red \u241b[31m", "caff\ufffd end", "q\ufffdr", "a\u241b[2J", "b\ufffdc", "last"))
             and not any(ord(c) < 32 and c != "\n" or 0x7f <= ord(c) < 0xa0 for c in drawn))
+
+    under = {"> beta": "│ beta", "# beta": "beta", "```\n  beta\n  ```": "beta", "- beta": "• beta", "***": "─" * 40}
+    seen = {k: [l.strip() for l in plain(t.render("-w", 40, stdin="- alpha\n  %s\n- gamma\n" % k).out).split("\n") if l.strip()]
+            for k in under}
+    bare = [l.strip() for l in plain(t.render("-w", 40, stdin="1. one\n2.\n3. ```\n   code\n   ```\n4. four\n").out).split("\n")]
+    t.check("RND-BLOCKS-16", all(seen[k] == ["• alpha", want, "• gamma"] for k, want in under.items())
+            and [l for l in bare if l] == ["1. one", "2.", "3.", "code", "4. four"], (seen, bare))
