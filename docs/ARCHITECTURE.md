@@ -37,6 +37,7 @@ src/
   image_size.c   pixel dimensions from an image header (aspect-ratio sizing)
   fs_save.c      atomic write (temp file + rename, preserve mode)
   fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
+  tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
   vault.c        vault scan + wikilink resolution (the folder is the vault)
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)

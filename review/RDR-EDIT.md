@@ -24,3 +24,4 @@ Not in `make test`: run the ones a change could affect with the `verify-glance` 
 - RDR-EDIT-6 [manual]  After a save the file keeps its original permissions and no temporary file is left in the folder.
 - RDR-EDIT-7 [manual]  `Alt`/`Ctrl` + arrows jump by word and stop at punctuation; `Ctrl-A` and `Ctrl-E` go to line start and end.
 - RDR-EDIT-8 [manual]  `Ctrl-S` saves in Insert and Split on a default macOS terminal, as the status bar promises; then `Esc` and `:q` quit without a warning. ("a key promised on screen does nothing")
+- RDR-EDIT-9  A long paste in Insert or Split reaches the file whole. ("the file holds exactly what I typed")

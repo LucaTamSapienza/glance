@@ -14,6 +14,7 @@
 #include "toc.h"
 #include "fs_save.h"
 #include "fswatch.h"
+#include "tty_feed.h"
 #include "clipboard.h"
 #include "completion.h"
 #include "vault.h"
@@ -83,12 +84,14 @@ typedef struct {
     int    nback;
     Watch  watch;                /* file watcher for the current file's dir */
     int    wfd;                  /* watcher kqueue fd, or -1 */
+    Feed   feed;                 /* paces the terminal's input (see tty_feed.h) */
     int    dirty;                /* unsaved changes since the last write */
     int    reload_pending;       /* a disk change awaits an [r]eload/[k]eep choice */
     char  *pending_src;          /* the disk bytes held while the conflict is open */
     size_t pending_len;          /* length of pending_src */
     char   msg[160];             /* transient status message (one keypress) */
     Doc   *preview;              /* Split mode: live render of the editor text */
+    int    preview_old;          /* the editor text changed since that render */
     int    preview_top;          /* Split mode: preview's first visible line (scroll) */
     int    helpmode;             /* help overlay open (narrow-terminal fallback) */
     int    legend;               /* Reader keybinding sidebar open (reflows text) */
@@ -244,12 +247,12 @@ static int detect_dark(struct notcurses *nc) {
 /* notcurses leaves XON/XOFF flow control and line signals on, so Ctrl-S would
  * freeze or do nothing and Ctrl-C would kill us, unsaved edits included, instead of
  * arriving as keys. Turn both off; notcurses_stop restores the termios. */
-static void tty_keys_raw(struct notcurses *nc) {
+static void tty_keys_raw(struct notcurses *nc, int tty) {
     notcurses_linesigs_disable(nc);
     struct termios t;
-    if (tcgetattr(STDIN_FILENO, &t) == 0) {
+    if (tcgetattr(tty, &t) == 0) {
         t.c_iflag &= ~(tcflag_t)IXON;
-        tcsetattr(STDIN_FILENO, TCSANOW, &t);
+        tcsetattr(tty, TCSANOW, &t);
     }
 }
 
@@ -1053,6 +1056,7 @@ static const char *doc_dir(App *a, char *buf, size_t cap) {
 
 /* Re-render the live preview from the editor text at the right-pane width. */
 static void render_preview(App *a) {
+    a->preview_old = 0;
     if (a->preview) { doc_free(a->preview); a->preview = NULL; }
     int rw = a->cols - a->cols / 2 - 1;
     if (rw < 4) rw = 4;
@@ -1068,6 +1072,7 @@ static void draw_split(App *a) {
     struct ncplane *p = a->plane;
     Editor *e = &a->ed;
     int leftw = a->cols / 2, rightw = a->cols - leftw - 1, body = content_rows(a);
+    if (a->preview_old || !a->preview) render_preview(a);
     editor_scroll(a, leftw);
     ncplane_erase(p);
     draw_editor_pane(a, 0, leftw);
@@ -1194,7 +1199,7 @@ static void seed_editor(App *a) {
 static void enter_insert(App *a) { seed_editor(a); a->mode = MODE_INSERT; }
 
 /* Enter Split mode (editor + live preview). */
-static void enter_split(App *a) { seed_editor(a); a->mode = MODE_SPLIT; a->preview_top = 0; render_preview(a); }
+static void enter_split(App *a) { seed_editor(a); a->mode = MODE_SPLIT; a->preview_top = 0; }
 
 /* Copy the editor's buffer back into the app source (editor stays alive). */
 static void sync_source(App *a) {
@@ -2022,14 +2027,15 @@ static int handle_insert(App *a, uint32_t id, const ncinput *ni) {
     return 1;
 }
 
-/* Split-mode keys: same editing as Insert, plus a live preview refresh. */
+/* Split-mode keys: same editing as Insert, and the next frame refreshes the preview:
+ * rendering it here, once per key, made a paste crawl. */
 static int handle_split(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) leave_editor(a);
     else if (ctrl_is(id, ni, 's')) { sync_source(a); save_file(a); }
-    else if (ctrl_is(id, ni, 'v')) { paste_image(a); render_preview(a); }
+    else if (ctrl_is(id, ni, 'v')) { paste_image(a); a->preview_old = 1; }
     else if (id == NCKEY_SCROLL_UP)   editor_up(&a->ed);     /* trackpad/wheel: pure motion, */
     else if (id == NCKEY_SCROLL_DOWN) editor_down(&a->ed);   /* no preview re-render needed */
-    else { apply_edit_key(&a->ed, id, ni); render_preview(a); }
+    else { apply_edit_key(&a->ed, id, ni); a->preview_old = 1; }
     return 1;
 }
 
@@ -2044,7 +2050,7 @@ int tui_keyprobe(void) {
     struct notcurses *nc = notcurses_init(&opts, NULL);
     if (!nc) return 1;
     g_nc = nc;
-    tty_keys_raw(nc);
+    tty_keys_raw(nc, STDIN_FILENO);
     if (!enh) term_kbd_reset();    /* legacy keyboard mode (see term_kbd_reset) */
     atexit(term_kbd_reset);        /* either way, leave the shell clean on exit */
 
@@ -2149,7 +2155,7 @@ static void editor_reseed_clamped(App *a) {
 static void apply_reloaded_source(App *a) {
     if (a->mode == MODE_INSERT || a->mode == MODE_SPLIT) {
         editor_reseed_clamped(a);
-        if (a->mode == MODE_SPLIT) render_preview(a);
+        a->preview_old = 1;
     } else {
         rerender(a);
         reader_clamp_cursor(a);
@@ -2254,9 +2260,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     if (!a.src) { free(a.path); return 1; }
     memcpy(a.src, src, len); a.src[len] = '\0'; a.srclen = len;
 
+    feed_open(&a.feed);
     a.nc = notcurses_init(&opts, NULL);
-    if (!a.nc) { free(a.src); return 1; }
-    tty_keys_raw(a.nc);
+    if (!a.nc) { feed_close(&a.feed); free(a.src); free(a.path); return 1; }
+    tty_keys_raw(a.nc, a.feed.tty >= 0 ? a.feed.tty : STDIN_FILENO);
     a.plane = notcurses_stdplane(a.nc);
     a.dark = detect_dark(a.nc);   /* terminal background polarity */
     /* CLI flag wins, else the config default, else "auto" (detected polarity). */
@@ -2271,9 +2278,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     if (!enh) term_kbd_reset();    /* default: run in legacy keyboard mode (see above) */
     atexit(term_kbd_reset);        /* either way, restore/pop on any normal exit path */
 
-    if (rerender(&a) != 0) { shutdown_tui(); free(a.src); return 1; }
+    if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
     redraw(&a);
     drain_startup_responses(a.nc);   /* discard stray terminal query replies */
+    feed_throttle(&a.feed);
 
     /* Watch the file for external edits, and poll it alongside terminal input.
      * The watcher fd lives in the App so cross-file navigation can re-point it. */
@@ -2295,51 +2303,52 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
           sigaction(SIGWINCH, &sa, NULL);
       } }
 
-    int running = 1;
+    int running = 1, stale = 0;              /* stale: the screen lags behind the state */
+    long long drawn = now_ms();
     ncinput ni; uint32_t id;
-    while (running) {
-        if (infd < 0) {                          /* no pollable fd: just block */
-            id = notcurses_get_blocking(a.nc, &ni);
-            if (id == (uint32_t)-1) break;
+    for (;;) {
+        /* In this order: feed_pump may only follow "all read", then "queue empty". */
+        int taken = feed_taken(&a.feed);
+        while (running && (id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
             running = dispatch_key(&a, id, &ni);
-            if (running) redraw(&a);
-            continue;
+            stale = 1;
         }
-        struct pollfd fds[3];
-        int i_watch = -1, i_winch = -1, nfds = 0;
-        fds[nfds].fd = infd;   fds[nfds].events = POLLIN; fds[nfds].revents = 0; int i_in = nfds++;
-        if (a.wfd >= 0)   { fds[nfds].fd = a.wfd;   fds[nfds].events = POLLIN; fds[nfds].revents = 0; i_watch = nfds++; }
-        if (winchfd >= 0) { fds[nfds].fd = winchfd; fds[nfds].events = POLLIN; fds[nfds].revents = 0; i_winch = nfds++; }
+        if (!running) break;
+
+        enum { IN, TTY, WATCH, WINCH, NFDS };    /* poll skips an fd of -1 */
+        struct pollfd fds[NFDS] = {
+            [IN]    = { .fd = infd,                       .events = POLLIN },
+            [TTY]   = { .fd = taken ? a.feed.tty : -1,    .events = POLLIN },
+            [WATCH] = { .fd = a.wfd,                      .events = POLLIN },
+            [WINCH] = { .fd = winchfd,                    .events = POLLIN },
+        };
+        /* Draw once the waiting input is consumed, or every 100 ms of a long paste. */
+        if (stale && (now_ms() - drawn > 100 || (taken && poll(&fds[TTY], 1, 0) == 0))) {
+            redraw(&a);
+            stale = 0; drawn = now_ms();
+        }
         /* While the scroll spinner is settling, poll with a short timeout so we
          * can tick its frames; otherwise block until input or a file event. */
         int timeout = -1;
-        long long now = now_ms();
-        if (a.spin_until_ms > now) {
-            long long rem = a.spin_until_ms - now;
-            timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
-            if (timeout < 1) timeout = 1;
-        }
-        int pr = poll(fds, nfds, timeout);
+        long long rem = a.spin_until_ms - now_ms();
+        if (rem > 0) timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
+        if (stale || !taken) timeout = 1;
+        int pr = poll(fds, NFDS, timeout);
         if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0) {                       /* spin-down tick: advance and redraw */
+        if (pr == 0 && !stale && taken) {        /* spin-down tick: advance and redraw */
             a.spin_frame++;
-            redraw(&a);
-            continue;
+            stale = 1;
         }
-        if (i_winch >= 0 && (fds[i_winch].revents & POLLIN)) {   /* terminal resized */
+        if (fds[TTY].revents && feed_pump(&a.feed) != 0) break;   /* the terminal is gone */
+        if (fds[WINCH].revents & POLLIN) {       /* terminal resized */
             char drainw[64]; while (read(winchfd, drainw, sizeof drainw) > 0) { }
-            handle_resize(&a); redraw(&a);
+            handle_resize(&a);
+            stale = 1;
         }
-        if (i_watch >= 0 && (fds[i_watch].revents & POLLIN)) {
-            watch_drain(&a.watch); reload_file(&a); redraw(&a);
+        if (fds[WATCH].revents & POLLIN) {
+            watch_drain(&a.watch); reload_file(&a);
+            stale = 1;
         }
-        if (!(fds[i_in].revents & POLLIN)) continue;
-        /* drain all available key events, then redraw once */
-        while ((id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
-            running = dispatch_key(&a, id, &ni);
-            if (!running) break;
-        }
-        if (running) redraw(&a);
     }
     watch_close(&a.watch);
     /* Stop the handler before closing the pipe so it can't write to a reused fd. */
@@ -2360,6 +2369,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     toc_free(&a.toc);
     doc_free(a.doc);
     shutdown_tui();
+    feed_close(&a.feed);
     for (int i = 0; i < a.nbl; i++) free(a.bl[i]);
     for (int i = 0; i < a.nback; i++) free(a.back[i]);
     graph_free(&a.graph);
