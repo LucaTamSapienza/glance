@@ -43,7 +43,7 @@ src/
   fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
   tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
-  vault.c        vault scan + wikilink resolution (the folder is the vault)
+  vault.c        vault scan, links and embeds, wikilink resolution (the folder is the vault)
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
   # agent-memory layer:
   section.c      heading anchor -> subtree + abstract projection (bounded reads)
@@ -54,6 +54,7 @@ src/
   context.c      budget planner: score order, diversity, coarse-to-fine, manifest
   edit.c         surgical source edits: section append/insert/replace, frontmatter
   doctor.c       vault hygiene facts: note size/age, link degree, dangling links
+  assets.c       the files that are not notes: whether the one a link or embed names is there
   seed.c         brain scaffolding: vault note templates, repo facts, fill plan
   json.c         a small dependency-free JSON parser (for the MCP server)
   mcp.c          MCP server over stdio (JSON-RPC 2.0): the agent-memory tools
@@ -107,7 +108,8 @@ testdata/        sample.md showcase + an example vault/
   lines a title takes comes from where its paragraph began (`Source.began`), never from
   where its visible text is: a picture shows none. A heading in a quote or a list item
   belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
-  reads them from the source as it is.
+  reads them from the source as it is, but for the `!` of an `![[embed]]`, which md4c does
+  not know: it is masked in a copy of the same length.
 - **The renderer draws only from a clean copy.** `source_open` first copies the
   note through `u8_clean`, so no control byte, NUL or broken UTF-8 reaches a sink.
   Text that enters a run any other way (a decoded character reference) goes through

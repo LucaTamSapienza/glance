@@ -24,3 +24,8 @@ Basis: memory/decisions.md 2026-07-11 and 2026-07-10; commit `3c00c8f` (false al
 - AGT-DOCTOR-8  `TODO:` in inline code, in an indented code block, in a code block that opens on a list item, or at the end of a longer word is no marker; one in a list item or an HTML comment is. ("a word in a sentence or an example in a code block")
 - AGT-DOCTOR-9  A link written `my%20note.md` finds "my note.md" and counts as inbound there; one to a missing note is still dangling. ("it complains about things that are fine")
 - AGT-DOCTOR-10  500 notes with 10 links each are judged in under 4 seconds.
+- AGT-DOCTOR-40  An embed of a missing note or file (`![[gone]]`, `![[gone.png|300]]`) and an image whose file is missing (`![alt](gone.png)`) are dangling on the note that shows them, and the exit code is 2. ("it must name the right note and exit 2")
+- AGT-DOCTOR-41  An attachment lying anywhere in the vault is found by its name or the end of its path, with a size, a page, `%20` or `?raw=true` after it and in a table; web addresses and `data:` are never missing. ("it complains about things that are fine")
+- AGT-DOCTOR-42  A note that is only embedded is no orphan, and a note named like a picture (`plan.png.md`) gains no link from `![[plan.png]]`.
+- AGT-DOCTOR-43  An embed in a code fence, in inline code or in an indented block counts for nothing. ("an example in a code block")
+- AGT-DOCTOR-44  Through MCP the report is the same whether or not a file outside the folder exists, whatever embed names it (`../`, a full path, a symlink), and still names a missing one inside.

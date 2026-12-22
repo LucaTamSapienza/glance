@@ -144,7 +144,7 @@ void agent_links(const char *src, size_t len) {
     for (int i = 0; i < l.n; i++) {
         printf("%s{\"target\":", i ? "," : "");
         json_str(l.v[i].target);
-        printf(",\"wiki\":%s}", l.v[i].wiki ? "true" : "false");
+        printf(",\"wiki\":%s%s}", l.v[i].wiki ? "true" : "false", l.v[i].embed ? ",\"embed\":true" : "");
     }
     puts("]");
     vlinks_free(&l);
@@ -167,7 +167,8 @@ int agent_graph(const char *dir) {
     for (int e = 0; e < g.ne; e++) {
         printf("%s{\"from\":", e ? "," : "");
         json_str(g.node[g.edge[e].from]); printf(",\"to\":");
-        json_str(g.node[g.edge[e].to]); printf(",\"wiki\":%s}", g.edge[e].wiki ? "true" : "false");
+        json_str(g.node[g.edge[e].to]);
+        printf(",\"wiki\":%s%s}", g.edge[e].wiki ? "true" : "false", g.edge[e].embed ? ",\"embed\":true" : "");
     }
     puts("]}");
     graph_free(&g);
@@ -278,7 +279,7 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
         vault_links(src, len, &l);
         int hit = -1;
         for (int i = 0; i < l.n && hit < 0; i++) {
-            int to = graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
+            int to = vlink_is_file(&l.v[i]) ? -1 : graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
             if (target < 0 ? vault_match(l.v[i].target, note)
                            : to == target || (any && to >= 0 && vault_match(g.node[to], note))) hit = i;
         }

@@ -28,7 +28,8 @@ int agent_neighbors(const char *dir, const char *note, int depth);
  * read. This is the token-cheap bounded read behind `glance --section`. */
 void agent_section(const char *src, size_t len, const char *anchor);
 
-/* Print the links in `src` as a JSON array of {target,wiki}. */
+/* Print the links in `src` as a JSON array of {target,wiki[,embed]}: `embed` is there, and
+ * true, for an ![[embed]] or an image. */
 void agent_links(const char *src, size_t len);
 
 /* Print the notes in the vault at `dir` that link to `note` (resolved by stem)
@@ -45,7 +46,7 @@ int agent_since(const char *dir, long since);
 
 /* Print a hygiene report of the vault at `dir` as {vault,notes,summary,ok}:
  * per note, its size, age relative to `now` (Unix seconds), distinct link
- * degree, dangling links (wikilinks, embeds, relative .md links), TODO/FIXME
+ * degree, dangling links (wikilinks, embeds, images, relative .md links), TODO/FIXME
  * markers, and maintenance flags (unreadable/oversized/stale/orphan/
  * dangling-links) — the mechanical check behind a memory protocol. The
  * summary carries "clean". Returns 0 when clean, 2 when the report has
@@ -72,7 +73,7 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text);
 int agent_frontmatter(const char *file, const char *key, const char *value);
 
 /* Scan `dir` for *.md files and print the link graph as {nodes,edges}. Edges
- * connect files via Markdown links and [[wikilinks]] resolved by base name.
+ * connect notes via Markdown links, [[wikilinks]] and ![[embeds]], which carry `embed`.
  * Returns 0 on success, non-zero if the directory can't be read. */
 int agent_graph(const char *dir);
 

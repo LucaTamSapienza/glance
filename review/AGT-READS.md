@@ -36,3 +36,7 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-20  A heading in a quote or a list item is listed by its text alone and does not end the section around it, its own section ends with the quote or item, and a heading without text ends a section. ("It must be that thing and nothing else")
 - AGT-READS-21  A picture in a section costs its one line: no blank room for a drawing nobody sees, and the same answer whether the file is there or not. ("It must be that thing and nothing else")
 - AGT-READS-22 [manual]  A folder with more than 100,000 notes or a million entries (`glance --graph ~`) is refused within seconds with a reason, instead of an answer that leaves notes out. ("a mistake looks like an empty result")
+- AGT-READS-60  `--links` lists `![[embeds]]` and images with `embed: true` and their target alone, without size or alias, also in a table; `\![[x]]` is a plain link, and a picture written out as `data:` is left out. ("cheaper than opening the file")
+- AGT-READS-61  An embedded note is an edge with `embed: true` in `--graph` and a neighbour in `--neighbors`; an embedded picture is neither a node nor an edge.
+- AGT-READS-62  `--backlinks --context` lists a note that embeds this one, with the line that holds the embed, also after pictures and embeds of others.
+- AGT-READS-63  `--backlinks` with the name of a picture lists the notes that show it, with `found: false` because it is no note.

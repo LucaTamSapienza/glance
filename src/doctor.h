@@ -3,7 +3,7 @@
 
 /* Vault hygiene facts — the mechanical half of a memory protocol. For every
  * note in a vault: how big it is, how long since it was touched, how connected
- * it is, which [[wikilinks]] point nowhere, and whether TODO markers linger.
+ * it is, which links and embeds point nowhere, and whether TODO markers linger.
  * This module only measures; judgements (what counts as oversized or stale)
  * belong to the caller (agent.c applies the documented thresholds). */
 
@@ -13,7 +13,7 @@ typedef struct {
     long   mtime;       /* last modification, Unix seconds */
     int    inbound;     /* distinct notes linking here (self-links excluded) */
     int    outbound;    /* distinct notes this note links to (self-links excluded) */
-    char **dangling;    /* link targets that resolve to nothing, owned, deduped */
+    char **dangling;    /* targets of links and embeds that lead to nothing, owned, deduped */
     int    ndangling;
     int    todos;       /* TODO:/TODO(/FIXME markers left in the text (fences skipped) */
     int    unreadable;  /* the note could not be read; other facts are absent */

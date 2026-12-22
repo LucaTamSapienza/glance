@@ -9,15 +9,22 @@
  * straight through md4c (with wikilinks enabled), independent of the renderer. */
 
 typedef struct {
-    char *target;   /* href for a Markdown link, or the page name for [[wiki]] */
-    int   wiki;     /* 1 if this came from a [[wikilink]], else 0 */
+    char *target;   /* href or image source, or the page name for [[wiki]] */
+    int   wiki;     /* 1 if this came from a [[wikilink]] or an ![[embed]], else 0 */
+    int   embed;    /* 1 if it shows its target in place: ![[embed]] or ![image](src) */
 } VLink;
 
 typedef struct { VLink *v; int n, cap; } VLinks;
 
-/* Collect every link in `src` (Markdown links and [[wikilinks]]) into `out`
- * (cleared first). */
+/* Collect every link in `src` (Markdown links and images, [[wikilinks]] and
+ * ![[embeds]]) into `out` (cleared first). A picture written out as a data: URI leads
+ * nowhere and is left out. */
 void vault_links(const char *src, size_t len, VLinks *out);
+
+/* Whether `l` shows a file and not a note: an image, unless its source is a .md, or an
+ * ![[embed]] of a format Obsidian plays or draws. Such a link never leads to a note, not
+ * even to one called "plan.png.md". */
+int vlink_is_file(const VLink *l);
 
 void vlinks_free(VLinks *out);
 
@@ -64,6 +71,9 @@ typedef struct {
 /* Recursively collect every *.md file under `root` (skipping dot-directories).
  * Paths are stored relative to `root`. `out` is cleared first. */
 void vault_scan(const char *root, VFiles *out);
+
+/* The same walk for every file that is not a note; a symlink to one is listed too. */
+void vault_scan_files(const char *root, VFiles *out);
 
 void vfiles_free(VFiles *out);
 

@@ -47,8 +47,8 @@ is started in: Claude Code starts it in the project, while Claude Desktop starts
 where it refuses to run without `--root` (`--root /` still means the whole disk). Write the path in full there: `~` is
 expanded by a shell, not by a JSON file. Relative paths in a tool call start from that
 folder. `vault_seed` writes at the root of the repository, so it is refused when that lies
-above the folder. The doctor does not say whether a link that leads out has a file at its
-end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
+above the folder. The doctor does not say whether a link or an embed that leads out has a file
+at its end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
 
 ### Try it by hand
 The server is just stdio JSON-RPC, so you can drive it from a shell:
@@ -74,12 +74,12 @@ section.
 | `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says when there are no results |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt; `found` is false when the heading is missing. A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
-| `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
-| `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line |
+| `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction; an embedded note is a link |
+| `vault_backlinks` | `dir`, `note`, `context?` | who links to or embeds this note, optionally with the citing line; with a picture's name, who shows it (`found` is false: it is no note) |
 | `vault_since`     | `dir`, `since`            | notes modified after a Unix timestamp |
-| `vault_links`     | `file`                    | a file's outbound links |
-| `vault_graph`     | `dir`                     | the whole vault's link graph |
-| `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
+| `vault_links`     | `file`                    | a file's outbound links; `embed` is true on an `![[embed]]` or an image, and a `data:` picture is left out |
+| `vault_graph`     | `dir`                     | the whole vault's link graph; `embed` is true on the edge of an embedded note, and other files are not in it |
+| `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, images, relative `.md` links; a file is looked for next to the note, from the root, then by name in the whole vault), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_edit`      | `file`, `heading`, `text`, `op?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value` | set a YAML frontmatter key, saved atomically |
