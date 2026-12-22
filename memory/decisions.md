@@ -11,7 +11,7 @@ Six changes from what three agents asked for (list in [[status]]). Lists stop at
 
 ## 2026-12-22 — Search is measured with questions, and words are matched loosely
 
-46 questions with one checkable answer each, written from random sections of two real vaults (824 and 439 notes; private, so not in this repo), showed glance no better than plain BM25: 27 answers at 2,000 tokens and 31 at 4,000. Now 33 and 37. Tuned on 24 of them; on the 22 kept apart 12 became 14 and 14 became 17. Rewriting the vaults (note names in headings, one note per section) gained one or two, so notes keep their form and the search adapts. Endings are cut by a two-line rule and not a real stemmer: it needs no language detection.
+46 questions with one checkable answer each, written from random sections of two real vaults (824 and 439 notes; private, so not in this repo), showed glance no better than plain BM25: 27 answers at 2,000 tokens and 31 at 4,000. Matching words loosely made it 33 and 37; on the 22 questions kept apart from tuning, 14 became 17. Giving half of a tight budget to extracts of more sections made it 37 and 41, but all 46 had been seen by then, so they only guide development and no longer prove anything. An extract is the note's own lines and not a summary, because a reworded fact cannot be checked. Rewriting the vaults (note names in headings, one note per section) gained one or two, so notes keep their form and the search adapts. Endings are cut by a two-line rule and not a real stemmer: it needs no language detection.
 
 ## 2026-12-22 — MCP tools keep to one folder, by default the one glance starts in
 

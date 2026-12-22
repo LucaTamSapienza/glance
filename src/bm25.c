@@ -169,6 +169,17 @@ static int hit_cmp(const void *a, const void *b) {
     return 0;
 }
 
+/* The idf of term `ti`. */
+static double idf_of(const Bm25 *ix, int ti) {
+    double N = (double)ix->nd, df = (double)ix->terms[ti].np;
+    return log(1.0 + (N - df + 0.5) / (df + 0.5));
+}
+
+double bm25_worth(const Bm25 *ix, const char *term) {
+    int ti = ix ? term_lookup(ix, term) : -1;
+    return ti < 0 ? 0.0 : idf_of(ix, ti);
+}
+
 int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
     if (!ix || ix->nd == 0 || ix->avgdl <= 0 || !query || max <= 0) return 0;
 
@@ -187,11 +198,9 @@ int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
         if (ti >= 0 && k == nqt) qt[nqt++] = ti;
     }
 
-    double N = (double)ix->nd;
     for (int k = 0; k < nqt; k++) {
         Term *t = &ix->terms[qt[k]];
-        double df = (double)t->np;
-        double idf = log(1.0 + (N - df + 0.5) / (df + 0.5));
+        double idf = idf_of(ix, qt[k]);
         for (int j = 0; j < t->np; j++) {
             int d = t->post[j].doc;
             double tf = (double)t->post[j].tf;

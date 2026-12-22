@@ -16,7 +16,7 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 
 - AGT-CONTEXT-1  The question "kiwi bird" returns the matching section of the right note first, as a `section`, and no other note.
 - AGT-CONTEXT-2  The receipt's `used_tokens` fits the budget, and the vault's `raw_tokens` is more than ten times larger with `saved_pct` at least 90.
-- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `abstract`, `truncated` names the best sections left out, best first, each with note, anchor and tokens, and `truncated_more` counts the rest, so the three add up to every match. ("dropped without being listed")
+- AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `extract` or an `abstract`, `truncated` names the best sections left out, best first, each with note, anchor and tokens, and `truncated_more` counts the rest, so with the sections that gave a chunk they add up to every match. ("dropped without being listed")
 - AGT-CONTEXT-4  A query with no match exits 0, says `no results` and lists nothing. ("A question with no answer should say so cheaply")
 - AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.
@@ -43,4 +43,10 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-42  Quoted values with commas, brackets and quotes are read as YAML does, and broken or nested frontmatter neither matches by accident nor breaks the answer.
 - AGT-CONTEXT-20  A `section` chunk is the note's own lines, byte for byte, the part above the first heading with its frontmatter included, and its `tokens` count that text. ("the receipt has to match it")
 - AGT-CONTEXT-21  An `abstract` chunk is plain text: the words of the first paragraph, without markers or link addresses.
+- AGT-CONTEXT-43  When a section is too long for the budget, the paragraph in it that answers is given as an `extract`: the note's own lines `start_line` to `end_line`, under the innermost heading, with what the whole section costs in `section_tokens`. ("whether the right section is there, near the top")
+- AGT-CONTEXT-44  A row of a long table comes with the table's header in `under`, a nested list item with the item above it, a list item with the "…:" line before the list.
+- AGT-CONTEXT-45  A paragraph too long for an extract is cut around the words asked for, between whole characters, and marked `cut`. ("a number is prettier than the truth")
+- AGT-CONTEXT-46  When not every section fits, whole sections and extracts of others share the budget, so more notes are heard; when all fit, or with budget 0, there are only whole sections.
+- AGT-CONTEXT-47  The same lines are given once, though every section above them holds them too.
+- AGT-CONTEXT-48  When the passage is nearly all of its section, the section is given whole.
 - AGT-CONTEXT-22  A link is found by the words it shows, not by its address. ("whether the right section is there, near the top")

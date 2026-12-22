@@ -33,46 +33,44 @@ glance --context "why is the default keyboard mode legacy?" memory/ --budget 800
 ```
 
 ```jsonc
-// snapshot from 2026-12-21; scores and counts shift a little whenever the notes change
+// snapshot from 2026-12-22; scores and counts shift a little whenever the notes change
 {
   "query": "why is the default keyboard mode legacy?",
   "budget_tokens": 800,
   "semantic": false,
   "chunks": [
-    { "note": "lessons.md",
-      "anchor": "The kitty keyboard stack can outlive the app (iTerm2)",
-      "granularity": "section", "score": 17.342, "text": "…", "tokens": 156 },
     { "note": "decisions.md",
       "anchor": "2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default",
-      "granularity": "section", "score": 14.836, "text": "…", "tokens": 106 },
-    { "note": "status.md", "anchor": "Open",
-      "granularity": "abstract", "score": 8.042, "text": "…", "tokens": 88 },
-    { "note": "history.md", "anchor": "History",
-      "granularity": "abstract", "score": 7.365, "text": "…", "tokens": 52 },
-    { "note": "status.md", "anchor": "On main",
-      "granularity": "abstract", "score": 7.08, "text": "…", "tokens": 37 }
+      "granularity": "section", "score": 16.757, "text": "…", "tokens": 108 },
+    { "note": "lessons.md",
+      "anchor": "The kitty keyboard stack can outlive the app (iTerm2)",
+      "granularity": "section", "score": 15.346, "text": "…", "tokens": 158 },
+    { "note": "lessons.md", "anchor": "Terminals encode Ctrl-chords three different ways",
+      "granularity": "extract", "score": 11.551, "start_line": 49, "end_line": 59,
+      "text": "…", "tokens": 202, "section_tokens": 274 },
+    { "note": "history.md", "anchor": "2026-06-19 — Two bets branched",
+      "granularity": "section", "score": 6.388, "text": "…", "tokens": 49 }
   ],
   "truncated": [
-    { "note": "lessons.md", "anchor": "Terminals encode Ctrl-chords three different ways",
-      "score": 11.358, "tokens": 268 }
-    // … 5 more sections, best first, each with its anchor, score and token cost
+    { "note": "lessons.md", "anchor": "Lessons", "score": 8.856, "tokens": 2062 }
+    // … 2 more sections, best first, each with its anchor, score and token cost
   ],
-  "truncated_more": 54,
-  "receipt": { "used_tokens": 771, "raw_tokens": 11517, "saved_pct": 93 }
+  "truncated_more": 14,
+  "receipt": { "used_tokens": 786, "raw_tokens": 13613, "saved_pct": 94 }
 }
 ```
 
-The agent gets the decision and the lesson behind it for **771 tokens
-instead of about 11,500, a 93% saving**. Three things in that output matter:
+The agent gets the decision and the lesson behind it for **786 tokens
+instead of about 13,600, a 94% saving**. Three things in that output matter:
 
-- **`chunks`** are whole sections, not arbitrary text windows, and each one is
-  citable as `note#heading`. glance first takes the best section from each
-  matching note: the two that answer the question come back in full, and the
-  status and history notes fit only as one-paragraph abstracts.
+- **`chunks`** are the note's own words, each citable as `note#heading`. The two
+  sections that answer the question come back whole. When not everything fits,
+  part of the budget goes to **extracts**: only the lines of a longer section that
+  answer, with their place in the file and, in `section_tokens`, the price of all of it.
 - **`truncated`** names the best of what did not fit, in at most a twelfth of the
-  budget (more only when no section fits), and **`truncated_more`** counts the rest, so nothing is dropped
-  silently: a second `lessons.md` section matched but did not fit, and the
-  agent can fetch it with
+  budget (more only when no section fits), and **`truncated_more`** counts the rest, so
+  nothing is dropped silently. The agent can fetch any section, or the rest of an
+  extract's, with
   `glance --section "memory/lessons.md#Terminals encode Ctrl-chords three different ways"`.
 - **`receipt`** compares the cost of this whole output, JSON included, with the
   cost of reading every note in the folder you passed. The budget caps that same
@@ -100,7 +98,7 @@ flowchart TB
     subgraph G["glance"]
         S["1 · Scan<br/>split notes into heading sections,<br/>build the link graph"]
         R["2 · Rank<br/>BM25 + link-graph prior<br/>(+ embeddings with --semantic)"]
-        P["3 · Pack under the budget<br/>spread across notes,<br/>section or abstract"]
+        P["3 · Pack under the budget<br/>spread across notes,<br/>section, extract or abstract"]
         O["4 · Answer<br/>cited chunks + truncation list<br/>+ token receipt"]
         S --> R --> P --> O
         W["Write<br/>one section, atomic save"]
@@ -123,8 +121,8 @@ flowchart TB
    linked to strong matches rank higher. `--semantic` fuses in an embedding
    score as well (see [Reads](#reads) for what ships today).
 3. **Pack.** Retrieval is not top-k. glance fills the token budget, spreading
-   it over several notes instead of spending it all on one, and it degrades a
-   section to its abstract before leaving it out.
+   it over several notes instead of spending it all on one. Of a section too
+   long to fit it gives the lines that answer, before leaving it out.
 4. **Answer.** The result is JSON: the chunks with their anchors, the
    truncation list, and the receipt.
 

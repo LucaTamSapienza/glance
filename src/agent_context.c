@@ -8,6 +8,7 @@
 #include "receipt.h"
 #include "context.h"
 #include "bm25.h"
+#include "extract.h"
 #include "embed.h"
 #include "vault.h"
 #include "graph.h"
@@ -27,6 +28,7 @@ typedef struct {
     char  *anchor;           /* heading text, or "" for the preamble (owned) */
     const char *full;        /* its own lines, inside the note's source */
     size_t full_len;
+    int    line;             /* the first of them in the note, or 0 when that is not known */
     char  *plain;            /* the same as drawn, without link addresses: what is searched (owned) */
     char  *abstract;         /* abstract projection, as drawn (owned) */
     size_t full_tokens;
@@ -37,14 +39,15 @@ typedef struct {
 /* Append a section unit to a growable array. Takes ownership of anchor/plain/abstract; the
  * note's source, which `full` points into, must outlive it. */
 static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor, const char *full,
-                     size_t full_len, char *plain, char *abstract) {
+                     size_t full_len, int line, char *plain, char *abstract) {
     if (*n == *cap) { *cap = *cap ? *cap * 2 : 64; *v = realloc(*v, (size_t)*cap * sizeof **v); }
     Sec *s = &(*v)[(*n)++];
-    if (!full_len) { full = plain; full_len = strlen(plain); }   /* lines unknown: as drawn */
+    if (!full_len) { full = plain; full_len = strlen(plain); line = 0; }   /* lines unknown: as drawn */
     s->note = note;
     s->anchor = anchor;
     s->full = full;
     s->full_len = full_len;
+    s->line = line;
     s->plain = plain;
     s->abstract = abstract;
     s->full_tokens = receipt_estimate_tokens(full, full_len);
@@ -65,6 +68,13 @@ static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor, const ch
 /* Share of a budget, as a divisor, that the list of left-out sections may take
  * from the sections that fit. */
 #define CTX_MANIFEST_SHARE 12
+/* How many of the best sections are searched for passages, and how many each may give. On 46
+ * questions on two real vaults (2026-12-22) two found as many answers as three. */
+#define CTX_LOOK     600
+#define CTX_PASSAGES 2
+/* What each part already taken from a note leaves of the worth of its passages. They are
+ * short, so only equal ones are spread: at 0.8 three answers fewer of the 46 were found. */
+#define PIECE_REPEAT 0.999
 /* Cost of a part that could not be rendered: no budget takes it. */
 #define CTX_NO_COST ((size_t)-1)
 
@@ -87,6 +97,33 @@ static char *chunk_json(const char *note, const NoteMeta *m, const Sec *s, int a
     fprintf(f, ",\"granularity\":\"%s\",\"score\":%.3f,\"text\":", abstract ? "abstract" : "section", s->score);
     json_text(f, abstract ? s->abstract : s->full, abstract ? strlen(s->abstract) : s->full_len);
     fprintf(f, ",\"tokens\":%zu},", abstract ? s->abstract_tokens : s->full_tokens);
+    return stream_done(f, &out);
+}
+
+/* A passage of candidate `cand`, the innermost section it is in, priced as it will be printed. */
+typedef struct {
+    int     cand, sec;
+    int     whole;           /* it is nearly all of a short section, so the section is given instead */
+    Extract x;
+    double  score;
+    size_t  cost;
+} Piece;
+
+/* One passage as a `chunks` element, with what its whole section costs, trailing comma
+ * included. Caller frees. */
+static char *piece_json(const char *note, const NoteMeta *m, const Sec *s, const Piece *p) {
+    if (p->whole) return chunk_json(note, m, s, 0);
+    char *out = NULL; size_t n = 0;
+    FILE *f = open_memstream(&out, &n);
+    if (!f) return NULL;
+    fputs("{\"note\":", f);        json_str_to(f, note);
+    fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
+    meta_json(f, m);
+    fprintf(f, ",\"granularity\":\"extract\",\"score\":%.3f,\"start_line\":%d,\"end_line\":%d,", p->score, p->x.line, p->x.last);
+    if (p->x.cut) fputs("\"cut\":true,", f);
+    if (p->x.under_len) { fputs("\"under\":", f); json_text(f, p->x.under, p->x.under_len); fputc(',', f); }
+    fputs("\"text\":", f);         json_text(f, p->x.text, p->x.len);
+    fprintf(f, ",\"tokens\":%zu,\"section_tokens\":%zu},", receipt_estimate_tokens(p->x.text, p->x.len), s->full_tokens);
     return stream_done(f, &out);
 }
 
@@ -140,60 +177,192 @@ static void message_json(FILE *f, const CtxPlan *plan, Kept kept) {
     fputc(',', f);
 }
 
-/* The whole answer as one JSON line. `listed` of the plan's left-out sections are
- * named, the rest only counted. The caller frees it; NULL on allocation failure. */
+/* What an answer holds: whole sections and abstracts, then passages of others, then the
+ * names of the best sections left out. */
+typedef struct {
+    CtxPlan plan;
+    int    *piece;           /* indices of the passages taken, best section first (owned) */
+    int     npiece;
+    int     listed;          /* how many of the plan's left-out sections are named */
+} Bundle;
+
+/* Release a bundle. */
+static void bundle_free(Bundle *b) {
+    context_plan_free(&b->plan);
+    free(b->piece);
+    *b = (Bundle){0};
+}
+
+/* The whole answer as one JSON line. The left-out sections that are not named are only
+ * counted. The caller frees it; NULL on allocation failure. */
 static char *context_json(const char *query, size_t budget, int semantic, Kept kept, const VFiles *files,
-                          const NoteMeta *meta, const Sec *sec, const int *cand2sec, const CtxPlan *plan, int listed,
+                          const NoteMeta *meta, const Sec *sec, const int *cand2sec, const Piece *pieces, const Bundle *b,
                           const Receipt *r) {
     char *out = NULL; size_t n = 0;
     FILE *f = open_memstream(&out, &n);
     if (!f) return NULL;
+    const CtxPlan *plan = &b->plan;
     fputs("{\"query\":", f);
     json_str_to(f, query);
     fprintf(f, ",\"budget_tokens\":%zu,\"semantic\":%s,", budget, semantic ? "true" : "false");
     if (kept.notes >= 0) fprintf(f, "\"filtered_notes\":%d,", kept.notes);
-    if (plan->npick == 0) message_json(f, plan, kept);
+    if (plan->npick + b->npiece == 0) message_json(f, plan, kept);
     int bad = 0;
     fputs("\"chunks\":[", f);
     for (int i = 0; i < plan->npick; i++) {
         const Sec *s = &sec[cand2sec[plan->picks[i].cand]];
         bad |= put_part(f, chunk_json(files->v[s->note], &meta[s->note], s, plan->picks[i].granularity == CTX_ABSTRACT),
-                        i == plan->npick - 1);
+                        i + 1 == plan->npick + b->npiece);
+    }
+    for (int i = 0; i < b->npiece; i++) {
+        const Piece *p = &pieces[b->piece[i]];
+        const Sec *s = &sec[p->sec];
+        bad |= put_part(f, piece_json(files->v[s->note], &meta[s->note], s, p), i + 1 == b->npiece);
     }
     fputs("],\"truncated\":[", f);
-    for (int i = 0; i < listed; i++) {
+    for (int i = 0; i < b->listed; i++) {
         const Sec *s = &sec[cand2sec[plan->trunc[i]]];
-        bad |= put_part(f, left_out_json(files->v[s->note], &meta[s->note], s), i == listed - 1);
+        bad |= put_part(f, left_out_json(files->v[s->note], &meta[s->note], s), i == b->listed - 1);
     }
     char rj[160];
     receipt_to_json(rj, sizeof rj, r);
-    fprintf(f, "],\"truncated_more\":%d,\"receipt\":%s}\n", plan->ntrunc - listed, rj);
+    fprintf(f, "],\"truncated_more\":%d,\"receipt\":%s}\n", plan->ntrunc - b->listed, rj);
     if (!stream_done(f, &out) || !bad) return out;
     free(out);
     return NULL;
 }
 
-/* Pack the candidates into `avail` tokens (unlimited: take them all). When some do
- * not fit, a share is set aside to name the best of them, *listed in all; if that
- * share would leave no section, the sections come first, and if none fits at all
- * the names may use everything. list_cost[c] is the price of naming candidate c. */
-static CtxPlan pack_bundle(const CtxCand *cand, int ncand, const size_t *list_cost,
-                           size_t avail, int unlimited, int *listed) {
-    *listed = 0;
-    if (unlimited) return context_plan(cand, ncand, 0);
-    size_t share = avail / CTX_MANIFEST_SHARE;
-    /* A planner budget of 0 means no cap, so a spent one is passed as 1. */
-    CtxPlan plan = context_plan(cand, ncand, avail ? avail : 1);
-    if (plan.npick > 0 && plan.ntrunc > 0) {
-        CtxPlan with_names = context_plan(cand, ncand, avail > share ? avail - share : 1);
-        if (with_names.npick > 0) { context_plan_free(&plan); plan = with_names; }
-        else context_plan_free(&with_names);
+/* Whether the passage is in the lines of a section the plan takes whole. */
+static int is_shown(const Piece *p, const Sec *sec, const int *cand2sec, const CtxPlan *plan) {
+    for (int i = 0; i < plan->npick; i++) {
+        const Sec *s = &sec[cand2sec[plan->picks[i].cand]];
+        if (plan->picks[i].granularity == CTX_SECTION && p->x.text >= s->full && p->x.text < s->full + s->full_len) return 1;
     }
-    size_t left = avail > plan.used_tokens ? avail - plan.used_tokens : 0;
-    if (plan.npick > 0 && left > share) left = share;
-    while (*listed < plan.ntrunc && list_cost[plan.trunc[*listed]] <= left)
-        left -= list_cost[plan.trunc[(*listed)++]];
-    return plan;
+    return 0;
+}
+
+/* Fill b with the passages that fit `room` tokens and that no whole section shows, best
+ * first, those of a note already heard worth less, as for sections. Returns their tokens. */
+static size_t take_pieces(Bundle *b, const Piece *pieces, int npiece, const Sec *sec, const int *cand2sec, size_t room) {
+    size_t used = 0;
+    double *worth = malloc((size_t)(npiece ? npiece : 1) * sizeof *worth);       /* 0 once out */
+    b->npiece = 0;
+    for (int i = 0; i < npiece && worth; i++) {
+        worth[i] = is_shown(&pieces[i], sec, cand2sec, &b->plan) ? 0.0 : pieces[i].score;
+        for (int k = 0; k < b->plan.npick; k++)
+            if (sec[cand2sec[b->plan.picks[k].cand]].note == sec[pieces[i].sec].note) worth[i] *= PIECE_REPEAT;
+    }
+    while (worth && b->piece) {
+        int best = -1;
+        for (int i = 0; i < npiece; i++)
+            if (worth[i] > (best < 0 ? 0.0 : worth[best]) && used + pieces[i].cost <= room) best = i;
+        if (best < 0) break;
+        b->piece[b->npiece++] = best;
+        used += pieces[best].cost;
+        worth[best] = 0.0;
+        for (int i = 0; i < npiece; i++)
+            if (sec[pieces[i].sec].note == sec[pieces[best].sec].note) worth[i] *= PIECE_REPEAT;
+    }
+    free(worth);
+    return used;
+}
+
+/* Take the sections a passage speaks for off the plan's left-out ones: the passage says
+ * what they cost. */
+static void drop_told(Bundle *b, const Piece *pieces) {
+    int n = 0;
+    for (int i = 0; i < b->plan.ntrunc; i++) {
+        int told = 0;
+        for (int k = 0; k < b->npiece && !told; k++) told = pieces[b->piece[k]].cand == b->plan.trunc[i];
+        if (!told) b->plan.trunc[n++] = b->plan.trunc[i];
+    }
+    b->plan.ntrunc = n;
+}
+
+/* Pack the candidates into `avail` tokens (unlimited: take them all). When they do not all
+ * fit, half goes to whole sections and half to passages of others, so that more notes are
+ * heard; what one half leaves goes to the other. A share is set aside to name the best
+ * sections left out; if it would leave no section, the sections come first, and if none
+ * fits at all the names may use everything. list_cost[c] is the price of naming candidate c. */
+static Bundle pack_bundle(const CtxCand *cand, int ncand, const size_t *list_cost, const Piece *pieces, int npiece,
+                          const Sec *sec, const int *cand2sec, size_t avail, int unlimited) {
+    Bundle b = {0};
+    if (unlimited) { b.plan = context_plan(cand, ncand, 0); return b; }
+    /* A planner budget of 0 means no cap, so a spent one is passed as 1. */
+    b.plan = context_plan(cand, ncand, avail ? avail : 1);
+    int whole = b.plan.ntrunc == 0;
+    for (int i = 0; i < b.plan.npick; i++) whole = whole && b.plan.picks[i].granularity == CTX_SECTION;
+    size_t share = avail / CTX_MANIFEST_SHARE, spent = 0;
+    b.piece = malloc((size_t)(npiece ? npiece : 1) * sizeof *b.piece);
+    for (int names = 1; names >= 0 && !whole; names--) {
+        size_t room = names ? avail - share : avail, half = npiece ? room / 2 : room;
+        for (int pass = 0; pass < 2; pass++) {         /* again, with what few passages left over */
+            context_plan_free(&b.plan);
+            b.plan = context_plan(cand, ncand, half ? half : 1);
+            spent = take_pieces(&b, pieces, npiece, sec, cand2sec, room > b.plan.used_tokens ? room - b.plan.used_tokens : 0);
+            if (room <= b.plan.used_tokens + spent) break;
+            half = room - spent;
+        }
+        if (b.plan.npick + b.npiece > 0) break;
+    }
+    drop_told(&b, pieces);
+    spent += b.plan.used_tokens;
+    size_t left = avail > spent ? avail - spent : 0;
+    if (b.plan.npick + b.npiece > 0 && left > share) left = share;
+    while (b.listed < b.plan.ntrunc && list_cost[b.plan.trunc[b.listed]] <= left)
+        left -= list_cost[b.plan.trunc[b.listed++]];
+    return b;
+}
+
+/* The candidates being sorted by pieces_find. */
+static const CtxCand *g_sorted;
+
+/* Order candidate indices by score, best first, then by index. */
+static int by_worth(const void *a, const void *b) {
+    int x = *(const int *)a, y = *(const int *)b;
+    double sx = g_sorted[x].score, sy = g_sorted[y].score;
+    return sx < sy ? 1 : sx > sy ? -1 : x - y;
+}
+
+/* Find the best passages of the best sections, each once, though a section holds those of
+ * the ones under it. Returns how many, in *out (owned). */
+static int pieces_find(const Bm25 *ix, const char *query, const CtxCand *cand, int ncand, const int *cand2sec,
+                       const Sec *sec, int nsec, const VFiles *files, const NoteMeta *meta, Piece **out) {
+    int n = 0, *order = malloc((size_t)(ncand ? ncand : 1) * sizeof *order);
+    int look = ncand < CTX_LOOK ? ncand : CTX_LOOK;
+    Piece *v = malloc((size_t)(look ? look : 1) * CTX_PASSAGES * sizeof *v);
+    Ask *ask = ask_new(ix, query);
+    int *cand_of = malloc((size_t)(nsec ? nsec : 1) * sizeof *cand_of);
+    for (int s = 0; cand_of && s < nsec; s++) cand_of[s] = -1;
+    for (int c = 0; cand_of && c < ncand; c++) cand_of[cand2sec[c]] = c;
+    for (int i = 0; order && i < ncand; i++) order[i] = i;
+    g_sorted = cand;
+    if (order) qsort(order, (size_t)ncand, sizeof *order, by_worth);
+    for (int i = 0; order && v && ask && cand_of && i < look; i++) {
+        Extract x[CTX_PASSAGES];
+        const Sec *s = &sec[cand2sec[order[i]]];
+        int found = s->line ? extract_best(ask, s->full, s->full_len, s->line, x, CTX_PASSAGES) : 0;
+        for (int k = 0; k < found; k++) {
+            int had = 0, in = cand2sec[order[i]];
+            for (int j = 0; j < n && !had; j++)
+                had = x[k].text < v[j].x.text + v[j].x.len && v[j].x.text < x[k].text + x[k].len;
+            if (had) continue;
+            for (int j = in + 1; j < nsec && sec[j].note == s->note; j++)      /* the innermost heading */
+                if (sec[j].line && sec[j].full <= x[k].text && x[k].text < sec[j].full + sec[j].full_len) in = j;
+            if (cand_of[in] < 0) continue;             /* found only in what is not shown, a link's address */
+            int whole = !x[k].cut && x[k].len >= sec[in].full_len / 4 * 3;
+            v[n] = (Piece){ cand_of[in], in, whole, x[k], cand[order[i]].score, 0 };
+            v[n].cost = part_cost(piece_json(files->v[s->note], &meta[s->note], &sec[in], &v[n]));
+            if (v[n].cost == CTX_NO_COST) continue;
+            if (whole) { v[n].x.text = sec[in].full; v[n].x.len = sec[in].full_len; }     /* nothing else of it */
+            n++;
+        }
+    }
+    ask_free(ask);
+    free(cand_of);
+    free(order);
+    *out = v;
+    return v ? n : 0;
 }
 
 /* Index a section as document `id`: its text and what it stands under, the note's path and
@@ -280,7 +449,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
             char *abst = section_abstract(d, 0, first_h);
             int id = nsec, last = t.n > 0 ? t.v[0].first - 1 : INT_MAX;
             const char *full = source_lines(src, len, 1, &last, &n);
-            sec_push(&sec, &nsec, &cap, k, strdup(""), full, n, plain, abst);
+            sec_push(&sec, &nsec, &cap, k, strdup(""), full, n, 1, plain, abst);
             index_section(ix, id, files.v[k], &t, -1, plain);
         }
         for (int i = 0; i < t.n; i++) {
@@ -288,7 +457,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
             char *abst = section_abstract(d, t.v[i].line, t.v[i].end);
             int id = nsec;
             const char *full = source_lines(src, len, t.v[i].first, &t.v[i].last, &n);
-            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, n, plain, abst);
+            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, n, t.v[i].first, plain, abst);
             index_section(ix, id, files.v[k], &t, i, plain);
         }
         toc_free(&t);
@@ -390,17 +559,23 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
      * its parts is found by measuring: try all of it, then halve the gap between the
      * largest room that fitted and the smallest that did not. With no room at all
      * the answer has no sections, and is printed whatever it costs. */
+    Piece *pieces = NULL;
+    int npiece = ok && budget ? pieces_find(ix, query, cand, ncand, cand2sec, sec, nsec, &files, meta, &pieces) : 0;
+    /* A passage with the words asked for says more than the opening lines of its section. */
+    for (int c = 0; c < ncand; c++)
+        for (int p = 0; p < npiece; p++)
+            if (pieces[p].x.text >= sec[cand2sec[c]].full && pieces[p].x.text < sec[cand2sec[c]].full + sec[cand2sec[c]].full_len)
+                { cand[c].abstract_tokens = CTX_NO_COST; break; }
     char *line = NULL;
-    CtxPlan plan = {0};
+    Bundle bundle = {0};
     size_t fits = 0, over = budget + 1, avail = budget;
     while (ok) {
-        int listed;
-        plan = pack_bundle(cand, ncand, list_cost, avail, budget == 0, &listed);
+        bundle = pack_bundle(cand, ncand, list_cost, pieces, npiece, sec, cand2sec, avail, budget == 0);
         /* The receipt counts the line it is part of: render until its digits agree.
          * A higher bill never shortens the line, so this settles. */
         Receipt r = { 0, raw_tokens };
         for (;;) {
-            line = context_json(query, budget, semantic, kept, &files, meta, sec, cand2sec, &plan, listed, &r);
+            line = context_json(query, budget, semantic, kept, &files, meta, sec, cand2sec, pieces, &bundle, &r);
             size_t used = line ? receipt_estimate_tokens(line, strlen(line)) : r.used_tokens;
             if (used == r.used_tokens) break;
             r.used_tokens = used;
@@ -411,14 +586,15 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
         if (avail == fits && over - fits <= 1) break;
         avail = over - fits <= 1 ? fits : fits + (over - fits) / 2;
         free(line);
-        context_plan_free(&plan);
+        bundle_free(&bundle);
     }
     int rc = line ? 0 : 1;
     fputs(line ? line : "{\"error\":\"out of memory\"}\n", stdout);
     free(line);
 
     /* Cleanup. */
-    context_plan_free(&plan);
+    bundle_free(&bundle);
+    free(pieces);
     free(list_cost);
     free(cand); free(cand2sec);
     free(file_best); free(file_bonus); free(file2node); free(node2file);

@@ -17,7 +17,8 @@ glance --context "$ARGUMENTS" . --budget 4000
 The output is JSON: `{ query, budget_tokens, chunks, truncated, truncated_more, receipt }`.
 
 - **`chunks`** is the retrieved context — note sections ranked by relevance (BM25 +
-  a link-graph prior), some as full sections, some as cheaper abstracts. Answer the
+  a link-graph prior), some as full sections, some as extracts (the lines
+  of a long section that match; `section_tokens` is the price of all of it), some as abstracts. Answer the
   user's question **from these**, and cite sources as `note#heading`.
 - **`truncated`** names the best sections that didn't fit (with scores);
   `truncated_more` counts the rest. If the answer needs one of

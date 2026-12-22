@@ -27,6 +27,10 @@ typedef struct { int id; double score; } Bm25Hit;
    returns 0. */
 int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max);
 
+/* How much a term (as term_next gives it) tells about the documents that have it: its idf,
+   or 0 when none has it. */
+double bm25_worth(const Bm25 *ix, const char *term);
+
 /* Release everything owned by the index. Safe on NULL. */
 void bm25_free(Bm25 *ix);
 
