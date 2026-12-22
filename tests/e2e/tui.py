@@ -41,10 +41,11 @@ def scenario(run):
 
 class Tui:
     """glance open on `start` in a scratch copy of `files` (name -> text or bytes), or in
-    the folder of another session, `beside`."""
+    the folder of another session, `beside`. `at_first_paint(self)` runs as soon as glance
+    has painted anything, while it is still starting."""
 
     def __init__(self, t, files, start=None, size=(80, 24), config=None, theme=None, background="dark",
-                 beside=None):
+                 beside=None, at_first_paint=None):
         if not isinstance(files, dict):
             files, start = {"n.md": files}, "n.md"
         self.start = start
@@ -59,6 +60,11 @@ class Tui:
             config=config, theme=theme, background=background,
             beside=beside and beside.s), base / "run")
         self.home, self.stubs = base / "run" / "home", self.s.stubs
+        end = time.time() + PATIENCE
+        while at_first_paint and not "".join(self.lines).strip() and time.time() < end:
+            self.s.read(0.01)
+        if at_first_paint:
+            at_first_paint(self)
         if not self.until(lambda u: "READER" in u.bar):
             raise RuntimeError("glance painted no Reader:\n" + "\n".join(self.lines))
 

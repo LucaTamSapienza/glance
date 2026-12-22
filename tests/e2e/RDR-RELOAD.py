@@ -102,6 +102,12 @@ def deleted(t):
         return said and refused and ui.quits() == 0 and ui.file() == "only copy\n"
 
 
+def while_starting(t):
+    """glance read the note before its first paint and watched it only some time after."""
+    with Tui(t, "before\n", at_first_paint=lambda u: u.write("n.md", "after\n")) as ui:
+        return ui.saw("after")
+
+
 @scenario
 def run(t):
     in_place, atomic = outside_changes(t)
@@ -116,3 +122,4 @@ def run(t):
     t.check("RDR-RELOAD-8", typing_through(t))
     t.check("RDR-RELOAD-9", scrolling(t) and not_again)
     t.check("RDR-RELOAD-10", deleted(t))
+    t.check("RDR-RELOAD-11", while_starting(t))

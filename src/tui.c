@@ -1514,8 +1514,8 @@ static int load_into(App *a, const char *path) {
     a->dirty = 0;
     clear_search(a);
     a->rcur_line = a->rcur_col = a->rcur_goal = a->top = 0;
-    rerender(a);
     rewatch(a);
+    rerender(a);
     return 0;
 }
 
@@ -2261,17 +2261,11 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     if (!enh) term_kbd_reset();    /* default: run in legacy keyboard mode (see above) */
     atexit(term_kbd_reset);        /* either way, restore/pop on any normal exit path */
 
-    if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
-    redraw(&a);
-    drain_startup_responses(a.nc);   /* discard stray terminal query replies */
-    feed_throttle(&a.feed);
-
-    /* Watch the file for external edits, and poll it alongside terminal input.
-     * The watcher fd lives in the App so cross-file navigation can re-point it. */
+    /* Before the first frame, so that nothing is missed while it is drawn: watch the file
+     * for external edits (its fd is in the App, for navigation to re-point) and signals. */
     a.watch.kq = a.watch.dir = -1;
     a.wfd = watch_open(&a.watch, a.path);
     int infd = notcurses_inputready_fd(a.nc);
-
     /* Own SIGWINCH via a self-pipe polled alongside input (see on_signal). */
     int winchfd = -1, winch_wpipe = -1;
     { int wp[2];
@@ -2288,7 +2282,13 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
           if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, NULL);
       } }
 
-    int running = 1, reload = 0, stale = 0;  /* stale: the screen lags behind the state */
+    if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
+    redraw(&a);
+    drain_startup_responses(a.nc);   /* discard stray terminal query replies */
+    feed_throttle(&a.feed);
+
+    int running = 1, stale = 0;              /* stale: the screen lags behind the state */
+    int reload = 1;                          /* look: the note may have changed since main read it */
     long long drawn = now_ms();
     ncinput ni; uint32_t id;
     for (;;) {
