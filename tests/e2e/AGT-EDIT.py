@@ -130,3 +130,21 @@ def run(t):
         raw.write_bytes(before)
         r = t.glance(cmd[0], raw, *cmd[1:], code=None)
         return raw.read_bytes(), r
+
+    # Each of these belongs to section A whole, whatever a line of it looks like alone.
+    inside = ["| a | b |\n|---|---|\n| 1 | 2 |\n---", "> quote\n---", "- item\n  goes on\n---", "<div>\n## Not\n</div>",
+              "- ```\n  ## Not\n  ```", "```x``` inline"]
+    # And these start the next one: replacing A must leave them alone.
+    follows = ["## B\n\nb\n", "B\n---\n\nb\n", "two\nlines\n---\n\nb\n", "##B\n\nb\n"]
+    wrong = [(i, f) for i in inside for f in follows
+             if after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "replace", "A", "new")[0] != ("## A\n\nnew\n\n" + f).encode()
+             or after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "append", "A", "new")[0]
+             != ("## A\n\n%s\n\nnew\n\n%s" % (i, f)).encode()]
+    t.check("AGT-EDIT-18", not wrong, wrong[:2])
+
+    langs = "## C\n\nc\n\n## C++\n\ncpp\n\n## \u7b2c1\u7ae0\n\nchapter\n".encode()
+    exact, _ = after(langs, "--edit", "replace", "C++", "new")
+    others = [after(langs, "--edit", "replace", a, "new") for a in ("C#", "\u7b2c1\u7bc0", "1")]
+    t.check("AGT-EDIT-19", exact == langs.replace(b"cpp", b"new")
+            and all(b == langs and r.code == 1 and r.json()["error"] == "heading not found" for b, r in others)
+            and after(langs, "--edit", "replace", "## C++", "new")[0] == exact)

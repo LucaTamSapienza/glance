@@ -856,7 +856,8 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
 
     EditMatch m;
-    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "", &m);
+    size_t out_len = 0;
+    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "", &out_len, &m);
     free(src);
     if (m.n > 1) {
         printf("{\"ok\":false,\"error\":\"heading is ambiguous\",\"matches\":%d,\"lines\":[", m.n);
@@ -869,19 +870,19 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
         return 1;
     }
 
-    if (atomic_write(file, out, strlen(out)) != 0) {
+    if (atomic_write(file, out, out_len) != 0) {
         puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
     }
 
     /* Confirm by echoing the updated section back. */
-    Doc *d = render_doc(out, strlen(out), 100000, 1);
+    Doc *d = render_doc(out, out_len, 100000, 1);
     Section s = section_find(d, anchor);
     char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"anchor\":");
     json_str(anchor ? anchor : "");
-    printf(",\"bytes\":%zu,\"section\":", strlen(out));
+    printf(",\"bytes\":%zu,\"section\":", out_len);
     json_str(sectext ? sectext : "");
     puts("}");
     free(sectext); doc_free(d); free(out);
@@ -893,11 +894,12 @@ int agent_frontmatter(const char *file, const char *key, const char *value) {
     char *src = read_path(file, &len);
     if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
 
-    char *out = edit_frontmatter(src, len, key, value);
+    size_t out_len = 0;
+    char *out = edit_frontmatter(src, len, key, value, &out_len);
     free(src);
     if (!out) { puts("{\"ok\":false,\"error\":\"out of memory\"}"); return 1; }
 
-    if (atomic_write(file, out, strlen(out)) != 0) {
+    if (atomic_write(file, out, out_len) != 0) {
         puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
     }
     printf("{\"ok\":true,\"file\":");
@@ -906,7 +908,7 @@ int agent_frontmatter(const char *file, const char *key, const char *value) {
     json_str(key);
     printf(",\"value\":");
     json_str(value);
-    printf(",\"bytes\":%zu}\n", strlen(out));
+    printf(",\"bytes\":%zu}\n", out_len);
     free(out);
     return 0;
 }
