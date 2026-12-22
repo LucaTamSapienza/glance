@@ -1,11 +1,7 @@
-/* tui.c — notcurses front-end. Slice 2 added Reader mode; slice 3 adds Insert.
- *
- * Two modes share one standard plane:
- *   Reader  — the rendered Doc, scrollable (slice 2).
- *   Insert  — the raw Markdown in our line-array editor, with a live cursor.
- * 'e' enters Insert, Esc returns to Reader and re-renders from the edited text.
- * The app owns a mutable copy of the source; the editor syncs back into it on
- * exit from Insert. Runs blit to cells directly — no ANSI round-trip.
+/* tui.c — notcurses front-end: Reader (the rendered Doc), Insert (the raw Markdown in
+ * our line-array editor) and Split (both), on one standard plane, plus the panels and
+ * prompts over them. The app owns a mutable copy of the source; the editor syncs back
+ * into it on save and on leaving. Runs blit to cells directly, with no ANSI round-trip.
  */
 #include "tui.h"
 #include "render.h"
@@ -43,7 +39,6 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#include <time.h>
 
 /* First effective codepoint of a key. notcurses < 3.0.8 has no eff_text, so
  * fall back to the key's own id when it is a Unicode scalar (not an NCKEY_*). */
@@ -242,8 +237,7 @@ static void drain_startup_responses(struct notcurses *nc) {
         if (id == 0 || id == (uint32_t)-1) break;  /* 0 = deadline reached, nothing pending */
     }
 }
-/* Decide dark vs light from the terminal's reported background colour. Falls
- * back to dark when the terminal doesn't tell us (the common, safe default). */
+/* Whether the terminal's reported background is dark; dark when it reports none. */
 static int detect_dark(struct notcurses *nc) {
     uint32_t bg;
     if (notcurses_default_background(nc, &bg) != 0) return 1;
@@ -728,7 +722,6 @@ static void draw_graph(App *a) {
     notcurses_render(a->nc);
 }
 
-/* Render the visible Doc lines, overlay the block cursor, and the status. */
 /* Destroy the image planes from the previous frame. */
 static void clear_images(App *a) {
     for (int i = 0; i < a->nimgpl; i++) ncplane_destroy(a->imgpl[i]);
@@ -1176,10 +1169,8 @@ static void reflow(App *a) {
     doc_free(old);
 }
 
-/* Map a line index between the rendered Doc and the source proportionally.
- * md4c exposes no source offsets, so an exact rendered<->source line map isn't
- * available yet; this keeps the cursor roughly in place across mode switches
- * (the same approach the Go app uses). from in [0,nfrom), result in [0,nto). */
+/* Map a line index proportionally, for a Doc that carries no source lines (see
+ * doc_src_line). from in [0,nfrom), result in [0,nto). */
 static int map_line(int from, int nfrom, int nto) {
     if (nfrom <= 1 || nto <= 1) return 0;
     int r = (from * (nto - 1)) / (nfrom - 1);
@@ -1189,8 +1180,7 @@ static int map_line(int from, int nfrom, int nto) {
 }
 
 /* 0-based source line a rendered Doc line came from (nearest tagged line at or
- * above it), or -1 if the Doc carries no source tags. render.c fills the tags
- * by content matching; this turns them into an exact reader->editor map. */
+ * above it), or -1 if the Doc carries no source tags. render.c fills the tags. */
 static int doc_src_line(const Doc *d, int line) {
     if (d->nline == 0) return -1;                       /* empty doc (new file) */
     if (line >= (int)d->nline) line = (int)d->nline - 1;
@@ -1995,11 +1985,9 @@ static void apply_edit_key(Editor *e, uint32_t id, const ncinput *ni) {
     else insert_with_pairing(e, id, ni);
 }
 
-/* Paste an image from the system clipboard: save it into a per-document folder
- * (<stem>_media/ beside the file, so the document's directory stays clean) and
- * insert a Markdown reference at the cursor. Bound to Ctrl-V because the terminal
- * consumes Cmd-V and only ever delivers clipboard text, never image bytes. Needs
- * a saved file, so the image has a folder to live in. */
+/* Paste the clipboard's image: save it in <stem>_media/ beside the note, which must have
+ * a path, and insert a Markdown reference at the cursor. On Ctrl-V because the terminal
+ * keeps Cmd-V and only ever delivers text. */
 static void paste_image(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "save the file first to paste an image"); return; }
 
