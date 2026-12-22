@@ -117,3 +117,7 @@ def run(t):
     crlf = "# T\n\ntext ** b ** x\n---\n\n- a\n\n  b\n"
     t.check("RND-BLOCKS-20", plain(t.render("-w", 60, stdin="price** and cost** are\n").out).split("\n")[0] == "price** and cost** are"
             and t.render("-w", 40, t.note("crlf.md", crlf.replace("\n", "\r\n"))).out == t.render("-w", 40, stdin=crlf).out)
+
+    plainly = t.render("-w", 40, stdin="first  \nsecond\n\n3. three\n4. four\n\nsee [[note|label]] and __ loose __ end\n").out
+    t.check("RND-BLOCKS-21", plain(plainly).split("\n")[:8] == ["first", "second", "", "  3. three", "  4. four", "", "see label and loose end", ""]
+            and "4" in style_of(plainly, "label").split(";") and "1" in style_of(plainly, "loose").split(";"), plain(plainly))

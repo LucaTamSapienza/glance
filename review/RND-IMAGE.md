@@ -21,4 +21,5 @@ Basis: commits `46fd430`, `cd18902`, `b425eb2`, `5aaa476` (four image fixes in o
 - RND-IMAGE-6  A description longer than the window wraps, and one written over two source lines keeps its words apart. ("a label with its description")
 - RND-IMAGE-7  An image in a table cell shows its label inside that cell. ("I want a label with its description")
 - RND-IMAGE-8  A picture with a damaged header, or a pipe in its place, still gives a label and the rest of the note, and a photo with a lot of metadata reserves the rows of its shape. ("then the rest of the note")
+- RND-IMAGE-9  GIF, BMP and WebP pictures reserve rows by their shape as PNG does, also through an absolute path, and the label looks like a link. ("in proportion")
 - RND-IMAGE-5 [manual]  In the Reader the text below a picture starts below it, and scrolling past the picture and back leaves no stray characters. ("the paragraph below it must start below it")

@@ -2,7 +2,7 @@
 import os
 import struct
 
-from e2e import plain, png
+from e2e import plain, png, style_of
 
 
 def reserved(output, alt):
@@ -49,3 +49,15 @@ def run(t):
     odd = t.render("-w", 60, t.note("odd.md", "".join("![%s](%s)\n\nafter\n\n" % (n, n) for n in ("photo.jpg", "tall.png", "low.bmp", "pipe")))).out
     t.check("RND-IMAGE-8", plain(odd).count("after") == 4 and reserved(odd, "photo.jpg") == reserved(odd, "tall.png") == 20
             and reserved(odd, "low.bmp") == reserved(odd, "pipe") == 8, plain(odd))
+
+    def webp(kind, body):
+        return b"RIFF" + b"\0" * 4 + b"WEBP" + kind + b"\0" * 4 + body + b"\0" * 16
+    flat = {"gif": b"GIF89a" + struct.pack("<HH", 400, 100) + b"\0" * 20, "bmp": b"BM" + b"\0" * 16 + struct.pack("<ii", 400, -100) + b"\0" * 20,
+            "x.webp": webp(b"VP8X", b"\0" * 4 + (399).to_bytes(3, "little") + (99).to_bytes(3, "little")),
+            "l.webp": webp(b"VP8L", b"\x2f" + (399 | 99 << 14).to_bytes(4, "little")),
+            "y.webp": webp(b"VP8 ", b"\0" * 6 + struct.pack("<HH", 400, 100))}
+    for name, data in flat.items():
+        (t.dir / ("flat." + name)).write_bytes(data)
+    shapes = t.render("-w", 40, t.note("shapes.md", "".join("![%s](%s/flat.%s)\n\nafter\n\n" % (n, t.dir, n) for n in flat))).out
+    t.check("RND-IMAGE-9", {n: reserved(shapes, n) for n in flat} == {n: 5 for n in flat}
+            and "4" in style_of(shapes, "gif").split(";"), plain(shapes))

@@ -39,4 +39,5 @@ Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; 
 - RND-BLOCKS-18  A character reference shows its character (`&amp;` is `&`, `&egrave;` is `è`), also in a table and in an image label, and one with an unknown name stays as typed. ("I can read it without thinking about Markdown")
 - RND-BLOCKS-19  Nothing in prose is wider than the window, whatever the width: a long address, inline code, Japanese text, a title or a deeply nested item breaks onto the next line and loses no character. ("paragraphs wrap inside the window")
 - RND-BLOCKS-20  A `**` right after a word and before a space opens no bold, so the words around it keep their spaces, and a note with Windows line endings reads like the same note without them. ("a space or a line of my note disappears")
+- RND-BLOCKS-21  A numbered list starts at the number written, a hard line break breaks the line, a `[[note|label]]` link shows its label, `__ loose __` is bold too, and paragraphs and lists stay a blank line apart. ("I can read it without thinking about Markdown")
 - RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.
