@@ -177,8 +177,9 @@ static struct notcurses *g_nc = NULL;
  * Cmd +/- font zoom). This self-pipe is the classic fix: the handler just writes
  * one byte (async-signal-safe); the poll loop drains it and re-queries geometry. */
 static int g_winch_w = -1;                   /* self-pipe write end, or -1 */
-static void on_sigwinch(int sig) {
-    (void)sig;
+static volatile sig_atomic_t g_hangup;       /* SIGHUP arrived: leave, restoring the terminal */
+static void on_signal(int sig) {
+    if (sig == SIGHUP) g_hangup = 1;
     if (g_winch_w >= 0) { char b = 1; ssize_t n = write(g_winch_w, &b, 1); (void)n; }
 }
 
@@ -2276,11 +2277,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             const char *theme_name) {
     load_theme_config();           /* needed first: the keyboard= key picks the mode */
     int enh = kbd_enhanced();
-    if (!enh) term_kbd_reset();    /* normalize before notcurses probes (slice-2 fix) */
 
     notcurses_options opts;
     memset(&opts, 0, sizeof opts);
-    /* Own SIGWINCH ourselves (see on_sigwinch); notcurses still owns quit-signal
+    /* Own SIGWINCH ourselves (see on_signal); notcurses still owns quit-signal
      * cleanup. Banners suppressed. */
     opts.flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_WINCH_SIGHANDLER;
 
@@ -2293,6 +2293,17 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     if (!a.src) { free(a.path); return 1; }
     memcpy(a.src, src, len); a.src[len] = '\0'; a.srclen = len;
 
+    if (!isatty(STDIN_FILENO)) {   /* a file was named and stdin is a pipe: read the keys elsewhere */
+        const char *dev = ttyname(STDOUT_FILENO);      /* macOS cannot poll /dev/tty itself */
+        int tty = dev ? open(dev, O_RDWR | O_CLOEXEC) : -1;
+        if (tty < 0 || dup2(tty, STDIN_FILENO) < 0) {
+            fprintf(stderr, "glance: no terminal to open %s in\n", a.title);
+            free(a.src); free(a.path);
+            return 1;
+        }
+        close(tty);
+    }
+    if (!enh) term_kbd_reset();    /* normalize before notcurses probes (slice-2 fix) */
     feed_open(&a.feed);
     a.nc = notcurses_init(&opts, NULL);
     if (!a.nc) { feed_close(&a.feed); free(a.src); free(a.path); return 1; }
@@ -2322,7 +2333,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     a.wfd = watch_open(&a.watch, a.path);
     int infd = notcurses_inputready_fd(a.nc);
 
-    /* Own SIGWINCH via a self-pipe polled alongside input (see on_sigwinch). */
+    /* Own SIGWINCH via a self-pipe polled alongside input (see on_signal). */
     int winchfd = -1, winch_wpipe = -1;
     { int wp[2];
       if (pipe(wp) == 0) {
@@ -2332,8 +2343,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
           }
           winchfd = wp[0]; winch_wpipe = wp[1]; g_winch_w = wp[1];
           struct sigaction sa; memset(&sa, 0, sizeof sa);
-          sa.sa_handler = on_sigwinch; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
+          sa.sa_handler = on_signal; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
           sigaction(SIGWINCH, &sa, NULL);
+          struct sigaction hup;             /* notcurses cleans up after the others */
+          if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, NULL);
       } }
 
     int running = 1, stale = 0;              /* stale: the screen lags behind the state */
@@ -2343,10 +2356,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
         /* In this order: feed_pump may only follow "all read", then "queue empty". */
         int taken = feed_taken(&a.feed);
         while (running && (id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
-            running = dispatch_key(&a, id, &ni);
+            running = id != NCKEY_EOF && dispatch_key(&a, id, &ni);   /* EOF repeats for ever */
             stale = 1;
         }
-        if (!running) break;
+        if (!running || g_hangup) break;
 
         enum { IN, TTY, WATCH, WINCH, NFDS };    /* poll skips an fd of -1 */
         struct pollfd fds[NFDS] = {
@@ -2410,5 +2423,6 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     free(a.fuzzy_filt);
     free(a.path);
     free(a.src);
+    if (g_hangup) { signal(SIGHUP, SIG_DFL); raise(SIGHUP); }
     return 0;
 }
