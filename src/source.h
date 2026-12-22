@@ -24,7 +24,8 @@ typedef struct {
     char   *clean;                 /* the note without bytes no sink can draw */
     size_t  front;                 /* length of the frontmatter block it starts with, or 0 */
     char   *text; size_t len;      /* what the parser reads: the rest, after the fix-ups */
-    size_t *start; int *from; int nline;   /* per line of `text`: its offset, its source line */
+    size_t *start; int *from; int nline;   /* per line of `text`: its offset, its source line, */
+    int    *began;                 /* and 0 when it goes on with the paragraph above */
     Head   *head; int nhead;
 } Source;
 

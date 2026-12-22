@@ -44,3 +44,5 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-28  A note that starts with a byte order mark is edited like any other, its first section included, and the mark stays the first bytes of the file.
 - AGT-EDIT-29  `replace` drops exactly what `--section` shows, headings in a quote or a list item included, and the next section is untouched; naming such a heading is refused with that reason. ("everything else untouched")
 - AGT-EDIT-30  A heading that is only a picture without a description is edited by the picture's address.
+- AGT-EDIT-31  An edit leaves the next heading whole when it is underlined with `===` and starts or ends with something that shows no text of its own: a picture, a link broken over two lines.
+- AGT-EDIT-32  Such a heading is edited by its own name, as shown or as typed, and only its own section changes.

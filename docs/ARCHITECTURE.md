@@ -99,7 +99,9 @@ testdata/        sample.md showcase + an example vault/
 - **A note is read in one way.** Reader, outline, `--section`, `--context`, HTML export
   and `--edit` all go through `source_open` / `source_parse`, and headings come only
   from `Source.head`. Never call `md_parse` on a note elsewhere to find structure, and
-  never decide from the bytes of a line what it is. A heading in a quote or a list item
+  never decide from the bytes of a line what it is. Which
+  lines a title takes comes from where its paragraph began (`Source.began`), never from
+  where its visible text is: a picture shows none. A heading in a quote or a list item
   belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
   reads them from the source as it is.
 - **The renderer draws only from a clean copy.** `source_open` first copies the

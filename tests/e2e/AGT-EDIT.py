@@ -210,3 +210,18 @@ def run(t):
     picture = b"# T\n\n## ![](p.png)\n\nx\n\n## B\n"
     t.check("AGT-EDIT-30", after(picture, "--edit", "append", "p.png", "new")[0]
             == b"# T\n\n## ![](p.png)\n\nx\n\nnew\n\n## B\n")
+
+    kept, named = [], []
+    for title, anchor in (("![](p.png)", "p.png"), ("[\nLabel](u)", "Label"), ("![](p.png)\nTitle", "p.png Title"),
+                          ("[Foo](\nhttps://e.com)", "Foo"), ("Title\n![](p.png)", "Title p.png"),
+                          ("[Link](u)", "[Link](u)"), ("```\ncode\n```\n![](p.png)", "p.png"),
+                          ("***\n![](p.png)", "p.png"), ("> ```\n> code\n> ```\n![](p.png)", "p.png")):
+        head, last = "%s\n===\n\n" % title, "# After\n\nlast\n"
+        note = "# Parent\n\nold\n\n" + head + "keep\n\n" + last
+        lead = title[:title.index("![")] if "```" in title or "***" in title else ""     # not of the title
+        got, _ = after(note.encode(), "--edit", "replace", "Parent", "new")
+        kept.append(got == ("# Parent\n\nnew\n\n" + head[len(lead):] + "keep\n\n" + last).encode())
+        got, _ = after(note.encode(), "--edit", "replace", anchor, "new")
+        named.append(got == ("# Parent\n\nold\n\n" + head + "new\n\n" + last).encode())
+    t.check("AGT-EDIT-31", all(kept), kept)
+    t.check("AGT-EDIT-32", all(named), named)

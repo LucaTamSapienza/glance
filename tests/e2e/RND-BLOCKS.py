@@ -1,7 +1,7 @@
 """RND-BLOCKS: how glance-render draws prose, lists, quotes and rules."""
 import re
 
-from e2e import columns, plain, style_of
+from e2e import columns, plain, spans, style_of
 
 DOC = """# Title
 
@@ -131,4 +131,10 @@ def run(t):
     drawn = t.render("-w", 40, titled).out
     t.check("RND-BLOCKS-23", [(h["level"], h["title"]) for h in t.glance("--outline", titled).json()] == [(1, "Title")]
             and "<h1>Title</h1>" in page and "<p>text</p>\n<hr>\n<p>more</p>" in page and "<h2" not in page
-            and "===" not in drawn and "==" in drawn and "\u2500" * 40 in drawn)
+            and "===" not in drawn and "==" in drawn and "\u2500" * 40 in drawn
+            and any("1" in p.split(";") and s.strip() == "Title" for p, s in spans(drawn)))
+
+    quoted = t.note("quoted.md", "# Outer\n\n> Dashed\n> ---\n> text\n\n> Short\n> ==\n> text\n\n- > Listed\n  > -\n\n> Real\n> ===\n> text\n")
+    page = t.render("--html", quoted).out
+    t.check("RND-BLOCKS-24", [h["title"] for h in t.glance("--outline", quoted).json()] == ["Outer", "Real"]
+            and "<p>Dashed</p>\n<hr>" in page and "==\ntext" in page and "<h2" not in page, page[-600:])

@@ -76,6 +76,8 @@ typedef struct {
     char fence; int fence_len; /* the open fence's character and length, or 0 */
     int fresh;                 /* no paragraph is open: the next line starts a block */
     int indented;              /* the last line was indented code */
+    int began;                 /* the last line did not go on with a paragraph */
+    size_t body;               /* where its text starts, if it goes on with every open block, else 0 */
 } Blocks;
 
 /* A place in a line: a byte that is not blank, and how far the blanks before it reach. */
@@ -128,6 +130,13 @@ static int fence_at(const char *s, size_t n, char ch, int len) {
     return (int)k;
 }
 
+/* Three or more '=' and nothing else, which make a heading of the paragraph above. */
+static int is_title_line(const char *s, size_t n) {
+    size_t lo, hi; trim_bounds(s, n, &lo, &hi);
+    for (size_t i = lo; i < hi; i++) if (s[i] != '=') return 0;
+    return hi - lo > 2;
+}
+
 /* Take the next line into account; returns 1 when it is code or a fence, so its bytes
  * must stay as they are. */
 static int is_code(Blocks *b, const char *line, size_t n) {
@@ -143,6 +152,8 @@ static int is_code(Blocks *b, const char *line, size_t n) {
     }
     const char *s = line + a.i;
     int left = (int)(hi - a.i), blank = left == 0;
+    b->began = b->fresh;
+    b->body = k == b->n ? a.i : 0;
     if (k == b->n && b->fence) {
         if (a.indent < 4 && fence_at(s, (size_t)left, b->fence, b->fence_len)) { b->fence = 0; b->fresh = 1; }
         return 1;
@@ -156,7 +167,8 @@ static int is_code(Blocks *b, const char *line, size_t n) {
     int starts = a.indent < 4 && (*s == '>' || *s == '#' || item_marker(s, (size_t)left) ||
                                   is_thematic_break(s, (size_t)left) || fence_at(s, (size_t)left, 0, 0));
     if (k < b->n) {
-        if (!b->fresh && !starts) return 0;           /* the open paragraph runs on */
+        if (!b->fresh && !starts && !b->fence) return 0;   /* the open paragraph runs on */
+        b->began = 1;
         b->n = k; b->fence = 0; b->indented = 0;
         b->fresh = 1;
     }
@@ -178,7 +190,8 @@ static int is_code(Blocks *b, const char *line, size_t n) {
         a.indent = a.indent > pad ? a.indent - pad : 0;
         b->fresh = 1;
     }
-    b->fresh = !left || *s == '#' || is_thematic_break(s, (size_t)left);
+    b->fresh = !left || *s == '#' || is_thematic_break(s, (size_t)left) ||
+               (!b->began && is_title_line(s, (size_t)left));
     b->fence_len = left ? fence_at(s, (size_t)left, 0, 0) : 0;
     if (b->fence_len) b->fence = *s;
     return b->fence_len > 0;
@@ -272,12 +285,13 @@ static void map_push(int **map, size_t *n, size_t *cap, int src_line) {
 }
 
 char *preprocess(const char *src, size_t len, size_t *out_len,
-                 int **out_map, int *out_n) {
+                 int **out_map, int **out_began, int *out_n) {
     SB out = {0};
     Blocks blocks = { .fresh = 1 };
     int prev_nonblank = 0;
     size_t i = 0;
-    int *map = NULL; size_t mn = 0, mcap = 0;
+    int *map = NULL, *began = NULL;
+    size_t mn = 0, mcap = 0, bn = 0, bcap = 0;
     int src_line = 0;                         /* 0-based original source line */
     while (i <= len) {
         size_t start = i;
@@ -285,13 +299,22 @@ char *preprocess(const char *src, size_t len, size_t *out_len,
         size_t llen = i - start;             /* current line, sans newline */
         const char *line = src + start;
 
-        int code = is_code(&blocks, line, llen);
+        int code = is_code(&blocks, line, llen), apart = 0;
         if (!code && prev_nonblank &&
             (is_thematic_break(line, llen) || is_stray_underline(line, llen))) {
-            sb_putc(&out, '\n');             /* keep it off the paragraph above */
+            apart = 1;                       /* keep it off the paragraph above */
+        } else if (!code && !blocks.began && blocks.body && memchr(line, '>', blocks.body) &&
+                   is_stray_underline(line + blocks.body, llen - blocks.body)) {
+            sb_putn(&out, line, blocks.body);         /* and off the one in the quote */
+            apart = 1;
+        }
+        if (apart) {
+            sb_putc(&out, '\n');
             map_push(&map, &mn, &mcap, src_line);   /* the inserted blank pp line */
+            map_push(&began, &bn, &bcap, 1);
         }
         map_push(&map, &mn, &mcap, src_line);       /* this source line's pp line */
+        map_push(&began, &bn, &bcap, apart || blocks.began);
 
         if (code) sb_putn(&out, line, llen);
         else      tighten_line(&out, line, llen);
@@ -305,7 +328,9 @@ char *preprocess(const char *src, size_t len, size_t *out_len,
     }
     if (!out.data) out.data = calloc(1, 1);
     if (out_len) *out_len = out.len;
+    if (bn != mn) { free(began); began = NULL; }        /* memory ran out */
     if (out_map) *out_map = map; else free(map);
+    if (out_began) *out_began = began; else free(began);
     if (out_n) *out_n = (int)mn;
     return out.data;
 }
