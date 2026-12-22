@@ -34,7 +34,7 @@ much you saved.
 | Who links here (+ the citing line) | `glance --backlinks "Note" DIR --context` |
 | What changed | `glance --since <unix_ts> DIR` |
 | A file's outbound links / the whole graph | `glance --links FILE` · `glance --graph DIR` |
-| Edit a section (atomic) | `glance --edit FILE append\|insert\|replace "Heading" "text"` |
+| Edit a section (atomic) | `glance --edit FILE append\|insert\|replace\|before "Heading" "text"` |
 | Set a frontmatter key | `glance --set-frontmatter FILE KEY VALUE` |
 
 `--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
