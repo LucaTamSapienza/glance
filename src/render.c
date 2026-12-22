@@ -55,12 +55,12 @@ static RGB hl_fg(HLKind k, const Theme *t) { return t->syntax[k]; }
 
 #define MAX_LIST  16
 #define MAX_STYLE 32
-#define MAX_COLS  32
+#define MAX_COLS  128   /* md4c reads no table wider than this (TABLE_MAXCOLCOUNT) */
 
 /* A table cell: a small list of styled runs plus its display width. */
 typedef struct { Run *runs; size_t nrun, cap; int width; } Cell;
-/* A table row: up to MAX_COLS cells; header rows render bold. */
-typedef struct { Cell cells[MAX_COLS]; int ncell, header; } TRow;
+/* A table row: one cell per column of the table; header rows render bold. */
+typedef struct { Cell *cells; int ncell, header; } TRow;
 
 typedef struct {
     Doc  *doc;
@@ -394,7 +394,7 @@ static TRow *tbl_currow(R *r) {
 
 /* Append a styled run to the current table cell, carrying any active link. */
 static void cell_push(R *r, const char *s, size_t n, Style st) {
-    if (r->tbl_nrow >= r->tbl_rowcap || r->tbl_col < 0 || r->tbl_col >= MAX_COLS) return;
+    if (r->tbl_nrow >= r->tbl_rowcap || r->tbl_col >= r->tbl_ncol || !r->tbl_rows[r->tbl_nrow].cells) return;
     Cell *cell = &r->tbl_rows[r->tbl_nrow].cells[r->tbl_col];
     if (runs_push(&cell->runs, &cell->nrun, &cell->cap, s, n, st) == 0) {
         if (r->cur_link) cell->runs[cell->nrun - 1].link = strdup(r->cur_link);
@@ -477,6 +477,7 @@ static void table_free(R *r) {
             for (size_t k = 0; k < cell->nrun; k++) { free(cell->runs[k].text); free(cell->runs[k].link); }
             free(cell->runs);
         }
+        free(row->cells);
     }
     free(r->tbl_rows);
     r->tbl_rows = NULL;
@@ -654,7 +655,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TBODY: r->tbl_header = 0; break;
         case MD_BLOCK_TR: {
             TRow *row = tbl_currow(r);
-            if (row) { memset(row, 0, sizeof *row); row->header = r->tbl_header; }
+            if (row) *row = (TRow){ calloc((size_t)r->tbl_ncol + 1, sizeof(Cell)), 0, r->tbl_header };
             r->tbl_col = 0;
             break;
         }
@@ -738,7 +739,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TD:
             style_pop(r);
             r->in_cell = 0;
-            if (r->tbl_nrow < r->tbl_rowcap && r->tbl_col < MAX_COLS)
+            if (r->tbl_nrow < r->tbl_rowcap && r->tbl_col < r->tbl_ncol && r->tbl_rows[r->tbl_nrow].cells)
                 r->tbl_rows[r->tbl_nrow].ncell = r->tbl_col + 1;
             r->tbl_col++;
             break;
