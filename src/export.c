@@ -139,7 +139,7 @@ static int html_to_pdf(const char *html_path, const char *out) {
     int ok = 0;
     for (size_t i = 0; i < sizeof chromes / sizeof chromes[0] && !ok; i++) {
         if (!have_cmd(chromes[i])) continue;
-        char pflag[4200], uflag[4200];
+        char pflag[4400], uflag[4400];
         snprintf(pflag, sizeof pflag, "--print-to-pdf=%s", out);
         snprintf(uflag, sizeof uflag, "--user-data-dir=%s", prof ? prof : "/tmp/glance-chrome");
         char *argv[] = { (char *)chromes[i], "--headless=new", "--disable-gpu",
