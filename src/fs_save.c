@@ -110,8 +110,10 @@ char *note_real(const char *path) {
 }
 
 /* note_lock, which also creates a missing note, empty, when `made` is given: only one of
- * two who do it at once can, and the other finds the file there. */
+ * two who do it at once can, and the other finds the file there. *made then says whether
+ * the file that is locked now is the one created here. */
 static int lock_note(const char *path, int wait, char **real, int *made) {
+    struct stat mine = {0};
     *real = NULL;
     for (int tries = 0;;) {
         struct stat locked, now;
@@ -121,12 +123,14 @@ static int lock_note(const char *path, int wait, char **real, int *made) {
         if (fd < 0 && errno == ENOENT && made) {
             fd = open(*real, O_RDONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
             if (fd < 0 && errno == EEXIST) continue;
-            *made = fd >= 0;
+            if (fd >= 0) fstat(fd, &mine);
         }
         if (fd < 0) return -1;
         if (flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0) {
             int err = errno;
-            if (err == ENOTSUP || err == EOPNOTSUPP || err == ENOLCK || err == EINVAL) return fd;
+            int none = err == ENOTSUP || err == EOPNOTSUPP || err == ENOLCK || err == EINVAL;
+            if (none && made) *made = fstat(fd, &locked) == 0 && mine.st_ino == locked.st_ino && mine.st_dev == locked.st_dev;
+            if (none) return fd;                       /* no locks on this disk */
             close(fd);
             if (err == EINTR) continue;
             if (err != EWOULDBLOCK || ++tries > 40) { errno = err; return -1; }
@@ -136,7 +140,10 @@ static int lock_note(const char *path, int wait, char **real, int *made) {
         /* Saving swaps in a new file, so a lock on one that is no longer at the path is
          * worth nothing and is taken again. */
         if (fstat(fd, &locked) == 0 && stat(path, &now) == 0 &&
-            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) return fd;
+            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) {
+            if (made) *made = mine.st_ino == locked.st_ino && mine.st_dev == locked.st_dev;
+            return fd;
+        }
         close(fd);
     }
 }
@@ -154,7 +161,7 @@ int note_save(const char *path, const uint64_t *seen, const char *data, size_t l
         rc = known ? atomic_write(real, data, len) : 1;
     }
     int err = errno;
-    if (rc < 0 && made) unlink(real);
+    if (rc < 0 && made && now && n == 0) unlink(real);   /* ours, locked and still empty */
     if (fd >= 0) close(fd);
     free(now); free(real);
     errno = err;

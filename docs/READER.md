@@ -101,7 +101,7 @@ glance session editing the same file syncs through. With unsaved edits it instea
 shows a conflict prompt: `r` to reload (take the disk copy) or `k` to keep yours. The
 answer counts only after a short pause in typing (300 ms), any other key leaves the
 question open, and `:w` waits for it. When the file is deleted glance says so, keeps the
-text, and asks before you quit.
+text as unsaved, and asks before you quit or before another version takes its place.
 
 **Undo** (`u` / `Ctrl-R` in the reader, `Ctrl-Z` / `Ctrl-Y` while editing) goes back one
 word typed, one run of deletions, one line break or one whole paste at a time, for as long

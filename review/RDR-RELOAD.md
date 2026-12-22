@@ -34,3 +34,4 @@ Basis: STRATEGY.md "The person audits what the agents keep"; commits `3e96ca0`, 
 - RDR-RELOAD-16  When two windows save the same new note at the same moment, one writes it and the other asks; both texts are still there. ("either version disappears without my saying so")
 - RDR-RELOAD-17  When glance cannot read what the file holds now it does not write over it, and a note reached by a link is written only where the lock is held.
 - RDR-RELOAD-18  However typing, undo, saves and answers mix with a program that writes or deletes the note, glance never says that the text is saved while the file holds something else. ("either version disappears without my saying so")
+- RDR-RELOAD-19  A note deleted on disk counts as unsaved until it is written back: the bar shows `*`, `:q` refuses also when the file went only just before, and when a program writes the note again with another text glance asks. ("either version disappears without my saying so")

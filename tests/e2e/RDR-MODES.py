@@ -317,6 +317,41 @@ def draft_follows(t):
             return good and ui.until(lambda u: OFFER in u.bar)
 
 
+def last_moment(t):
+    """What happened to the file just before the end, and to the note before the answer."""
+    def end_after(ui, change):
+        os.kill(ui.s.pid, signal.SIGSTOP)
+        change()
+        os.kill(ui.s.pid, signal.SIGHUP)
+        os.kill(ui.s.pid, signal.SIGCONT)
+        return ui.quits() == -signal.SIGHUP
+    with Tui(t, "only copy\n") as old:
+        good = end_after(old, (old.s.notes / "n.md").unlink)
+    with Tui(t, {}, "n.md", beside=old) as ui:
+        good = good and answer(ui, "r") and ui.until(lambda u: "only copy" in u.body)
+    with Tui(t, {"a.md": "start\n", "b.md": "start\n"}, "a.md") as host:
+        link = host.s.notes / "link.md"
+        link.symlink_to("a.md")
+
+        def move():
+            link.unlink()
+            link.symlink_to("b.md")
+        with Tui(t, {}, "link.md", beside=host) as old:
+            old.keys("i", "mine ").until(lambda u: any(u.s.state.rglob("*.md")), patience=3)
+            good = good and end_after(old, move)
+        with Tui(t, {}, "link.md", beside=host) as ui:
+            good = good and ui.until(lambda u: OFFER in u.bar)
+    old = left_unsaved(t, hang_up)
+    with Tui(t, {}, "n.md", beside=old) as ui:
+        ui.until(lambda u: OFFER in u.bar)
+        ui.write("n.md", "mine start\n")
+        ui.until(lambda u: "mine start" in u.body)
+        ui.pump(ANSWER_PAUSE)
+        ui.keys("d").until(lambda u: "the draft" in u.bar or "discarded" in u.bar)
+        ui.keys(":q<enter>")
+        return good and "mine start" in ui.body and ui.quits() == 0 and not any(ui.s.state.rglob("*.md"))
+
+
 @scenario
 def run(t):
     shown, moved = reader(t)
@@ -341,3 +376,4 @@ def run(t):
     t.check("RDR-MODES-17", drafts_end(t))
     t.check("RDR-MODES-18", draft_is_private(t))
     t.check("RDR-MODES-19", draft_follows(t))
+    t.check("RDR-MODES-20", last_moment(t))

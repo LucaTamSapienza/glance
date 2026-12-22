@@ -155,13 +155,6 @@ static int content_cols(App *a) {
 #define DRAFT_MS        1000  /* unsaved text is at most this much ahead of its draft */
 #define DRAFT_RETRY_MS  5000  /* when a draft could not be written */
 
-/* Monotonic milliseconds, for the scroll spin-down timing. */
-static long long now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 /* True if the event is Ctrl-<c> (c a lowercase letter). Terminals encode such a
  * chord in three ways and we accept all: the raw control code (Ctrl-V = 0x16),
  * or the letter plus a ctrl modifier — and the letter may arrive lower- or
@@ -240,10 +233,8 @@ static int kbd_enhanced(void) {
  * brief drain before the first frame swallows them; nobody types at a note that
  * is not on the screen yet, so no real key is lost. */
 static void drain_startup_responses(struct notcurses *nc) {
-    struct timespec deadline;
-    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return;
-    deadline.tv_nsec += 50L * 1000000L;            /* ~50ms from now */
-    if (deadline.tv_nsec >= 1000000000L) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000L; }
+    long long end = now_ms() + 50;
+    struct timespec deadline = { .tv_sec = end / 1000, .tv_nsec = end % 1000 * 1000000 };
     ncinput ni;
     for (;;) {
         uint32_t id = notcurses_get(nc, &deadline, &ni);
@@ -533,12 +524,6 @@ static void draw_list(App *a, int w, const char *title, int n, int sel,
     ncplane_set_bg_default(p);
 }
 
-/* The base name of a path. */
-static const char *node_base(const char *rel) {
-    const char *s = strrchr(rel, '/');
-    return s ? s + 1 : rel;
-}
-
 /* Table of contents: headings indented by level. */
 static void toc_label(App *a, int i, char *buf, size_t cap) {
     snprintf(buf, cap, "%*s%s", (a->toc.v[i].level - 1) * 2 + 1, "", a->toc.v[i].title);
@@ -546,12 +531,12 @@ static void toc_label(App *a, int i, char *buf, size_t cap) {
 
 /* Backlinks: the file name of each note that links here. */
 static void backlink_label(App *a, int i, char *buf, size_t cap) {
-    snprintf(buf, cap, " %s", node_base(a->bl[i]));
+    snprintf(buf, cap, " %s", path_base(a->bl[i]));
 }
 
 /* File switcher: the file name, then its folder. */
 static void fuzzy_label(App *a, int i, char *buf, size_t cap) {
-    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = node_base(rel);
+    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = path_base(rel);
     if (base == rel) snprintf(buf, cap, " %s", rel);
     else snprintf(buf, cap, " %s  (%.*s)", base, (int)(base - rel - 1), rel);
 }
@@ -649,7 +634,7 @@ static void draw_graph(App *a) {
         int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
         char name[1024];
-        snprintf(name, sizeof name, "%s", node_base(a->graph.node[back[i]]));
+        snprintf(name, sizeof name, "%s", path_base(a->graph.node[back[i]]));
         clip_cols(name, centerx - 5 - leftx);          /* short of the arrow */
         graph_name(a, y, leftx, name, a->graph_sel == i);
         ncplane_set_styles(p, NCSTYLE_NONE);
@@ -664,14 +649,14 @@ static void draw_graph(App *a) {
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
         ncplane_putstr_yx(p, y, centerx + 14, "──→");
-        graph_name(a, y, rightx, node_base(a->graph.node[out[i]]), a->graph_sel == nb + i);
+        graph_name(a, y, rightx, path_base(a->graph.node[out[i]]), a->graph_sel == nb + i);
     }
     /* the focus node, boxed in the centre */
     ncplane_set_styles(p, NCSTYLE_BOLD);
     ncplane_set_fg_rgb8(p, 20, 20, 20);
     ncplane_set_bg_rgb8(p, 120, 200, 255);
     char box[64];
-    snprintf(box, sizeof box, " %s ", node_base(a->graph.node[a->graph_focus]));
+    snprintf(box, sizeof box, " %s ", path_base(a->graph.node[a->graph_focus]));
     ncplane_putstr_yx(p, midy, centerx, box);
 
     if (nb == 0 && no == 0) {
@@ -957,7 +942,7 @@ static void draw_editor(App *a) {
     if (a->msg[0]) snprintf(status, sizeof status, " %s", a->msg);
     else snprintf(status, sizeof status,
                   " INSERT  %s%s  —  Ln %d, Col %d   Esc reader   ^S save   ^Z undo",
-                  a->title, editor_dirty(e) ? " *" : "",
+                  a->title, unsaved(a) ? " *" : "",
                   e->cy + 1, editor_cursor_col(e) + 1);
     status_bar(a, status);
 
@@ -1028,7 +1013,7 @@ static void draw_split(App *a) {
     if (a->msg[0]) snprintf(status, sizeof status, " %s", a->msg);
     else snprintf(status, sizeof status,
                   " SPLIT  %s%s  —  edit left, preview right   Esc reader   ^S save   ^Z undo",
-                  a->title, editor_dirty(e) ? " *" : "");
+                  a->title, unsaved(a) ? " *" : "");
     status_bar(a, status);
 
     notcurses_cursor_enable(a->nc, vrow, vcol);
@@ -1142,7 +1127,7 @@ static void undo(App *a, int redo) {
     }
     if (a->mode == MODE_READER) show_edited(a);
     snprintf(a->msg, sizeof a->msg, "%s — %s", redo ? "redone" : "undone",
-             editor_dirty(&a->ed) ? "not saved" : "as in the file");
+             unsaved(a) ? "not saved" : "as in the file");
     a->preview_old = 1;
 }
 
@@ -1237,9 +1222,15 @@ static int save_file(App *a) {
     return 0;
 }
 
+/* Notice that the note's file is gone, also before the watcher says so. */
+static void look_for_file(App *a) {
+    if (a->path && a->on_disk && access(a->path, F_OK) != 0 && errno == ENOENT) a->deleted = 1;
+}
+
 /* Quit unless edits would be lost: 0 to quit, 1 to stay with a message. In
  * Insert/Split the latest edits are only in the editor buffer. */
 static int try_quit(App *a) {
+    look_for_file(a);
     if (!unsaved(a)) return 0;
     snprintf(a->msg, sizeof a->msg, "%s — %s:w to save or :q! to discard",
              a->deleted ? "file deleted on disk" : "unsaved changes",
@@ -1976,6 +1967,11 @@ static void offer_draft(App *a) {
  * away, which leaves it to redo: a terminal may report Alt-D as a plain d. Its file goes
  * only once this session keeps the text itself, or has dropped it. */
 static void answer_draft(App *a, int restore) {
+    if (a->found.len == a->srclen && memcmp(a->found.text, a->src, a->srclen) == 0) {
+        draft_free(&a->found, 1);
+        snprintf(a->msg, sizeof a->msg, "the note already says what the draft said");
+        return;
+    }
     int kept = editor_adopt(&a->ed, a->found.text, a->found.len, 0) && editor_undo(&a->ed) &&
                (!restore || (editor_redo(&a->ed) && keep_draft(a, 1) == 0));
     show_edited(a);
@@ -2082,13 +2078,18 @@ static void reload_file(App *a) {
         return;
     }
     uint64_t now = fingerprint(ns, nlen);
-    if (a->on_disk && !a->deleted && now == a->seen) { free(ns); return; }   /* nothing new: our own save */
+    if (a->on_disk && !a->deleted && now == a->seen) {      /* nothing new: our own save, */
+        free(ns);
+        if (a->drafted != -1) a->drafted = -2;                 /* or a link that moved: the draft follows */
+        return;
+    }
     a->seen = now;
     if (a->deleted) a->msg[0] = '\0';        /* it is back */
+    int only = unsaved(a);                   /* what we have is nowhere else, also after a delete */
     a->on_disk = 1; a->deleted = 0;
     if (a->mode != MODE_READER) sync_source(a);   /* compare with what is typed, not with the last page */
     int differs = !(nlen == a->srclen && memcmp(ns, a->src, nlen) == 0);
-    switch (watch_reload_action(differs, editor_dirty(&a->ed))) {
+    switch (watch_reload_action(differs, only)) {
         case RELOAD_NONE:
             free(ns);
             if (a->reload_pending) a->msg[0] = '\0';
@@ -2121,7 +2122,7 @@ static int keep_draft(App *a, int now) {
         a->drafted = -1; a->draft_due = 0;
         return 0;
     }
-    if (a->ed.changes == a->drafted) return 0;
+    if (!now && a->ed.changes == a->drafted) return 0;
     long long t = now_ms();
     if (!a->draft_due) a->draft_due = t + DRAFT_MS;
     if (!now && t < a->draft_due) return (int)(a->draft_due - t);
@@ -2273,6 +2274,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             reload = 1;                          /* once the keys typed meanwhile are in */
         }
     }
+    look_for_file(&a);
     if (running || gone) keep_draft(&a, 1);      /* the terminal went away: the text stays */
     else draft_drop();                           /* the person chose to leave */
     watch_close(&a.watch);

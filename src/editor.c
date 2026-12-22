@@ -291,12 +291,12 @@ static void lines_copy(ELine *to, const ELine *from, int n) {
 }
 
 /* Lines [at, at+nold) are about to become nnew lines: keep them as they are, in the last
- * step when `join`, else in a new one. */
-static void record(Editor *e, int kind, int at, int nold, int nnew, int join) {
+ * step when `join`, else in a new one. Returns 0 when memory ran out: undo then ends here. */
+static int record(Editor *e, int kind, int at, int nold, int nnew, int join) {
     if (!join) {
         steps_drop(e, e->done, e->nstep);
         Step *all = realloc(e->step, (size_t)(e->nstep + 1) * sizeof *all);
-        if (!all) { steps_fail(e); return; }
+        if (!all) { steps_fail(e); return 0; }
         e->step = all;
         e->step[e->nstep++] = (Step){ .at = at, .cy0 = e->cy, .cx0 = e->cx, .kind = kind };
         e->done = e->nstep;
@@ -307,7 +307,7 @@ static void record(Editor *e, int kind, int at, int nold, int nnew, int join) {
     int before = s->at - lo, after = hi - end;
     if (before || after) {
         ELine *old = calloc((size_t)(before + s->nold + after) + 1, sizeof *old);
-        if (!old) { steps_fail(e); return; }
+        if (!old) { steps_fail(e); return 0; }
         lines_copy(old, e->lines + lo, before);
         if (s->nold) memcpy(old + before, s->old, (size_t)s->nold * sizeof *old);
         lines_copy(old + before + s->nold, e->lines + end, after);
@@ -322,6 +322,7 @@ static void record(Editor *e, int kind, int at, int nold, int nnew, int join) {
     e->open = 1;
     e->changes++;
     while (e->kept > UNDO_BYTES && e->nstep > 1) steps_drop(e, 0, 1);
+    return 1;
 }
 
 /* Record an edit made at the cursor. It joins the last step when it carries on where that
@@ -404,15 +405,15 @@ int editor_adopt(Editor *e, const char *src, size_t len, int join) {
     if (!out || e->n + (size_t)nnew - (size_t)nold > e->cap) ok = 0;
     else if (nold || nnew) {
         join = join && e->done && e->done == e->nstep && e->step[e->done - 1].kind == K_ADOPT;
-        record(e, K_ADOPT, a, nold, nnew, join);
+        ok = record(e, K_ADOPT, a, nold, nnew, join);
+    }
+    if (ok && (nold || nnew)) {
         splice(e, a, nold, in.lines + a, nnew, out);           /* there is room: see above */
         for (int i = 0; i < nold; i++) free(out[i].b);
         for (int i = 0; i < nnew; i++) in.lines[a + i].b = NULL;    /* ours now */
-        if (e->nstep) {                               /* undo shows where it changed */
-            Step *s = &e->step[e->nstep - 1];
-            s->cy0 = s->cy1 = s->at;
-            s->cx0 = s->cx1 = 0;
-        }
+        Step *s = &e->step[e->nstep - 1];
+        s->cy0 = s->cy1 = s->at;                      /* undo shows where it changed */
+        s->cx0 = s->cx1 = 0;
         e->open = 0;
     }
     free(out);

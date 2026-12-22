@@ -251,6 +251,28 @@ def cannot_check(t):
             return blind and waits and ui.saved("mine start\n", "b.md") and link.is_symlink()
 
 
+def gone_is_unsaved(t):
+    """The only copy of a deleted note is on the screen."""
+    with Tui(t, "precious\n") as ui:
+        path = ui.s.notes / "n.md"
+        ui.keys("i", "X", "<c-z>").until(lambda u: "as in the file" in u.bar)
+        path.unlink()
+        ui.until(lambda u: "deleted on disk" in u.bar)
+        ui.keys("<right>")
+        marked = ui.until(lambda u: "n.md *" in u.bar)
+        ui.write("n.md", "another\n")
+        asks = ui.until(lambda u: QUESTION in u.bar) and "precious" in ui.body
+        ui.pump(ANSWER_PAUSE)
+        ui.keys("k", "<c-s>")
+        kept = ui.saved("precious\n")
+    with Tui(t, "precious\n") as ui:                         # both are there when glance looks
+        os.kill(ui.s.pid, signal.SIGSTOP)
+        ui.s.send(b":q\r")
+        (ui.s.notes / "n.md").unlink()
+        os.kill(ui.s.pid, signal.SIGCONT)
+        return marked and asks and kept and ui.saw(":q! to discard") and ui.quit_status() is None
+
+
 def claims_hold(t, seed):
     """Typing, undo, saves and answers mixed with a program that writes and deletes the note:
     whenever glance says that the text is the file's, it is."""
@@ -259,7 +281,7 @@ def claims_hold(t, seed):
     def holds(ui):
         saved = QUESTION not in ui.bar and ("INSERT" in ui.bar and " *" not in ui.bar or any(
             m in ui.bar for m in ("as in the file", "reloaded from disk", "written")))
-        return not saved or ui.file() is None or ui.body.rstrip() == ui.file().rstrip()
+        return not saved or ui.file() is not None and ui.body.rstrip() == ui.file().rstrip()
     with Tui(t, "start\n") as ui:
         for n in range(25):
             op = rnd.choice("ttuuyeewwwdsssrk")
@@ -305,3 +327,4 @@ def run(t):
     t.check("RDR-RELOAD-16", first_saves(t))
     t.check("RDR-RELOAD-17", cannot_check(t))
     t.check("RDR-RELOAD-18", all(claims_hold(t, seed) for seed in range(3)))
+    t.check("RDR-RELOAD-19", gone_is_unsaved(t))
