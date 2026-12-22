@@ -15,6 +15,7 @@
 #include "preprocess.h"
 #include "render.h"
 #include "highlight.h"
+#include "util.h"
 
 #include <md4c.h>
 
@@ -339,7 +340,7 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
     }
     switch (type) {
         case MD_TEXT_NORMAL: sb_esc_text(o, text, size); break;
-        case MD_TEXT_NULLCHAR: break;                              /* md_to_html replaced them */
+        case MD_TEXT_NULLCHAR: break;                              /* u8_clean replaced them */
         case MD_TEXT_BR:     sb_puts(o, "<br>\n"); break;
         case MD_TEXT_SOFTBR: sb_puts(o, "\n"); break;
         case MD_TEXT_ENTITY: sb_putn(o, text, size); break;        /* already an entity */
@@ -422,25 +423,17 @@ static void emit_style(SB *o, const Theme *t) {
     sb_puts(o, "</style>\n");
 }
 
-/* The source as md4c should see it (caller frees; NULL on OOM): the fix-ups the
- * terminal renderer applies, and U+FFFD for each NUL byte, which would otherwise end
- * the page. *body gets where the text below the frontmatter starts. */
+/* The source as md4c should see it (caller frees; NULL on OOM): the clean copy and
+ * the fix-ups the terminal renderer applies, so a note means one thing in both. *body
+ * gets where the text below the frontmatter starts. */
 static char *prepare(const char *src, size_t len, size_t *body, size_t *out_len) {
     SB s = {0};
-    size_t from = 0, n;
-    sb_putn(&s, "", 0);
-    for (size_t i = 0; i < len; i++) {
-        if (src[i]) continue;
-        sb_putn(&s, src + from, i - from);
-        sb_puts(&s, "\xEF\xBF\xBD");
-        from = i + 1;
-    }
-    sb_putn(&s, src + from, len - from);
-    size_t fm = s.data ? frontmatter_len(s.data, s.len) : 0;
-    char *fixed = s.data ? preprocess(s.data + fm, s.len - fm, &n) : NULL;
-    s.len = fm;
-    if (fixed) sb_putn(&s, fixed, n);
-    else { free(s.data); s.data = NULL; }
+    size_t n;
+    char *clean = u8_clean(src, len, &len);
+    size_t fm = clean ? frontmatter_len(clean, len) : 0;
+    char *fixed = clean ? preprocess(clean + fm, len - fm, &n) : NULL;
+    if (fixed) { sb_putn(&s, clean, fm); sb_putn(&s, fixed, n); }
+    free(clean);
     free(fixed);
     *body = fm;
     *out_len = s.len;

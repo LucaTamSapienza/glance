@@ -93,7 +93,6 @@ static char *cap_end(int saved, FILE *tmp) {
 static char *load_file(const Json *args, size_t *len) {
     FILE *f = fopen(json_str_or(json_get(args, "file"), ""), "rb");
     char *s = f ? read_file(f, len) : NULL;
-    if (s && ferror(f)) { free(s); s = NULL; }
     if (f) fclose(f);
     if (!s) printf("{\"error\":\"cannot read file\"}");
     return s;

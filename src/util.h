@@ -48,7 +48,8 @@ char *u8_clean(const char *s, size_t n, size_t *out_len);
 int u8_encode(uint32_t cp, char *out);
 
 /* Read all of stream f into a malloc'd, NUL-terminated buffer; *len gets the
- * byte length. Returns NULL on allocation failure. */
+ * byte length. Returns NULL when it cannot be read to its end (errno says why) or on
+ * allocation failure. */
 char *read_file(FILE *f, size_t *len);
 
 /* Resolve `src` against directory `basedir`: an absolute path is copied as-is,

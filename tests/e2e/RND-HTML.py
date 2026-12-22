@@ -145,3 +145,6 @@ def run(t):
     t.check("RND-HTML-18", r.code == 0 and "wrote -out.pdf" in r.err and out.read() == "%PDF-1.4 half whole %%EOF"
             and not [p for p in t.dir.iterdir() if "glance-" in p.name])
     t.env = env
+
+    page = t.render("--html", stdin=b"\xef\xbb\xbf# Top\n\na\x1bb caf\xe9\n").out
+    t.check("RND-HTML-21", "<h1>Top</h1>" in page and "<p>a\u241bb caf\ufffd</p>" in page)

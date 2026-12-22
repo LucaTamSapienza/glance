@@ -61,6 +61,13 @@ static int emit_block(Buf *b, const char *text) {
     return buf_str(b, b->eol);
 }
 
+#define BOM "\xEF\xBB\xBF"
+
+/* Bytes of the byte order mark a note may start with (Windows editors write one). */
+static size_t bom_len(const char *src, size_t len) {
+    return len >= 3 && !memcmp(src, BOM, 3) ? 3 : 0;
+}
+
 /* ---- line model ----------------------------------------------------------- */
 
 typedef struct { size_t off, full, clen; } Ln;   /* full includes the line ending; clen excludes it */
@@ -256,6 +263,8 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     int nline;
     *m = (EditMatch){0};
     if (!anchor || !*anchor) return NULL;
+    size_t bom = bom_len(src, len);        /* not part of the first line; put back below */
+    src += bom; len -= bom;
     Ln *L = split_lines(src, len, &nline);
     Head *h = L ? calloc((size_t)nline + 1, sizeof *h) : NULL;
     if (!h || scan_heads(src, len, L, nline, anchor, h, m) ||
@@ -292,6 +301,11 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
 done:
     free(L);
     if (!ok) { free(b.p); return NULL; }
+    if (bom) {
+        if (buf_str(&b, BOM)) { free(b.p); return NULL; }
+        memmove(b.p + bom, b.p, b.len - bom);
+        memcpy(b.p, BOM, bom);
+    }
     if (!b.p) b.p = calloc(1, 1);   /* empty document edge case */
     *out_len = b.len;
     return b.p;
@@ -364,7 +378,7 @@ char *edit_frontmatter(const char *src, size_t len, const char *key, const char 
     *why = "out of memory";
 
     int nline;
-    size_t bom = len >= 3 && !memcmp(src, "\xEF\xBB\xBF", 3) ? 3 : 0;   /* stays the first bytes */
+    size_t bom = bom_len(src, len);   /* stays the first bytes */
     src += bom; len -= bom;
     Ln *L = split_lines(src, len, &nline);
     if (!L) return NULL;
@@ -379,7 +393,7 @@ char *edit_frontmatter(const char *src, size_t len, const char *key, const char 
     size_t klen = strlen(key);
     Buf b = { .eol = doc_eol(src, len) };
     int ok = 0;
-    if (bom && buf_str(&b, "\xEF\xBB\xBF")) goto done;
+    if (bom && buf_str(&b, BOM)) goto done;
 
     if (!has_fm) {
         /* Prepend a fresh block. */

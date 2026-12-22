@@ -105,11 +105,7 @@ static void print_help(void) {
 static char *load(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
     char *s = f ? read_file(f, len) : NULL;
-    if (!s || ferror(f)) {                             /* a folder opens, but does not read */
-        perror(path);
-        free(s);
-        s = NULL;
-    }
+    if (!s) perror(path);
     if (f) fclose(f);
     return s;
 }

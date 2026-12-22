@@ -195,3 +195,7 @@ def run(t):
     long = t.note("a" * 252 + ".md", "# N\n")
     r = t.glance("--edit", long, "append", "N", "more", code=None)
     t.check("AGT-EDIT-27", r.code == 0 and "more" in long.read())
+
+    marked = "\ufeff# T\n\nbody\n\n## B\n\nb\n".encode()
+    t.check("AGT-EDIT-28", after(marked, "--edit", "replace", "T", "new")[0] == "\ufeff# T\n\nnew\n\n".encode()
+            and after(marked, "--edit", "before", "T", "new")[0] == "\ufeffnew\n\n".encode() + marked[3:])

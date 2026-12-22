@@ -41,3 +41,4 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-25  `--set-frontmatter` does not take text between two rules for frontmatter, and finds the block behind a byte order mark.
 - AGT-EDIT-26  A key YAML cannot hold is refused, and a refusal says whether the key or the value is at fault.
 - AGT-EDIT-27  A note whose name is as long as the filesystem allows can be edited.
+- AGT-EDIT-28  A note that starts with a byte order mark is edited like any other, its first section included, and the mark stays the first bytes of the file.

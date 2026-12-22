@@ -42,7 +42,6 @@ char *vault_read(const char *root, const char *rel, size_t *len) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     char *s = read_file(f, len);
-    if (s && ferror(f)) { free(s); s = NULL; }    /* a folder, or a disk error halfway */
     fclose(f);
     return s;
 }

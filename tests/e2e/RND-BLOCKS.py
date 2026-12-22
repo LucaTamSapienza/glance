@@ -121,3 +121,7 @@ def run(t):
     plainly = t.render("-w", 40, stdin="first  \nsecond\n\n3. three\n4. four\n\nsee [[note|label]] and __ loose __ end\n").out
     t.check("RND-BLOCKS-21", plain(plainly).split("\n")[:8] == ["first", "second", "", "  3. three", "  4. four", "", "see label and loose end", ""]
             and "4" in style_of(plainly, "label").split(";") and "1" in style_of(plainly, "loose").split(";"), plain(plainly))
+
+    field = "---\ntitle: " + "\u65e5\u672c\u8a9e" * 12 + "\n---\n"
+    rows = plain(t.render("-w", 30, stdin=field).out).split("\n")
+    t.check("RND-BLOCKS-22", max(map(columns, rows)) <= 30 and "".join(rows).count("\u65e5\u672c\u8a9e") == 12, rows)

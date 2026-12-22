@@ -2,6 +2,7 @@
 #include "util.h"
 #include "width_table.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -238,6 +239,12 @@ char *read_file(FILE *f, size_t *len) {
             if (!p) { free(buf); return NULL; }
             buf = p;
         }
+    }
+    if (ferror(f)) {   /* a folder, or a disk error halfway: part of a file is no file */
+        int why = errno;
+        free(buf);
+        errno = why;
+        return NULL;
     }
     buf[n] = '\0';   /* n < cap here: the buffer grows whenever it fills */
     *len = n;

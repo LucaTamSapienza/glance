@@ -109,7 +109,7 @@ int main(int argc, char **argv) {
 
     size_t len = 0;
     char *src = read_file(f, &len);
-    if (!src || ferror(f)) { perror(optind < argc ? argv[optind] : "stdin"); free(src); return 1; }
+    if (!src) { perror(optind < argc ? argv[optind] : "stdin"); return 1; }
     if (f != stdin) fclose(f);
 
     if (as_html) {

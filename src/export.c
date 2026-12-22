@@ -195,10 +195,9 @@ static char *make_pdf(const char *html, const char *out, size_t *len) {
 int export_file(const char *in, const char *out, const Theme *theme) {
     FILE *f = fopen(in, "rb");
     size_t len; char *src = f ? read_file(f, &len) : NULL;
-    int unread = !src || ferror(f);                    /* a folder opens, but does not read */
-    if (unread) perror(in);
+    if (!src) perror(in);
     if (f) fclose(f);
-    if (unread) { free(src); return 1; }
+    if (!src) return 1;
 
     char nb[1024]; snprintf(nb, sizeof nb, "%s", in);
     char *html = md_to_html(src, len, theme, basename(nb));
