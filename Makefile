@@ -22,7 +22,7 @@ PREFIX ?= /usr/local
 BINDIR := $(DESTDIR)$(PREFIX)/bin
 APPDIR := $(DESTDIR)$(PREFIX)/libexec/glance
 PREVIEW_APP := build/Glance.app
-PREVIEW_CORE := $(SRC)/preview.c $(SRC)/doc_html.c $(SRC)/theme.c $(SRC)/highlight.c $(SRC)/util.c
+PREVIEW_CORE := $(SRC)/preview.c $(SRC)/doc_html.c $(SRC)/frontmatter.c $(SRC)/theme.c $(SRC)/highlight.c $(SRC)/util.c
 ifeq ($(shell uname -s),Darwin)
 NATIVE_APP := $(PREVIEW_APP)/Contents/MacOS/Glance \
               $(PREVIEW_APP)/Contents/Info.plist \
@@ -40,7 +40,7 @@ endif
 # renderer + shared helpers, linked into both binaries
 CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/html_images.c $(SRC)/preprocess.c $(SRC)/theme.c \
         $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/vault.c $(SRC)/graph.c \
-        $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/util.c
+        $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/frontmatter.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 
 .PHONY: all check warnings test test-ui clean install uninstall

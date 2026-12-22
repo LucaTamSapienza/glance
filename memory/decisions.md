@@ -5,9 +5,13 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — Frontmatter shows as dimmed lines, one per field
+
+Luca's answer to the other open question. Hidden would keep the person from auditing what agents write there; a table would need a YAML parser and could not show every value as written. Before, md4c read the block as Markdown: the fields ran together between two rules, and a `# comment` in it became a heading. `frontmatter.c` accepts only a closed block of key lines, so a note that opens with a rule stays Markdown.
+
 ## 2026-12-22 — An exported page carries its images
 
-Luca's answer to one of the two questions the stand-in left open: one file must be enough to send. `html_images.c` rewrites the finished page instead of the Markdown sink, so raw `<img>` tags are covered and the native preview, which shares the sink, still loads files. The type comes from the content, never the name, so a note cannot carry a private file into a page someone shares. Remote images stay links: glance does not go online on its own. How frontmatter should look in the Reader is still unanswered.
+Luca's answer to one of the two questions the stand-in left open: one file must be enough to send. `html_images.c` rewrites the finished page instead of the Markdown sink, so raw `<img>` tags are covered and the native preview, which shares the sink, still loads files. The type comes from the content, never the name, so a note cannot carry a private file into a page someone shares. Remote images stay links: glance does not go online on its own.
 
 ## 2026-12-21 — The receipt bills everything printed; ambiguity and unsaved edits are refused
 

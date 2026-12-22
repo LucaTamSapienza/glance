@@ -57,3 +57,17 @@ def run(t):
     light = t.render("-w", 40, "-l", f).out
     nord = t.render("-w", 40, "--theme", "nord", f).out
     t.check("RND-BLOCKS-10", plain(light) == plain(dark) == plain(nord) and len({dark, light, nord}) == 3)
+
+    long = "summary: " + " ".join("word%d" % i for i in range(20)) + " " + "x" * 50
+    fields = ["title: **Not bold**", "# a comment", "tags:", "  - memory", long]
+    front = t.render("-w", 40, stdin="---\n" + "\n".join(fields) + "\n---\n# T\n\ntext\n").out
+    fl = plain(front).split("\n")
+    wrapped = fl[4:fl.index("", 4)]
+    t.check("RND-BLOCKS-13", fl[:4] == fields[:4] and "".join(wrapped) == long and all(len(l) <= 40 for l in wrapped)
+            and not any(l.startswith("---") for l in fl) and "2" in style_of(front, fields[0]).split(";")
+            and [l.strip() for l in fl[fl.index("", 4):] if l.strip()] == ["T", "text"]
+            and plain(t.render("-w", 40, stdin="---\r\ntitle: x\r\n---\r\ntext\r\n").out).split("\n")[0] == "title: x")
+
+    rule = [plain(t.render("-w", 40, stdin=s).out).split("\n")[0] for s in (
+        "---\n\nNote: text\n\n---\n", "---\nplain words\n---\n", "---\ntitle: x\n\nnever closed\n")]
+    t.check("RND-BLOCKS-14", all(set(l) == {"─"} for l in rule))
