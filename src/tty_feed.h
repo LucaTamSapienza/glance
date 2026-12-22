@@ -15,6 +15,8 @@ typedef struct {
     int in, out;        /* our pseudo-terminal: we write `in`, notcurses reads `out` */
     int stop;           /* tells the start-up thread to finish */
     pthread_t boot;     /* forwards everything until feed_throttle */
+    char held[32];      /* the start of a key whose other bytes are still in the terminal */
+    int nheld;
 } Feed;
 
 /* Put the feed between the terminal on stdin and notcurses. Call it before

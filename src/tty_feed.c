@@ -10,22 +10,46 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/ioctl.h>
 #include <termios.h>
 #include <unistd.h>
 
 #define FEED_CHUNK 256           /* bytes per chunk; one byte is at most one event */
 
-/* Forward one chunk from the terminal to notcurses; -1 when the terminal is gone. */
+/* Length of the start of b that ends between two keys: without a last escape sequence
+ * or UTF-8 character that is cut short. */
+static int whole_keys(const char *b, int n) {
+    for (int at = n - 1; at >= 0 && at > n - (int)sizeof ((Feed *)0)->held; at--) {
+        unsigned char c = (unsigned char)b[at];
+        if (c == 0x1b) {
+            int i = at + 1;
+            if (i < n && b[i] == '[') { i++; while (i < n && b[i] >= 0x20 && b[i] < 0x40) i++; }
+            else if (i < n && b[i] == 'O') i++;
+            return i < n ? n : at;
+        }
+        if (c >= 0xC0 && n - at < (c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2)) return at;
+    }
+    return n;
+}
+
+/* Forward one chunk from the terminal to notcurses; -1 when the terminal is gone. A key
+ * cut by the end of the chunk waits for the next one: half an arrow key reads as Esc. */
 static int forward(Feed *f) {
     char buf[FEED_CHUNK];
-    ssize_t n = read(f->tty, buf, sizeof buf);
-    if (n < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
-    if (n <= 0) return -1;
-    for (ssize_t off = 0; off < n; ) {
-        ssize_t w = write(f->in, buf + off, (size_t)(n - off));
+    memcpy(buf, f->held, (size_t)f->nheld);
+    ssize_t got = read(f->tty, buf + f->nheld, sizeof buf - (size_t)f->nheld);
+    if (got < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
+    if (got <= 0) return -1;
+    int n = f->nheld + (int)got, now = whole_keys(buf, n);
+    struct pollfd more = { .fd = f->tty, .events = POLLIN };
+    if (now < n && poll(&more, 1, 0) <= 0) now = n;      /* nothing follows: a real Esc */
+    f->nheld = n - now;
+    memcpy(f->held, buf + now, (size_t)f->nheld);
+    for (int off = 0; off < now; ) {
+        ssize_t w = write(f->in, buf + off, (size_t)(now - off));
         if (w < 0 && errno != EINTR) return -1;
-        if (w > 0) off += w;
+        if (w > 0) off += (int)w;
     }
     return 0;
 }
@@ -42,7 +66,7 @@ static void *forward_all(void *arg) {
 
 int feed_open(Feed *f) {
     f->tty = f->in = f->out = -1;
-    f->stop = 0;
+    f->stop = f->nheld = 0;
     int in = posix_openpt(O_RDWR | O_NOCTTY);
     if (in < 0) return -1;
     const char *name = grantpt(in) == 0 && unlockpt(in) == 0 ? ptsname(in) : NULL;
