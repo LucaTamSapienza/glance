@@ -18,7 +18,7 @@ src/
   render.h/.c    md4c -> structured Doc (lines of styled runs); links tagged, headings located
   doc_ansi.c     Doc -> ANSI string (render CLI); a Doc's plain text and freeing
   doc_html.c     Markdown -> self-contained themed HTML (md4c SAX sink; reuses highlight.c)
-  doc_cols.c     character column <-> screen column of a Doc line (the Reader)
+  doc_cols.c     places in a Doc: character <-> screen column, Doc line <-> source line
   export.c       export a file to HTML, or PDF via a detected external converter
   source.c       the one reading of a note: clean, fix up, parse; its list of headings
   preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, setext), never in code

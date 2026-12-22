@@ -27,3 +27,4 @@ Basis: STRATEGY.md "The person audits what the agents keep"; commits `3e96ca0`, 
 - RDR-RELOAD-9  Scrolling does not answer the prompt, and after `k` the same disk version is not asked about again.
 - RDR-RELOAD-10  When the note is deleted on disk glance says so, `:q` refuses, and `:w` writes the text back. ("either version disappears without my saying so")
 - RDR-RELOAD-11  A change made while glance is still starting is noticed too.
+- RDR-RELOAD-12  When a program takes its time between two steps of a write, the place is kept too, in the Reader and in Insert. ("roughly where I was reading")

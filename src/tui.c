@@ -86,6 +86,8 @@ typedef struct {
                                   * so the same version is not asked about twice */
     size_t pending_len;          /* length of pending_src */
     long long last_key_ms;       /* when the last key, or the conflict prompt, arrived */
+    long long held_key;          /* last_key_ms when held was taken */
+    int    held[2];              /* the place to come back to when a reload follows a reload */
     int    deleted;              /* the note was on disk and is gone: only we have the text */
     int    on_disk;              /* the note has been read from, or written to, a.path */
     char   msg[160];             /* transient status message (one keypress) */
@@ -158,10 +160,7 @@ static int ctrl_is(uint32_t id, const ncinput *ni, char c) {
     return id == raw || ((id == lower || id == upper) && ncinput_ctrl_p(ni));
 }
 
-static int map_line(int from, int nfrom, int nto);        /* defined below */
 static const char *doc_dir(App *a, char *buf, size_t cap);/* defined below */
-static int doc_src_line(const Doc *d, int line);          /* defined below */
-static int src_doc_line(const Doc *d, int srcline);       /* defined below */
 static void open_graph(App *a);                           /* defined below */
 static void open_toc(App *a);                             /* defined below */
 static void resolve_reload_conflict(App *a, int reload);  /* defined below */
@@ -1060,19 +1059,6 @@ static int rerender(App *a) {
     return 0;
 }
 
-/* Where line `line` of `from` is in `to`, the same source at another width: the
- * rendered line of the same source line, as far into it as before. */
-static int same_place(const Doc *from, int line, const Doc *to) {
-    int src = doc_src_line(from, line), lo = line, hi = line, first = -1, last = -1;
-    if (src < 0) return map_line(line, (int)from->nline, (int)to->nline);
-    while (lo > 0 && doc_src_line(from, lo - 1) == src) lo--;
-    while (hi + 1 < (int)from->nline && doc_src_line(from, hi + 1) == src) hi++;
-    for (int i = 0; i < (int)to->nline; i++)
-        if (doc_src_line(to, i) == src) { last = i; if (first < 0) first = i; }
-    if (first < 0) return map_line(line, (int)from->nline, (int)to->nline);
-    return first + (line - lo) * (last - first + 1) / (hi - lo + 1);
-}
-
 /* Re-render the unchanged source at a new width, leaving the cursor, a selection
  * and the scroll offset on the text they were on. */
 static void reflow(App *a) {
@@ -1080,44 +1066,12 @@ static void reflow(App *a) {
     int row = a->rcur_line - a->top, line = a->rcur_line, anchor = a->visual_anchor;
     a->doc = NULL;
     if (rerender(a) != 0) { a->doc = old; return; }
+    a->held_key = -1;                       /* the lines it counts are gone */
     a->rcur_line = same_place(old, line, a->doc);
     a->visual_anchor = same_place(old, anchor, a->doc);
     a->top = a->rcur_line - row;
     reader_clamp_cursor(a);
     doc_free(old);
-}
-
-/* Map a line index proportionally, for a Doc that carries no source lines (see
- * doc_src_line). from in [0,nfrom), result in [0,nto). */
-static int map_line(int from, int nfrom, int nto) {
-    if (nfrom <= 1 || nto <= 1) return 0;
-    int r = (from * (nto - 1)) / (nfrom - 1);
-    if (r < 0) r = 0;
-    if (r >= nto) r = nto - 1;
-    return r;
-}
-
-/* 0-based source line a rendered Doc line came from (nearest tagged line at or
- * above it), or -1 if the Doc carries no source tags. render.c fills the tags. */
-static int doc_src_line(const Doc *d, int line) {
-    if (d->nline == 0) return -1;                       /* empty doc (new file) */
-    if (line >= (int)d->nline) line = (int)d->nline - 1;
-    if (line < 0) line = 0;
-    for (int i = line; i >= 0; i--) if (d->lines[i].source_line > 0) return d->lines[i].source_line - 1;
-    for (int i = line + 1; i < (int)d->nline; i++) if (d->lines[i].source_line > 0) return d->lines[i].source_line - 1;
-    return -1;
-}
-
-/* Rendered Doc line for a 0-based source line: the last line tagged at or before
- * it (tags are monotonic). -1 if the Doc carries no tags. The exact inverse map
- * for editor->reader. */
-static int src_doc_line(const Doc *d, int srcline) {
-    int best = -1, tagged = 0;
-    for (int i = 0; i < (int)d->nline; i++) {
-        int s = d->lines[i].source_line;
-        if (s > 0) { tagged = 1; if (s - 1 <= srcline) best = i; else break; }
-    }
-    return tagged ? (best < 0 ? 0 : best) : -1;
 }
 
 /* Seed the editor from the current source, mapping the Reader cursor onto it. */
@@ -2094,14 +2048,23 @@ static void editor_reseed_clamped(App *a) {
     a->ed.dirty = 0;                 /* the buffer now matches disk */
 }
 
+/* A program may write a note in steps, and a step can be too short to hold the place we
+ * were at. Until the next key, every reload aims at the place before the first one. */
+static void hold_place(App *a, int *line, int *off) {
+    if (a->held_key != a->last_key_ms) { a->held[0] = *line; a->held[1] = *off; }
+    a->held_key = a->last_key_ms;
+    *line = a->held[0]; *off = a->held[1];
+}
+
 /* Adopt the current a->src everywhere the active mode displays it. */
 static void apply_reloaded_source(App *a) {
     if (a->mode == MODE_INSERT || a->mode == MODE_SPLIT) {
+        hold_place(a, &a->ed.cy, &a->ed.cx);
         editor_reseed_clamped(a);
         a->preview_old = 1;
     } else {
+        hold_place(a, &a->rcur_line, &a->top);
         rerender(a);
-        reader_clamp_cursor(a);
     }
     a->dirty = 0;
     snprintf(a->msg, sizeof a->msg, "reloaded from disk");
