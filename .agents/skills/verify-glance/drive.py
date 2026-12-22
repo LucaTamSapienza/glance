@@ -393,10 +393,14 @@ class Session:
         if self.status is None:
             try:
                 os.kill(self.pid, signal.SIGKILL)
-                os.waitpid(self.pid, 0)
-            except (ProcessLookupError, ChildProcessError):
+            except ProcessLookupError:
                 pass
-        os.close(self.fd)
+        os.close(self.fd)                 # first: glance may wait for its output to be read
+        if self.status is None:
+            try:
+                os.waitpid(self.pid, 0)
+            except ChildProcessError:
+                pass
 
 
 def print_screen(session, title):
