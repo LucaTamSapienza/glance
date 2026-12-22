@@ -34,7 +34,7 @@ def selection_survives(t):
 
 def resize_keeps_place(t):
     with Tui(t, LONG, size=(40, 12)) as ui:
-        ui.keys("/para20<enter>", "<esc>", "j", "j").until(lambda u: u.line_number())
+        ui.keys("/para20<enter>", "<esc>", "j", "j").synced()
         before = reading(ui)
         ui.resize(110, 14).until(lambda u: len(u.lines[0]) > 60 or len(u.lines[1]) > 60)
         wide = ui.until(lambda u: reading(u) == before)
@@ -71,7 +71,8 @@ def round_trip(t):
     opens = back = True
     with Tui(t, text) as ui:
         for mode, name in (("i", "INSERT"), ("e", "SPLIT")):
-            ui.keys("/p25 first<enter>", "<esc>").until(lambda u: u.line_number())
+            ui.keys("/p25 first<enter>", "<esc>").synced()
+            ui.keys("h").until(lambda u: u.line_number())
             line = ui.line_number()
             opens = opens and ui.keys(mode).until(lambda u: name in u.bar)
             at = ui.until(lambda u: u.lines[u.cursor[1]].startswith("p25 first"))
