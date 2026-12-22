@@ -38,7 +38,7 @@ GTK_FLAGS = $(shell pkg-config --cflags --libs gtk4 webkitgtk-6.0)
 endif
 
 # renderer + shared helpers, linked into both binaries
-CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/preprocess.c $(SRC)/theme.c \
+CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/html_images.c $(SRC)/preprocess.c $(SRC)/theme.c \
         $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/vault.c $(SRC)/graph.c \
         $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change

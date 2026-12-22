@@ -6,6 +6,7 @@
  * path with shell metacharacters cannot inject a command. */
 #include "export.h"
 #include "doc_html.h"
+#include "html_images.h"
 #include "util.h"
 #include "fs_save.h"
 
@@ -166,6 +167,8 @@ int export_file(const char *in, const char *out, const Theme *theme) {
     char nb[1024]; snprintf(nb, sizeof nb, "%s", in);
     char *html = md_to_html(src, len, theme, basename(nb));
     free(src);
+    char dir[4096]; snprintf(dir, sizeof dir, "%s", in);
+    if (html) html = html_embed_images(html, dirname(dir));
     if (!html) { fprintf(stderr, "html render failed\n"); return 1; }
 
     if (!export_wants_pdf(out)) {
