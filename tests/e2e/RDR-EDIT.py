@@ -130,6 +130,19 @@ def odd_bytes(t):
         return shown and (ui.s.notes / "n.md").read_bytes() == b"perch\xe9 Xno \xe8 bello\nab\0cd\n"
 
 
+def paste_image(t):
+    """Ctrl-V: nothing to paste is said; an image lands beside the note, with its reference."""
+    with edit(t, "note\n") as ui:
+        none = ui.keys("<c-v>").until(lambda u: "no image in clipboard" in u.bar)
+        stub = ui.stubs.parent / "bin" / "osascript"        # a clipboard holding a PNG
+        stub.write_text('#!/bin/sh\ncase "$*" in *"clipboard info"*) echo "«class PNGf», 9";;\n'
+                        '*) for last; do :; done; printf PNGDATA > "$last";; esac\n')
+        ui.keys("<c-v>").until(lambda u: "pasted image" in u.bar)
+        ui.keys("<c-s>")
+        return (none and ui.saved("![](n_media/image-1.png)note\n")
+                and ui.file("n_media/image-1.png") == "PNGDATA")
+
+
 class Model:
     """What the editor's keys do to a list of lines, written from the documentation."""
 
@@ -212,3 +225,4 @@ def run(t):
     t.check("RDR-EDIT-13", odd_bytes(t))
     t.check("RDR-EDIT-14", all(random_keys(t, *run) for run in
                                ((1, "i", (80, 24)), (2, "e", (100, 30)), (3, "i", (20, 5)), (4, "e", (13, 4)))))
+    t.check("RDR-EDIT-15", paste_image(t))

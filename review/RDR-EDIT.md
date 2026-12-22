@@ -30,3 +30,4 @@ Basis: feedback note on fence completion (asked twice); commits `565aadb`, `d026
 - RDR-EDIT-12  The cursor sits on the character it edits after tabs, CJK, emoji and combining marks, on the first row and on wrapped ones.
 - RDR-EDIT-13  Bytes that are not UTF-8 (a Latin-1 note, a NUL) show as one mark each, the rest of the line stays visible, and a save keeps every byte I did not touch.
 - RDR-EDIT-14  Random typing, splitting, joining, deleting and moving, at several sizes and in both editors, saves exactly what the same keys do to a plain text model. ("the file holds exactly what I typed")
+- RDR-EDIT-15  `Ctrl-V` saves the clipboard image beside the note and inserts its reference; with no image it says so. ("a key promised on screen does nothing")

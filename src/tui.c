@@ -252,14 +252,15 @@ static int detect_dark(struct notcurses *nc) {
     return luma < 128;
 }
 
-/* notcurses leaves XON/XOFF flow control and line signals on, so Ctrl-S would
- * freeze or do nothing and Ctrl-C would kill us, unsaved edits included, instead of
- * arriving as keys. Turn both off; notcurses_stop restores the termios. */
+/* notcurses leaves the terminal driver's own keys on: Ctrl-S would freeze the output,
+ * Ctrl-C kill us, unsaved edits included, and Ctrl-O and Ctrl-V be swallowed, instead of
+ * arriving as keys. Turn them all off; notcurses_stop restores the termios. */
 static void tty_keys_raw(struct notcurses *nc, int tty) {
     notcurses_linesigs_disable(nc);
     struct termios t;
     if (tcgetattr(tty, &t) == 0) {
         t.c_iflag &= ~(tcflag_t)IXON;
+        t.c_lflag &= ~(tcflag_t)IEXTEN;
         tcsetattr(tty, TCSANOW, &t);
     }
 }
