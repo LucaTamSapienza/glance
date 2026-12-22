@@ -71,3 +71,10 @@ def run(t):
     rule = [plain(t.render("-w", 40, stdin=s).out).split("\n")[0] for s in (
         "---\n\nNote: text\n\n---\n", "---\nplain words\n---\n", "---\ntitle: x\n\nnever closed\n")]
     t.check("RND-BLOCKS-14", all(set(l) == {"─"} for l in rule))
+
+    pairs = {"**`-`** (or x) and **`b`** end": "- (or x) and b end", "**a *b* c** and **d** end": "a b c and d end",
+             "***a** b* and **c** end": "a b and c end", "**a *b*** and **c** end": "a b and c end",
+             "x \\** and **c** end": "x ** and c end", "** loose `x` ** and **c** end": "loose x and c end",
+             "__`a`__ and __b__ end": "a and b end"}
+    t.check("RND-BLOCKS-11", all(plain(t.render("-w", 60, stdin=s + "\n").out).split("\n")[0] == want
+                                 for s, want in pairs.items()))

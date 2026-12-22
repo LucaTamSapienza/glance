@@ -73,65 +73,65 @@ static int is_thematic_break(const char *s, size_t n) {
 
 /* ---- bold tightening ------------------------------------------------------ */
 
-/* Tighten one delimiter (d = '*' or '_', doubled) within a code-free segment:
- * "<d><d> x <d><d>" with no inner d becomes "<d><d>x<d><d>". Empty spans
- * ("** **") and already-tight spans are left as they are. */
-static void tighten_segment(SB *out, const char *s, size_t n, char d) {
-    size_t i = 0;
+/* If a piece that hides delimiters starts at s[i] (a backslash escape, an inline code
+ * span, or a backtick run that never closes), return its end; else return i. */
+static size_t skip_opaque(const char *s, size_t n, size_t i) {
+    if (s[i] == '\\' && i + 1 < n) return i + 2;
+    if (s[i] != '`') return i;
+    size_t j = i;
+    while (j < n && s[j] == '`') j++;
+    for (size_t k = j; k < n; ) {             /* a backtick run of equal length closes it */
+        if (s[k] != '`') { k++; continue; }
+        size_t m = k;
+        while (m < n && s[m] == '`') m++;
+        if (m - k == j - i) return m;
+        k = m;
+    }
+    return j;
+}
+
+/* Find the next run of two or more d at or after i, outside opaque pieces. Returns
+ * its start and its length in *run, or n when there is none. */
+static size_t next_run(const char *s, size_t n, size_t i, char d, size_t *run) {
     while (i < n) {
-        if (i + 1 < n && s[i] == d && s[i + 1] == d) {
-            size_t k = i + 2;                 /* find the next d */
-            while (k < n && s[k] != d) k++;
-            if (k + 1 < n && s[k] == d && s[k + 1] == d) {
-                size_t lo, hi;                /* inner = [i+2, k) */
-                trim_bounds(s + i + 2, k - (i + 2), &lo, &hi);
-                lo += i + 2; hi += i + 2;
-                if (hi > lo && (lo != i + 2 || hi != k)) {
-                    sb_putc(out, d); sb_putc(out, d);
-                    sb_putn(out, s + lo, hi - lo);
-                    sb_putc(out, d); sb_putc(out, d);
-                } else {
-                    sb_putn(out, s + i, k + 2 - i);   /* empty or already tight */
-                }
-                i = k + 2;
-                continue;
-            }
-            sb_putn(out, s + i, 2);           /* unmatched: emit "<d><d>" */
-            i += 2;
-            continue;
-        }
-        sb_putc(out, s[i++]);
+        size_t e = skip_opaque(s, n, i);
+        if (e > i) { i = e; continue; }
+        if (s[i] != d) { i++; continue; }
+        size_t j = i;
+        while (j < n && s[j] == d) j++;
+        if (j - i >= 2) { *run = j - i; return i; }
+        i = j;                                /* a single one: emphasis inside */
+    }
+    return n;
+}
+
+/* Copy a line, tightening one delimiter (d = '*' or '_', doubled): "<d><d> x <d><d>"
+ * becomes "<d><d>x<d><d>". Delimiters pair up from the left over the whole line, code
+ * spans included, so the end of one span is never taken for the start of another.
+ * Empty spans ("** **"), tight ones and longer runs ("***") are left as they are. */
+static void tighten(SB *out, const char *s, size_t n, char d) {
+    size_t i = 0, run = 0, close_run = 0;
+    while (i < n) {
+        size_t open = next_run(s, n, i, d, &run);
+        sb_putn(out, s + i, open - i);
+        if (open == n) return;
+        size_t in = open + run, close = next_run(s, n, in, d, &close_run), lo, hi;
+        if (close == n) { sb_putn(out, s + open, n - open); return; }
+        trim_bounds(s + in, close - in, &lo, &hi);
+        if (run != 2 || close_run != 2 || hi == lo) { lo = 0; hi = close - in; }
+        sb_putn(out, s + open, run);
+        sb_putn(out, s + in + lo, hi - lo);
+        sb_putn(out, s + close, close_run);
+        i = close + close_run;
     }
 }
 
-/* Apply bold tightening to a line, copying inline code spans (`...`) verbatim. */
+/* Apply bold tightening to a line, for ** and then for __. */
 static void tighten_line(SB *out, const char *s, size_t n) {
-    size_t i = 0;
-    while (i < n) {
-        if (s[i] == '`') {
-            size_t j = i; while (j < n && s[j] == '`') j++;
-            size_t run = j - i;
-            size_t k = j, close = n;          /* find a backtick run of equal length */
-            while (k < n) {
-                if (s[k] == '`') {
-                    size_t m = k; while (m < n && s[m] == '`') m++;
-                    if (m - k == run) { close = k; break; }
-                    k = m;
-                } else k++;
-            }
-            if (close < n) { sb_putn(out, s + i, close + run - i); i = close + run; continue; }
-            sb_putn(out, s + i, run); i = j; continue;   /* unterminated run */
-        }
-        size_t start = i;
-        while (i < n && s[i] != '`') i++;
-        /* tighten ** then __ over this code-free segment, via a scratch buffer */
-        SB tmp = {0};
-        tighten_segment(&tmp, s + start, i - start, '*');
-        SB tmp2 = {0};
-        tighten_segment(&tmp2, tmp.data ? tmp.data : "", tmp.len, '_');
-        sb_putn(out, tmp2.data ? tmp2.data : "", tmp2.len);
-        free(tmp.data); free(tmp2.data);
-    }
+    SB tmp = {0};
+    tighten(&tmp, s, n, '*');
+    if (tmp.data) tighten(out, tmp.data, tmp.len, '_');
+    free(tmp.data);
 }
 
 /* ---- driver --------------------------------------------------------------- */
