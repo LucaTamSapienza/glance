@@ -125,7 +125,8 @@ typedef struct {
     int    pixel;                /* terminal supports pixel graphics (sixel/kitty/iterm) */
 } App;
 
-#define TOC_W 30                 /* table-of-contents panel width */
+#define TOC_W 30                 /* list panel width */
+#define FUZZY_W 64               /* file-switcher palette width (clamped to cols) */
 
 /* Rows available for content: every terminal row except the bottom status bar. */
 static int content_rows(App *a) { return a->rows - 1; }
@@ -485,43 +486,67 @@ static void reader_bottom(App *a) {
     status_bar(a, status);
 }
 
-/* Draw the table-of-contents panel over the left edge of the view. */
-static void draw_toc(App *a) {
+/* Cut s to at most `cols` terminal columns, in place. */
+static void clip_cols(char *s, int cols) {
+    s[cols > 0 ? ed_row_end(s, strlen(s), 0, cols, NULL) : 0] = '\0';
+}
+
+/* Draw a list panel `w` columns wide over the left edge: a bold title, then the entries,
+ * scrolled so that the selected one shows, on a bar. `label` writes entry i into buf. */
+static void draw_list(App *a, int w, const char *title, int n, int sel,
+                      void (*label)(App *, int i, char *buf, size_t cap)) {
     struct ncplane *p = a->plane;
+    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
     int h = content_rows(a);
-    RGB panel = a->theme->panel_bg;
-    RGB fg    = a->theme->panel_fg;
-    int first = a->toc_sel - h / 2 + 1;        /* scroll so the selection shows */
-    if (first > a->toc.n - (h - 1)) first = a->toc.n - (h - 1);
+    int first = sel - h / 2 + 1;
+    if (first > n - (h - 1)) first = n - (h - 1);
     if (first < 0) first = 0;
-
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Contents");
-
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < a->toc.n && idx == a->toc_sel);
-        /* Set this row's colours before the fill so the selection bar covers the
-         * whole row and no stale background bleeds onto the next one. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
+    for (int row = 0; row < h; row++) {
+        int idx = first + row - 1, on = row > 0 && idx < n;
+        int bar = on && idx == sel;
+        /* Colours before the fill, so the bar covers its whole row and no other. */
+        ncplane_set_styles(p, row == 0 || bar ? NCSTYLE_BOLD : NCSTYLE_NONE);
+        if (bar) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
         else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= a->toc.n) continue;
-        TOCItem *it = &a->toc.v[idx];
-        char buf[TOC_W * 4];
-        int indent = (it->level - 1) * 2;
-        snprintf(buf, sizeof buf, "%*s%s", indent + 1, "", it->title);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);   /* clip to panel */
-        buf[cut] = '\0';
+        for (int x = 0; x < w; x++) ncplane_putchar_yx(p, row, x, ' ');
+        char buf[1024] = "";
+        if (row == 0) snprintf(buf, sizeof buf, " %s", title);
+        else if (on)  label(a, idx, buf, sizeof buf);
+        clip_cols(buf, w - 1);
         ncplane_putstr_yx(p, row, 0, buf);
     }
     ncplane_set_styles(p, NCSTYLE_NONE);
     ncplane_set_fg_default(p);
     ncplane_set_bg_default(p);
+}
+
+/* The base name of a path. */
+static const char *node_base(const char *rel) {
+    const char *s = strrchr(rel, '/');
+    return s ? s + 1 : rel;
+}
+
+/* Table of contents: headings indented by level. */
+static void toc_label(App *a, int i, char *buf, size_t cap) {
+    snprintf(buf, cap, "%*s%s", (a->toc.v[i].level - 1) * 2 + 1, "", a->toc.v[i].title);
+}
+
+/* Backlinks: the file name of each note that links here. */
+static void backlink_label(App *a, int i, char *buf, size_t cap) {
+    snprintf(buf, cap, " %s", node_base(a->bl[i]));
+}
+
+/* File switcher: the file name, then its folder. */
+static void fuzzy_label(App *a, int i, char *buf, size_t cap) {
+    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = node_base(rel);
+    if (base == rel) snprintf(buf, cap, " %s", rel);
+    else snprintf(buf, cap, " %s  (%.*s)", base, (int)(base - rel - 1), rel);
+}
+
+/* Theme picker: every theme, the on-disk default marked '*'. */
+static void theme_label(App *a, int i, char *buf, size_t cap) {
+    const char *deflt = theme_default_name(), *name = theme_at(i)->name;
+    snprintf(buf, cap, " %s%s", name, deflt && !strcmp(name, deflt) ? "  *" : "");
 }
 
 /* Draw one rendered Doc line at screen (row, x0): a code/quote background fill
@@ -556,92 +581,6 @@ static void draw_doc_line(struct ncplane *p, const Line *L, int row, int x0, int
     }
 }
 
-/* Draw the backlinks panel: files that link to the current one. */
-static void draw_backlinks(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a);
-    RGB panel = a->theme->panel_bg;
-    RGB fg    = a->theme->panel_fg;
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Backlinks");
-    for (int row = 1; row < h; row++) {
-        int idx = row - 1;
-        int sel = (idx < a->nbl && idx == a->bl_sel);
-        /* Colours first, then the fill: keeps the selection bar full-width and
-         * stops it bleeding onto the row below. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx >= a->nbl) continue;
-        const char *slash = strrchr(a->bl[idx], '/');   /* show the base name */
-        char buf[TOC_W * 4];
-        snprintf(buf, sizeof buf, " %s", slash ? slash + 1 : a->bl[idx]);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
-#define FUZZY_W 64               /* file-switcher palette width (clamped to cols) */
-
-/* Draw the fuzzy file-open palette: a left panel with the live query on the
- * header row and the ranked matches below, the selection on a bar. */
-static void draw_fuzzy(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a);
-    int w = a->cols < FUZZY_W ? a->cols : FUZZY_W;
-    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
-
-    int first = a->fuzzy_sel - (h - 2) / 2;          /* scroll to keep sel visible */
-    if (first > a->fuzzy_nfilt - (h - 1)) first = a->fuzzy_nfilt - (h - 1);
-    if (first < 0) first = 0;
-
-    /* Header row: the prompt + the typed query. */
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < w; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    char head[FUZZY_W * 4];
-    snprintf(head, sizeof head, " Open ▸ %s", a->fuzzy_query);
-    size_t hcut = ed_col_to_byte(head, strlen(head), w - 1);
-    head[hcut] = '\0';
-    ncplane_putstr_yx(p, 0, 0, head);
-
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < a->fuzzy_nfilt && idx == a->fuzzy_sel);
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < w; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= a->fuzzy_nfilt) continue;
-        const char *rel = a->fuzzy_files.v[a->fuzzy_filt[idx]];
-        const char *slash = strrchr(rel, '/');
-        char buf[FUZZY_W * 4];
-        if (slash) snprintf(buf, sizeof buf, " %s  (%.*s)", slash + 1, (int)(slash - rel), rel);
-        else       snprintf(buf, sizeof buf, " %s", rel);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), w - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
-/* The base name of a node's relative path. */
-static const char *node_base(const char *rel) {
-    const char *s = strrchr(rel, '/');
-    return s ? s + 1 : rel;
-}
-
 /* Collect the deduplicated backlink and outbound neighbours of the focus node. */
 static void graph_neighbors(App *a, int *back, int *nb, int *out, int *no) {
     *nb = *no = 0;
@@ -667,6 +606,15 @@ static void graph_name(App *a, int y, int x, const char *name, int selected) {
     ncplane_putstr_yx(p, y, x, name);
 }
 
+/* The row of the first of n neighbours: centred, or when they are more than fit,
+ * scrolled so that the selected one (sel < 0: none here) shows. */
+static int graph_top(App *a, int n, int sel) {
+    int fit = a->rows - 2, first = sel - fit / 2;
+    if (n <= fit) return a->rows / 2 - n / 2;
+    if (first > n - fit) first = n - fit;
+    return 1 - (first > 0 ? first : 0);
+}
+
 /* The interactive graph explorer: the focused note in the centre, the notes
  * that link to it on the left, the notes it links to on the right. */
 static void draw_graph(App *a) {
@@ -683,17 +631,22 @@ static void draw_graph(App *a) {
     int centerx = a->cols / 3 + 2;
 
     /* backlinks down the left, each with an arrow pointing at the focus */
+    int top = graph_top(a, nb, a->graph_sel < nb ? a->graph_sel : -1);
     for (int i = 0; i < nb; i++) {
-        int y = midy - nb / 2 + i;
+        int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
-        graph_name(a, y, leftx, node_base(a->graph.node[back[i]]), a->graph_sel == i);
+        char name[1024];
+        snprintf(name, sizeof name, "%s", node_base(a->graph.node[back[i]]));
+        clip_cols(name, centerx - 5 - leftx);          /* short of the arrow */
+        graph_name(a, y, leftx, name, a->graph_sel == i);
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
         ncplane_putstr_yx(p, y, centerx - 4, "──→");
     }
     /* outbound on the right, the focus pointing at each */
+    top = graph_top(a, no, a->graph_sel - nb);
     for (int i = 0; i < no; i++) {
-        int y = midy - no / 2 + i;
+        int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
@@ -875,46 +828,6 @@ static void draw_progress(App *a) {
     ncplane_set_fg_default(p);
 }
 
-/* The theme picker: a left panel listing every theme, the highlighted one
- * (previewed live in the reader) inverted, the on-disk default marked '*'. */
-static void draw_themepick(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a), n = theme_count();
-    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
-    int first = a->theme_sel - h / 2 + 1;
-    if (first > n - (h - 1)) first = n - (h - 1);
-    if (first < 0) first = 0;
-
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Themes");
-
-    const char *deflt = theme_default_name();
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < n && idx == a->theme_sel);
-        /* Colours before the fill so the highlight spans the whole row and the
-         * orange does not bleed onto the line beneath it. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= n) continue;
-        const Theme *t = theme_at(idx);
-        char buf[TOC_W * 4];
-        snprintf(buf, sizeof buf, " %s%s", t->name,
-                 (deflt && !strcmp(t->name, deflt)) ? "  *" : "");
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
 /* Draw the Reader screen: the visible Doc lines, selection and search overlays,
  * the block cursor, any inline images, plus the TOC/backlinks panel and status
  * bar. The whole frame is composed here and pushed with one notcurses_render. */
@@ -956,10 +869,14 @@ static void draw_reader(App *a) {
 
     if (a->legend) draw_legend(a);
     draw_progress(a);
-    if (a->themepick) draw_themepick(a);
-    if (a->tocmode) draw_toc(a);
-    if (a->blmode)  draw_backlinks(a);
-    if (a->fuzzymode) draw_fuzzy(a);
+    if (a->themepick) draw_list(a, TOC_W, "Themes", theme_count(), a->theme_sel, theme_label);
+    if (a->tocmode)   draw_list(a, TOC_W, "Contents", a->toc.n, a->toc_sel, toc_label);
+    if (a->blmode)    draw_list(a, TOC_W, "Backlinks", a->nbl, a->bl_sel, backlink_label);
+    if (a->fuzzymode) {
+        char head[sizeof a->fuzzy_query + 16];
+        snprintf(head, sizeof head, "Open ▸ %s", a->fuzzy_query);
+        draw_list(a, a->cols < FUZZY_W ? a->cols : FUZZY_W, head, a->fuzzy_nfilt, a->fuzzy_sel, fuzzy_label);
+    }
     reader_bottom(a);
     notcurses_render(a->nc);
 }
