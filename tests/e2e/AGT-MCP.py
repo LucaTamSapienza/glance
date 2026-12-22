@@ -70,9 +70,9 @@ def run(t):
             and "missing argument: file" in replies[0]["result"]["content"][0]["text"] and replies[-1]["id"] == 14)
 
     # A failure is flagged, in every tool, and says what is wrong; a doctor with findings is no failure.
-    def answers(*requests):
+    def answers(*requests, root=None):
         """id -> (isError, text) of each tool call."""
-        replies, _ = t.mcp(*requests)
+        replies, _ = t.mcp(*requests, root=root)
         return {r["id"]: (r["result"]["isError"], r["result"]["content"][0]["text"]) for r in replies}
 
     gone = str(t.dir / "gone")
@@ -131,3 +131,47 @@ def run(t):
     replies, _ = t.mcp(call(1, "vault_section", file=str(note)), {"jsonrpc": "2.0", "id": 2, "method": "ping"})
     t.env = env
     t.check("AGT-MCP-18", [r["id"] for r in replies] == [1, 2] and (sys.platform != "darwin" or replies[0]["error"]["code"] == -32603))
+
+    # The tools reach nothing outside the folder served, whatever path leads there.
+    refusal = "outside the folder this server keeps to"
+    kept, secret = t.dir / "kept", t.note("private/s.md", "# Secret\n\n## Tasks\n\nhidden\n")
+    t.note("kept/in.md", "# In\n\n## Tasks\n\n[[in]]\n")
+    t.note("kept-too/s.md", "# Secret\n\nhidden\n")
+    (kept / "link.md").symlink_to(t.dir / "private/s.md")
+    (kept / "door").symlink_to(t.dir / "private")
+    (kept / "new.md").symlink_to(t.dir / "private/new.md")
+    tree = lambda: sorted((str(p), p.read_bytes() if p.is_file() else b"") for p in t.dir.rglob("*") if "home" not in p.parts)
+    before = tree()
+    out_files = [str(secret), "../private/s.md", "link.md", "door/s.md", "new.md", "../private/none.md", str(t.dir / "kept-too/s.md")]
+    out_dirs = [str(t.dir / "private"), "..", "door", "../private/none", str(t.dir / "kept-too")]
+    calls = [call("%s %s" % (n, f), n, file=f, **a) for n, a in files.items() for f in out_files]
+    calls += [call("%s %s" % (n, d), n, dir=d, **a) for n, a in dirs.items() for d in out_dirs]
+    got = answers(*calls, root=kept)
+    t.check("AGT-MCP-19", len(got) == len(calls) and tree() == before
+            and all(err and json.loads(text) == {"ok": False, "error": refusal, "root": str(kept)} for err, text in got.values()),
+            [k for k, (err, text) in got.items() if refusal not in text])
+
+    # Inside it everything works, relative paths starting there; without --root it is the folder of the start.
+    repo = os.path.abspath(__file__)
+    got = answers(call("rel", "vault_edit", file="in.md", heading="Tasks", text="more"), call("abs", "vault_outline", file=str(kept / "in.md")),
+                  call("dot", "vault_context", dir=".", query="tasks"), call("gone", "vault_outline", file="none.md"), root="kept")
+    plain = answers(call("in", "vault_outline", file="private/s.md"), call("out", "vault_section", file=repo),
+                    call("dir", "vault_graph", dir=os.path.dirname(repo)))
+    t.check("AGT-MCP-20", [got[k][0] for k in ("rel", "abs", "dot", "gone")] == [False] * 3 + [True] and "cannot read" in got["gone"][1]
+            and "more" in (kept / "in.md").read_text() and '"in.md"' in got["dot"][1] and "Secret" not in got["dot"][1]
+            and [plain[k][0] for k in ("in", "out", "dir")] == [False, True, True] and refusal in plain["out"][1] + plain["dir"][1])
+
+    # vault_seed writes at the root of the repository, which can lie above the folder served, and memory/ can lead out.
+    (t.dir / "project/.git").mkdir(parents=True)
+    (t.dir / "project/docs").mkdir()
+    (t.dir / "linked/.git").mkdir(parents=True)
+    (t.dir / "linked/memory").symlink_to(t.dir / "private")
+    before = tree()
+    refused = [answers(call(1, "vault_seed"), root=t.dir / d)[1] for d in ("project/docs", "linked")]
+    same = tree() == before
+    seeded = answers(call(1, "vault_seed", dir="docs"), root=t.dir / "project")[1]
+    t.check("AGT-MCP-21", same and all(err and refusal in text for err, text in refused) and seeded[0] is False
+            and (t.dir / "project/memory/MEMORY.md").exists())
+
+    bad = [t.glance("mcp", *args, code=None) for args in (["--root", gone], ["--root", str(note)], ["--root"], ["--rot", vault], [vault])]
+    t.check("AGT-MCP-22", all(r.code == 2 and not r.out and "glance mcp" in r.err for r in bad))

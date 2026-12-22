@@ -2,8 +2,11 @@
 #include "mcp.h"
 #include "json.h"
 #include "agent.h"
+#include "fs_save.h"
 #include "util.h"
+#include "vault.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -84,6 +87,47 @@ static char *cap_end(int saved, FILE *tmp) {
     char *out = lost ? NULL : read_file(tmp, &len);
     fclose(tmp);
     return out;
+}
+
+/* ---- the folder the tools keep to ------------------------------------------ */
+
+static char *g_root;              /* its real path, for messages */
+static struct stat g_root_id;     /* folders are told apart by identity, not by spelling */
+
+/* Whether `path`, with its links followed, is the folder served or lies in it. For one that
+ * does not exist its nearest folder that does decides; one that cannot be resolved is out. */
+static int inside(const char *path) {
+    char at[PATH_MAX];
+    if ((size_t)snprintf(at, sizeof at, "%s", path) >= sizeof at || !*path) return 0;
+    char *real;
+    while (!(real = note_real(at)) && errno == ENOENT) {
+        char *slash = strrchr(at, '/');
+        if (!strcmp(at, ".")) return 0;            /* the folder served is gone */
+        if (slash && slash != at) *slash = '\0';
+        else snprintf(at, sizeof at, "%s", slash ? "/" : ".");
+    }
+    int in = 0;
+    struct stat st;
+    for (char *slash = real; slash && !in; ) {
+        in = stat(*real ? real : "/", &st) == 0 && st.st_ino == g_root_id.st_ino && st.st_dev == g_root_id.st_dev;
+        if ((slash = strrchr(real, '/'))) *slash = '\0';
+    }
+    free(real);
+    return in;
+}
+
+/* Whether what a tool would touch lies in the folder served: its `file`, its `dir`, and for
+ * vault_seed the memory/ it would write at the root of the repository around `dir`. */
+static int args_inside(const char *tool, const Json *args) {
+    const char *dir = json_str_or(json_get(args, "dir"), "."), *file = json_str_or(json_get(args, "file"), NULL);
+    if (!inside(dir) || (file && !inside(file))) return 0;
+    char probe[PATH_MAX + 3], root[PATH_MAX], memory[PATH_MAX + 8], *real = realpath(dir, NULL);
+    if (strcmp(tool, "vault_seed") || !real) { free(real); return 1; }
+    snprintf(probe, sizeof probe, "%s/.", real);
+    free(real);
+    vault_root(probe, root, sizeof root);
+    snprintf(memory, sizeof memory, "%s/memory", root);
+    return inside(root) && inside(memory);
 }
 
 /* ---- tools ---------------------------------------------------------------- */
@@ -273,6 +317,11 @@ static void handle_tools_call(const Json *id, const Json *params) {
     if (!tmp) { respond_error(id, -32603, "no room for a temporary file; the tool did not run"); return; }
     char err[160];
     if (check_args(TOOLS[t].schema, args, err, sizeof err) != 0) printf("{\"ok\":false,\"error\":\"%s\"}", err);
+    else if (!args_inside(name, args)) {
+        printf("{\"ok\":false,\"error\":\"outside the folder this server keeps to\",\"root\":");
+        emit_jstr(g_root);
+        putchar('}');
+    }
     else failed = run_tool(name, args) == 1;
     char *out = cap_end(saved, tmp);
     if (!out) { respond_error(id, -32603, "the tool ran, but its answer was lost: no room for a temporary file"); return; }
@@ -303,7 +352,11 @@ static void handle(const Json *msg) {
     else                                          respond_error(id, -32601, "method not found");
 }
 
-int mcp_serve(void) {
+int mcp_serve(const char *root) {
+    if ((root && chdir(root) != 0) || stat(".", &g_root_id) != 0 || !(g_root = realpath(".", NULL))) {
+        fprintf(stderr, "glance mcp: cannot serve %s: %s\n", root ? root : "this folder", strerror(errno));
+        return 2;
+    }
     char *line = NULL;
     size_t cap = 0;
     ssize_t n;
@@ -316,5 +369,6 @@ int mcp_serve(void) {
         json_free(msg);
     }
     free(line);
+    free(g_root);
     return 0;
 }

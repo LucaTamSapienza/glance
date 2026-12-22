@@ -34,3 +34,7 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-16  A batch, or JSON that is not a request, answers -32600 and a line with a NUL byte -32700, so the client is never left waiting.
 - AGT-MCP-17  A `file` that is a pipe or a folder is refused at once instead of blocking the server. ("the server dies")
 - AGT-MCP-18  When no temporary file can be made, the tool does not run, the call gets an error and nothing else reaches the protocol stream.
+- AGT-MCP-19  With `--root DIR` no tool reads or writes outside `DIR`, through an absolute path, `..`, a linked note, a linked folder or a folder whose name only starts the same; the refusal is flagged, names `DIR` and does not tell whether the file exists. ("treat the other end as hostile")
+- AGT-MCP-20  Inside `DIR` every path works as before and a relative one starts there; without `--root` the folder is the one glance was started in.
+- AGT-MCP-21  `vault_seed` writes nothing when the repository around it starts above `DIR` or its `memory/` leads out. ("treat the other end as hostile")
+- AGT-MCP-22  A `--root` that is not a folder, or an argument `glance mcp` does not know, ends it with status 2 and a message before it serves anything.

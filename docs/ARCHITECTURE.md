@@ -84,7 +84,8 @@ testdata/        sample.md showcase + an example vault/
   functions and captures their stdout, so the CLI and MCP surface never
   drift — change behaviour in `agent.c`, never in two places.
 - **The untrusted-input boundary is the MCP server.** `json.c` caps parse
-  depth and `mcp.c` validates UTF-8 on output; keep new MCP input paths
+  depth and `mcp.c` validates UTF-8 on output and keeps every tool inside one folder
+  (`args_inside`: a new path argument must pass it); keep new MCP input paths
   defensive (the audit that shaped this: `docs/archive/REVIEW.md`).
 - **The vault is a folder.** Reading never requires setup: no index file, no
   metadata. `vault.c` finds the root by walking up to a `.git`/`.obsidian`
