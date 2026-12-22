@@ -21,7 +21,7 @@ src/
   doc_cols.c     places in a Doc: character <-> screen column, Doc line <-> source line
   export.c       export a file to HTML, or PDF via a detected external converter
   source.c       the one reading of a note: clean, fix up, parse; its list of headings
-  preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, setext), never in code
+  preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, `---` under text stays a rule), never in code
   search.c       case-insensitive full-text search over a Doc
   toc.c          table of contents from the headings of a Doc
   editor.c       rune-aware line-array text buffer

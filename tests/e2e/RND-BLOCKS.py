@@ -125,3 +125,10 @@ def run(t):
     field = "---\ntitle: " + "\u65e5\u672c\u8a9e" * 12 + "\n---\n"
     rows = plain(t.render("-w", 30, stdin=field).out).split("\n")
     t.check("RND-BLOCKS-22", max(map(columns, rows)) <= 30 and "".join(rows).count("\u65e5\u672c\u8a9e") == 12, rows)
+
+    titled = t.note("titled.md", "Title\n===\n\ntext\n---\nmore\n\n1\n==\n2\n")
+    page = t.render("--html", titled).out
+    drawn = t.render("-w", 40, titled).out
+    t.check("RND-BLOCKS-23", [(h["level"], h["title"]) for h in t.glance("--outline", titled).json()] == [(1, "Title")]
+            and "<h1>Title</h1>" in page and "<p>text</p>\n<hr>\n<p>more</p>" in page and "<h2" not in page
+            and "===" not in drawn and "==" in drawn and "\u2500" * 40 in drawn)

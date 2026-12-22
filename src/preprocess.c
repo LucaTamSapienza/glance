@@ -1,7 +1,7 @@
 /* preprocess.c — tolerant-Markdown source fix-ups (see preprocess.h).
  *
  * Works line by line. Bold tightening rewrites "** x **" to "**x**" outside of
- * code; setext neutralizing inserts a blank line before a stray "---"/"==="
+ * code; setext neutralizing inserts a blank line before a stray "---"
  * underline so it can't absorb the paragraph above into a heading. Code (fenced,
  * indented, inline) is left untouched, also inside quotes and list items.
  */
@@ -40,14 +40,15 @@ static void trim_bounds(const char *s, size_t n, size_t *lo, size_t *hi) {
     *lo = a; *hi = b;
 }
 
-/* A setext underline: a run of only '-' or only '=' (length >= 1). */
-static int is_setext_underline(const char *s, size_t n) {
+/* A line that would turn the text above into a heading unwanted: only '-', or one or two
+ * '='. Three or more '=' do mean a heading. */
+static int is_stray_underline(const char *s, size_t n) {
     size_t lo, hi; trim_bounds(s, n, &lo, &hi);
     if (hi == lo) return 0;
     char c = s[lo];
     if (c != '-' && c != '=') return 0;
     for (size_t i = lo; i < hi; i++) if (s[i] != c) return 0;
-    return 1;
+    return c == '-' || hi - lo < 3;
 }
 
 /* A thematic break: >= 3 of one of - * _, with optional spaces between. */
@@ -286,7 +287,7 @@ char *preprocess(const char *src, size_t len, size_t *out_len,
 
         int code = is_code(&blocks, line, llen);
         if (!code && prev_nonblank &&
-            (is_thematic_break(line, llen) || is_setext_underline(line, llen))) {
+            (is_thematic_break(line, llen) || is_stray_underline(line, llen))) {
             sb_putc(&out, '\n');             /* keep it off the paragraph above */
             map_push(&map, &mn, &mcap, src_line);   /* the inserted blank pp line */
         }

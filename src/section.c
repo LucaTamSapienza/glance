@@ -155,7 +155,7 @@ char *section_abstract(const Doc *d, int start, int end) {
 
     int i = start;
     for (int k = 0; k < d->nhead; k++)              /* keep the heading line */
-        if (d->heads[k].shown && d->heads[k].row == start) i = start + 1;
+        if (d->heads[k].row == start) i = start + 1;
     while (i < end && line_blank(d, i)) i++;        /* skip blanks before the body */
     int para_start = i;
     while (i < end && !line_blank(d, i)) i++;        /* consume the first paragraph */

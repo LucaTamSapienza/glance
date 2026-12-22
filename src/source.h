@@ -14,7 +14,6 @@ typedef struct {
     int   level;        /* 1..6 */
     int   depth;        /* how many quotes and list items hold it; 0 = of the note itself */
     int   line, span;   /* its first source line, from 1 (0: unknown), and how many it takes */
-    int   shown;        /* 0: a title underlined with --- or ===, drawn as text and a rule */
     char *title;        /* its text as drawn, "" when it has none */
     char *raw;          /* its text as typed, without the # marks */
     int   row, row_end; /* filled by render.c: its Doc line, and the line past the quote or
@@ -46,7 +45,7 @@ void heads_free(Head *h, int n);
 
 /* The index of the heading that ends the section of heading i, or n: the next one of its
  * level or above that stands outside whatever holds less than i. A heading in a quote or
- * a list is text of the section around it. Underlined titles count when `underlined`. */
-int heads_next(const Head *h, int n, int i, int underlined);
+ * a list is text of the section around it. */
+int heads_next(const Head *h, int n, int i);
 
 #endif /* GLANCE_SOURCE_H */

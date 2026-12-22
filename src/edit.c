@@ -129,7 +129,7 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     if (bad) m->why = "out of memory";
     int target = 0, tspan = 0, end = 0;    /* the section, in source lines from 0 */
     if (m->n == 1) {
-        int next = heads_next(in.head, in.nhead, t, 1);
+        int next = heads_next(in.head, in.nhead, t);
         target = in.head[t].line - 1; tspan = in.head[t].span;
         end = next < in.nhead ? in.head[next].line - 1 : INT_MAX;
         if (target < 0 || end < 0) { m->n = 0; m->why = "cannot tell which lines the section takes"; }
@@ -142,7 +142,7 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
     if (end > nline) end = nline;
 
     /* The line index before which the payload is inserted, and the body range
-     * that REPLACE drops. A setext heading occupies tspan (2) lines. */
+     * that REPLACE drops. A title underlined with === occupies tspan (2) lines. */
     int insert_at = (op == EDIT_INSERT) ? target + tspan
                   : (op == EDIT_BEFORE) ? target : end;           /* APPEND uses end */
     int drop_from = -1, drop_to = -1;

@@ -8,9 +8,9 @@
  *
  *   - tighten bold delimiters: "** word **" renders bold like "**word**"
  *     (CommonMark, and md4c, require the delimiter to hug the text);
- *   - neutralize stray setext: a lone "---"/"===" line under a paragraph stays
- *     a rule/paragraph instead of silently turning the text above into a
- *     heading. glance prefers explicit ATX (#) headings.
+ *   - neutralize stray setext: a lone "---" line under a paragraph stays a
+ *     rule instead of silently turning the text above into a heading. "===" does
+ *     make one: nobody types it by accident.
  *
  * Inline code spans and fenced code blocks are preserved verbatim. Returns a
  * newly malloc'd, NUL-terminated buffer (caller frees); *out_len gets its

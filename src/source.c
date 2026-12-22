@@ -70,9 +70,7 @@ typedef struct {
     Source *s;
     int   depth;                   /* open quotes and list items */
     int   level;                   /* inside a heading: its level */
-    int   para;                    /* inside a paragraph of the note itself */
-    int   closed;                  /* such a paragraph was the last block */
-    int   first, last;             /* lines of the first and last text of either, or -1 */
+    int   first, last;             /* lines of its first and last text, or -1 */
     int   seen, next;              /* the last line with text; the line below the last heading */
     char *t; size_t n, cap;        /* the text so far */
     int   bare;                    /* inside an image that has shown no text yet */
@@ -118,7 +116,7 @@ static char *trimmed(const char *s, size_t n) {
 
 /* List a heading on lines i..i+span-1 of the prepared text (i < 0: unknown), with the
  * collected text as its title and [raw, raw+rn) as typed. */
-static void add(Pass *p, int level, int i, int span, int shown, const char *raw, size_t rn) {
+static void add(Pass *p, int level, int i, int span, const char *raw, size_t rn) {
     Source *s = p->s;
     if (s->nhead == p->cap_heads) {
         int cap = p->cap_heads ? p->cap_heads * 2 : 16;
@@ -126,7 +124,7 @@ static void add(Pass *p, int level, int i, int span, int shown, const char *raw,
         if (!h) { p->bad = 1; return; }
         s->head = h; p->cap_heads = cap;
     }
-    Head h = { .level = level, .depth = p->depth, .line = i < 0 ? 0 : s->from[i], .shown = shown,
+    Head h = { .level = level, .depth = p->depth, .line = i < 0 ? 0 : s->from[i],
                .title = trimmed(p->t ? p->t : "", p->n), .raw = trimmed(raw, rn) };
     if (i >= 0) { h.span = s->from[i + span - 1] - h.line + 1; p->next = i + span; }
     if (!h.title || !h.raw) p->bad = 1;
@@ -140,49 +138,32 @@ static void end_heading(Pass *p) {
     const char *raw = "";
     size_t n = 0;
     int i = p->first;
-    if (p->depth) { add(p, p->level, i, 1, 1, p->t ? p->t : "", p->n); return; }
+    if (p->depth) { add(p, p->level, i, 1, p->t ? p->t : "", p->n); return; }
     if (i < 0) {
         i = p->next > p->seen ? p->next : p->seen + 1;
         while (i < s->nline && atx(s, i, &raw, &n) != p->level) i++;
     }
-    if (i < s->nline && atx(s, i, &raw, &n) == p->level) { add(p, p->level, i, 1, 1, raw, n); return; }
-    if (p->first < 0) { add(p, p->level, -1, 0, 1, "", 0); return; }
-    int u = p->last + 1;                              /* a title the fix-ups left underlined */
+    if (i < s->nline && atx(s, i, &raw, &n) == p->level) { add(p, p->level, i, 1, raw, n); return; }
+    if (p->first < 0) { add(p, p->level, -1, 0, "", 0); return; }
+    int u = p->last + 1;                              /* a title underlined with === */
     if (u >= s->nline || underline(s, u) != p->level) i = -1;
-    add(p, p->level, i, u - i + 1, 1, p->t ? p->t : "", p->n);
-}
-
-/* A block starts right after a paragraph: when the fix-ups moved a line of dashes or
- * equals signs off that paragraph, it is an underlined title. */
-static void end_paragraph(Pass *p, MD_BLOCKTYPE next) {
-    const Source *s = p->s;
-    int i = p->last;
-    size_t n = 1;
-    p->closed = 0;
-    if (i < 0 || (next != MD_BLOCK_HR && next != MD_BLOCK_P)) return;
-    while (i < s->nline && (line_at(s, i, &n, NULL), n)) i++;
-    if (i + 1 >= s->nline || s->from[i] != s->from[i + 1]) return;   /* no line put in between */
-    int level = underline(s, i + 1);
-    if (level) add(p, level, p->first, i + 2 - p->first, 0, p->t, p->n);
+    add(p, p->level, i, u - i + 1, p->t ? p->t : "", p->n);
 }
 
 /* md4c block callback: keep count of what holds the text. */
 static int enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     Pass *p = ud;
-    if (p->closed) end_paragraph(p, type);
     if (type == MD_BLOCK_QUOTE || type == MD_BLOCK_LI) p->depth++;
     if (type == MD_BLOCK_H) { p->level = (int)((MD_BLOCK_H_DETAIL *)detail)->level; collect(p); }
-    if (type == MD_BLOCK_P && !p->depth) { p->para = 1; collect(p); }
     return p->bad;
 }
 
-/* md4c block callback: the end of a heading, a paragraph or what holds them. */
+/* md4c block callback: the end of a heading or of what holds it. */
 static int leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     (void)detail;
     Pass *p = ud;
     if (type == MD_BLOCK_QUOTE || type == MD_BLOCK_LI) p->depth--;
     if (type == MD_BLOCK_H) { end_heading(p); p->level = 0; }
-    if (type == MD_BLOCK_P && p->para) { p->para = 0; p->closed = 1; }
     return p->bad;
 }
 
@@ -198,12 +179,12 @@ static int leave_span(MD_SPANTYPE type, void *detail, void *ud) {
     Pass *p = ud;
     if (type != MD_SPAN_IMG) return 0;
     const MD_ATTRIBUTE *src = &((MD_SPAN_IMG_DETAIL *)detail)->src;
-    if (p->bare && (p->level || p->para)) put_words(p, src->text, src->size);
+    if (p->bare && p->level) put_words(p, src->text, src->size);
     p->bare = 0;
     return p->bad;
 }
 
-/* md4c text callback: collect the text of a heading or paragraph, and where it is. */
+/* md4c text callback: collect the text of a heading, and where it is. */
 static int text(MD_TEXTTYPE type, const MD_CHAR *t, MD_SIZE size, void *ud) {
     Pass *p = ud;
     int line = size && type != MD_TEXT_BR && type != MD_TEXT_SOFTBR ? text_line(p->s, t) : -1;
@@ -212,7 +193,7 @@ static int text(MD_TEXTTYPE type, const MD_CHAR *t, MD_SIZE size, void *ud) {
         p->last = line;
         if (line > p->seen) p->seen = line;
     }
-    if (!p->level && !p->para) return 0;
+    if (!p->level) return 0;
     char dec[4];
     size_t got = type == MD_TEXT_ENTITY ? u8_entity(t, size, dec) : 0;
     p->bare = 0;
@@ -228,9 +209,9 @@ void heads_free(Head *h, int n) {
     free(h);
 }
 
-int heads_next(const Head *h, int n, int i, int underlined) {
+int heads_next(const Head *h, int n, int i) {
     int j = i + 1;
-    while (j < n && !(h[j].level <= h[i].level && h[j].depth <= h[i].depth && (h[j].shown || underlined))) j++;
+    while (j < n && !(h[j].level <= h[i].level && h[j].depth <= h[i].depth)) j++;
     return j;
 }
 

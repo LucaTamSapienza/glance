@@ -7,7 +7,7 @@
 
 ## 2026-12-22 — One reading of a note (`source.c`)
 
-Reader and export prepared the note each on their own, and `--edit` parsed the raw file a third time and matched the results by line, so `replace` deleted a quoted heading that `--section` had not shown. Now one module cleans, parses and lists the headings for all of them. A heading in a quote or a list item belongs to the section around it and cannot be edited by name. A title underlined with `---` or `===` still shows as text over a rule, but still bounds edits, so an edit never runs into it: whether it should be a heading everywhere is open.
+Reader and export prepared the note each on their own, and `--edit` parsed the raw file a third time and matched the results by line, so `replace` deleted a quoted heading that `--section` had not shown. Now one module cleans, parses and lists the headings for all of them. A heading in a quote or a list item belongs to the section around it and cannot be edited by name. A title underlined with `===` is a heading everywhere, as nobody types that by accident; `---` under text is only ever a rule, because people and agents use it as a separator (Luca, 2026-12-22).
 
 ## 2026-12-22 — A write never loses text silently
 
