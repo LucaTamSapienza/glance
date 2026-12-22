@@ -895,9 +895,10 @@ int agent_frontmatter(const char *file, const char *key, const char *value) {
     if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
 
     size_t out_len = 0;
-    char *out = edit_frontmatter(src, len, key, value, &out_len);
+    const char *why = "";
+    char *out = edit_frontmatter(src, len, key, value, &out_len, &why);
     free(src);
-    if (!out) { puts("{\"ok\":false,\"error\":\"out of memory\"}"); return 1; }
+    if (!out) { printf("{\"ok\":false,\"error\":\"%s\"}\n", why); return 1; }
 
     if (atomic_write(file, out, out_len) != 0) {
         puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;

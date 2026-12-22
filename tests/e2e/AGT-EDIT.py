@@ -131,6 +131,10 @@ def run(t):
         r = t.glance(cmd[0], raw, *cmd[1:], code=None)
         return raw.read_bytes(), r
 
+    nul = b"# A\n\nx\0y\n\n## B\n\nkeep\n\n## C\n\nc\n"
+    t.check("AGT-EDIT-17", after(nul, "--edit", "append", "B", "new")[0] == nul.replace(b"keep\n", b"keep\n\nnew\n")
+            and after(nul, "--set-frontmatter", "k", "v")[0] == b"---\nk: v\n---\n\n" + nul)
+
     # Each of these belongs to section A whole, whatever a line of it looks like alone.
     inside = ["| a | b |\n|---|---|\n| 1 | 2 |\n---", "> quote\n---", "- item\n  goes on\n---", "<div>\n## Not\n</div>",
               "- ```\n  ## Not\n  ```", "```x``` inline"]
@@ -148,3 +152,22 @@ def run(t):
     t.check("AGT-EDIT-19", exact == langs.replace(b"cpp", b"new")
             and all(b == langs and r.code == 1 and r.json()["error"] == "heading not found" for b, r in others)
             and after(langs, "--edit", "replace", "## C++", "new")[0] == exact)
+
+    crlf = b"## A\r\n\r\nx\r\n\r\n## B\r\n"
+    fm = b"---\r\ntitle: x\r\n---\r\n\r\nb\r\n"
+    t.check("AGT-EDIT-23", after(crlf, "--edit", "append", "A", "one\ntwo")[0] == b"## A\r\n\r\nx\r\n\r\none\r\ntwo\r\n\r\n## B\r\n"
+            and after(fm, "--set-frontmatter", "title", "y")[0] == fm.replace(b": x", b": y"))
+
+    block = "---\ntags:\n%s\ntitle: x\n---\n\nbody\n"
+    values = ["  - a\n  - b", "- a\n- b", "  one\n\n  two", "  [a,\n  b\n]"]
+    t.check("AGT-EDIT-24", all(after((block % v).encode(), "--set-frontmatter", "tags", "z")[0]
+                               == b"---\ntags: z\ntitle: x\n---\n\nbody\n" for v in values))
+
+    rules = b"---\n\nIntro text\n\n---\n\n# T\n"
+    bom = b"\xef\xbb\xbf---\ntitle: x\n---\n\n# T\n"
+    t.check("AGT-EDIT-25", after(rules, "--set-frontmatter", "k", "v")[0] == b"---\nk: v\n---\n\n" + rules
+            and after(bom, "--set-frontmatter", "k", "v")[0] == bom.replace(b"x\n", b"x\nk: v\n"))
+
+    bad = [after(b"# T\n", "--set-frontmatter", k, "v") for k in ("", "# k", "- k", "a: b")]
+    t.check("AGT-EDIT-26", all(b == b"# T\n" and r.code == 1 and "key" in r.json()["error"] for b, r in bad)
+            and "single line" in after(b"# T\n", "--set-frontmatter", "k", "a\nb")[1].json()["error"])

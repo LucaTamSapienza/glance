@@ -35,8 +35,10 @@ char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, c
 
 /* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
- * at the top. Returns a malloc'd new document of *out_len bytes (caller frees), or NULL on OOM. */
+ * at the top. The old value goes whole, the lines it continues on included. Returns a
+ * malloc'd new document of *out_len bytes (caller frees), or NULL with the reason, a
+ * key or value YAML cannot hold on one line or OOM, in *why. */
 char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
-                       size_t *out_len);
+                       size_t *out_len, const char **why);
 
 #endif /* GLANCE_EDIT_H */

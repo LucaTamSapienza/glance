@@ -306,6 +306,32 @@ static int is_fm_fence(const char *s, size_t clen) {
     return 1;
 }
 
+/* Can the lines between two fences be YAML: every one blank, a comment, a `key:` or
+ * something belonging to one? Text between two rules is not frontmatter. */
+static int fm_block(const char *src, const Ln *L, int close) {
+    for (int i = 1; i < close; i++) {
+        const char *s = src + L[i].off;
+        size_t n = L[i].clen, k = 0;
+        if (blank_src(s, n) || strchr(" \t#-]}", s[0])) continue;
+        while (k < n && !(s[k] == ':' && (k + 1 == n || s[k+1] == ' ' || s[k+1] == '\t'))) k++;
+        if (k == n) return 0;
+    }
+    return 1;
+}
+
+/* The line after the value of the key on line i: the value may go on in indented
+ * lines, in a list or a closing bracket at the margin, and over blank lines in it. */
+static int fm_value_end(const char *src, const Ln *L, int i, int close) {
+    int end = i + 1;
+    for (int k = i + 1; k < close; k++) {
+        const char *s = src + L[k].off;
+        if (blank_src(s, L[k].clen)) continue;
+        if (!strchr(" \t-]}", s[0])) break;
+        end = k + 1;
+    }
+    return end;
+}
+
 /* Write a "key: value\n" frontmatter line into b, double-quoting the value when
  * it would otherwise be misparsed as YAML (a colon, a '#', leading/trailing
  * space, empty, or a leading indicator character). Returns 0 / -1. The value is
@@ -319,42 +345,46 @@ static int fm_pair(Buf *b, const char *key, const char *value) {
         size_t n = strlen(value);
         if (value[0] == ' ' || value[n-1] == ' ' || strchr("[]{}&*!|>'%@`,?-", value[0])) quote = 1;
     }
-    if (!quote) return buf_str(b, value) || buf_str(b, "\n");
+    if (!quote) return buf_str(b, value) || buf_str(b, b->eol);
     if (buf_str(b, "\"")) return -1;
     for (const char *p = value; *p; p++) {
         if ((*p == '"' || *p == '\\') && buf_add(b, "\\", 1)) return -1;
         if (buf_add(b, p, 1)) return -1;
     }
-    return buf_str(b, "\"\n");
+    return buf_str(b, "\"") || buf_str(b, b->eol);
 }
 
 char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
-                       size_t *out_len) {
-    if (!key || strchr(key, '\n') || strchr(key, '\r') || strchr(key, ':'))
-        return NULL;                       /* a key can't contain a newline or ':' */
-    if (!value || strchr(value, '\n') || strchr(value, '\r'))
-        return NULL;                       /* a newline in the value would corrupt YAML */
+                       size_t *out_len, const char **why) {
+    *why = "the key is not a plain YAML key";
+    if (!key || !*key || strpbrk(key, "\n\r:") || strchr(" \t#-?[]{},&*!|>%@`", key[0]) || strstr(key, " #"))
+        return NULL;
+    *why = "the value must be a single line";  /* a newline would corrupt the YAML */
+    if (!value || strpbrk(value, "\n\r")) return NULL;
+    *why = "out of memory";
 
     int nline;
+    size_t bom = len >= 3 && !memcmp(src, "\xEF\xBB\xBF", 3) ? 3 : 0;   /* stays the first bytes */
+    src += bom; len -= bom;
     Ln *L = split_lines(src, len, &nline);
     if (!L) return NULL;
 
     /* A frontmatter block exists if line 0 is "---" and a later "---" closes it. */
-    int has_fm = (nline > 0 && is_fm_fence(src + L[0].off, L[0].clen));
     int close = -1;
-    if (has_fm)
+    if (nline > 0 && is_fm_fence(src + L[0].off, L[0].clen))
         for (int i = 1; i < nline; i++)
             if (is_fm_fence(src + L[i].off, L[i].clen)) { close = i; break; }
-    if (has_fm && close < 0) has_fm = 0;   /* unterminated: treat as none */
+    int has_fm = close > 0 && fm_block(src, L, close);
 
     size_t klen = strlen(key);
-    Buf b = {0};
+    Buf b = { .eol = doc_eol(src, len) };
     int ok = 0;
+    if (bom && buf_str(&b, "\xEF\xBB\xBF")) goto done;
 
     if (!has_fm) {
         /* Prepend a fresh block. */
-        if (buf_str(&b, "---\n") || fm_pair(&b, key, value) ||
-            buf_str(&b, "---\n\n") || buf_add(&b, src, len)) goto done;
+        if (buf_str(&b, "---") || buf_str(&b, b.eol) || fm_pair(&b, key, value) ||
+            buf_str(&b, "---") || buf_str(&b, b.eol) || buf_str(&b, b.eol) || buf_add(&b, src, len)) goto done;
         ok = 1; goto done;
     }
 
@@ -373,6 +403,7 @@ char *edit_frontmatter(const char *src, size_t len, const char *key, const char 
         if (is_key) {
             if (fm_pair(&b, key, value)) goto done;
             replaced = 1;
+            i = fm_value_end(src, L, i, close) - 1;    /* the old value goes whole */
         } else {
             if (buf_add(&b, src + L[i].off, L[i].full)) goto done;
         }
@@ -381,7 +412,6 @@ char *edit_frontmatter(const char *src, size_t len, const char *key, const char 
 done:
     free(L);
     if (!ok) { free(b.p); return NULL; }
-    if (!b.p) b.p = calloc(1, 1);
     *out_len = b.len;
     return b.p;
 }
