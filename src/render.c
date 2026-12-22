@@ -82,7 +82,7 @@ typedef struct {
     char *cur_link;        /* href of the enclosing link span, or NULL */
 
     /* block context */
-    int     in_code;
+    int     in_code, in_html;
     char   *code_buf; size_t code_len, code_cap;
     int     code_lang;     /* hl_lang() id for the current fence, or -1 */
     HLState hl;            /* multi-line highlighter state within the fence */
@@ -268,13 +268,13 @@ static void word_run(R *r, const char *text, size_t len, Style st) {
 static void feed_text(R *r, const char *s, size_t n) {
     size_t i = 0;
     while (i < n) {
-        if (s[i] == ' ' || s[i] == '\t') {
+        if (strchr(" \t\r\n", s[i])) {       /* a line break too: raw HTML may hold one */
             flush_word(r);
-            while (i < n && (s[i] == ' ' || s[i] == '\t')) i++;
+            i++;
             continue;
         }
         size_t start = i;
-        while (i < n && s[i] != ' ' && s[i] != '\t') i++;
+        while (i < n && !strchr(" \t\r\n", s[i])) i++;
         word_run(r, s + start, i - start, r->cur);
     }
 }
@@ -608,6 +608,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             line_commit(r);
             break;
         }
+        case MD_BLOCK_HTML: r->in_html = 1; break;
         case MD_BLOCK_CODE: {
             MD_BLOCK_CODE_DETAIL *d = detail;
             r->in_code = 1; r->code_len = 0;
@@ -689,6 +690,12 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             if (r->line_has) line_commit(r);
             break;
         case MD_BLOCK_HR: break;
+        case MD_BLOCK_HTML:
+            flush_word(r);
+            if (r->line_has) line_commit(r);
+            line_commit(r);            /* blank line after the HTML */
+            r->in_html = 0;
+            break;
         case MD_BLOCK_CODE: {
             size_t n = r->code_len;
             const char *b = r->code_buf ? r->code_buf : "";
@@ -780,10 +787,21 @@ static int cb_leave_span(MD_SPANTYPE type, void *detail, void *ud) {
     return 0;
 }
 
+/* Raw HTML as written, muted: glance lays out no HTML, and hiding it would lose words
+ * (`<name>`, the text of a <div>). In an HTML block each source line keeps its own. */
+static void html_text(R *r, const char *s, size_t n) {
+    style_push(r);
+    r->cur.has_fg = 1; r->cur.fg = quote_fg(r->theme); r->cur.dim = 1;
+    if (r->in_cell) cell_push(r, s, n, r->cur);
+    else if (r->in_html && n == 1 && *s == '\n') { flush_word(r); line_commit(r); }
+    else { li_marker(r); feed_text(r, s, n); }
+    style_pop(r);
+}
+
 /* Handle a run of text: buffer code, wrap normal text, or break lines. */
 static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud) {
     R *r = ud;
-    if (type == MD_TEXT_NORMAL || type == MD_TEXT_CODE || type == MD_TEXT_ENTITY) {   /* source-backed text */
+    if (type != MD_TEXT_BR && type != MD_TEXT_SOFTBR) {   /* source-backed text */
         int sl = src_line_at(r, text);
         if (sl) {
             r->cur_src = sl;
@@ -806,6 +824,7 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
             if (r->in_cell) cell_push(r, text, size, r->cur);
             else { li_marker(r); feed_text(r, text, size); }
             break;
+        case MD_TEXT_HTML: html_text(r, text, size); break;
         case MD_TEXT_BR:
         case MD_TEXT_SOFTBR:
             if (r->in_cell) cell_push(r, " ", 1, r->cur);   /* cells don't wrap */

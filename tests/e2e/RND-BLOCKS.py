@@ -93,3 +93,8 @@ def run(t):
     bare = [l.strip() for l in plain(t.render("-w", 40, stdin="1. one\n2.\n3. ```\n   code\n   ```\n4. four\n").out).split("\n")]
     t.check("RND-BLOCKS-16", all(seen[k] == ["• alpha", want, "• gamma"] for k, want in under.items())
             and [l for l in bare if l] == ["1. one", "2.", "3.", "code", "4. four"], (seen, bare))
+
+    tags = t.render("-w", 60, stdin="run <name> now a<br>b\n\n<div>\nkept words\n</div>\n\n| <id> |\n|---|\n| x |\n\nend\n").out
+    tl = [l.strip(" │") for l in plain(tags).split("\n") if l.strip()]
+    t.check("RND-BLOCKS-17", tl[:4] == ["run <name> now a<br>b", "<div>", "kept words", "</div>"] and "<id>" in tl
+            and tl[-1] == "end" and "2" in style_of(tags, "<name>").split(";"), tl)
