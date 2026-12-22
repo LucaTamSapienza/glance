@@ -11,6 +11,10 @@
 CC      ?= cc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  += $(shell pkg-config --cflags md4c notcurses)
+# glibc hides POSIX behind -std=c11, and an undeclared strdup returns a cut pointer.
+ifeq ($(shell uname -s),Linux)
+CFLAGS  += -D_GNU_SOURCE
+endif
 
 MD4C_LIBS := $(shell pkg-config --libs md4c)
 NC_LIBS   := $(shell pkg-config --libs notcurses)
@@ -107,7 +111,8 @@ SANDIR := build/san
 SANITIZE := $(shell sh tests/e2e/sanitizers.sh "$(CC)")
 SANFLAGS := -g -fno-omit-frame-pointer -fsanitize=$(SANITIZE) -fno-sanitize-recover=undefined
 TEST_BINS := $(SANDIR)/glance $(SANDIR)/glance-render
-TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)"
+# notcurses installs its own signal stack, and ASan aborts when it unmaps "its" one.
+TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)" ASAN_OPTIONS=use_sigaltstack=0
 
 # Rewritten only when the compiler, its flags or the link libraries change, so a different probe
 # result or CFLAGS rebuilds both sanitizer binaries instead of reusing stale ones.

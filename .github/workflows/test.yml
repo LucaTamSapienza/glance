@@ -16,3 +16,16 @@ jobs:
         run: brew install md4c notcurses
       - name: Gate (build, tests, sanitizers, lints)
         run: make check
+
+  linux:                 # AddressSanitizer runs here; on macOS it cannot start
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libmd4c-dev libnotcurses-dev libncurses-dev pkg-config
+      - name: Build
+        run: make
+      - name: End-to-end scenarios
+        run: make test
+      - name: The same on sanitizer builds
+        run: make test SAN=1

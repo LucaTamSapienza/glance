@@ -38,14 +38,21 @@ static int whole_keys(const char *b, int n) {
 /* Forward one chunk from the terminal to notcurses; -1 when the terminal is gone. A key
  * cut by the end of the chunk waits for the next one: half an arrow key reads as Esc. */
 static int forward(Feed *f) {
-    char buf[FEED_CHUNK];
+    char buf[FEED_CHUNK + 4];
     memcpy(buf, f->held, (size_t)f->nheld);
-    ssize_t got = read(f->tty, buf + f->nheld, sizeof buf - (size_t)f->nheld);
+    ssize_t got = read(f->tty, buf + f->nheld, FEED_CHUNK - (size_t)f->nheld);
     if (got < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
     if (got <= 0) return -1;
     int n = f->nheld + (int)got, now = whole_keys(buf, n);
     struct pollfd more = { .fd = f->tty, .events = POLLIN };
-    if (now < n && poll(&more, 1, 0) <= 0) now = n;      /* nothing follows: a real Esc */
+    if (now < n && poll(&more, 1, 0) <= 0) {             /* nothing follows: a real Esc */
+        if (n - now == 1 && buf[now] == 0x1b) {
+            /* spelled out, because notcurses 3.0.7 sits on a lone Esc until the next key */
+            memcpy(buf + now, "\x1b[27u", 5);
+            n += 4;
+        }
+        now = n;
+    }
     f->nheld = n - now;
     memcpy(f->held, buf + now, (size_t)f->nheld);
     for (int off = 0; off < now; ) {

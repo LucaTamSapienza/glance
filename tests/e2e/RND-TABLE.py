@@ -66,7 +66,7 @@ def run(t):
             and all(row == stops[0] for row in stops) and len(stops[0]) == 4)
 
     names = ["c%d" % i for i in range(60)]
-    many = plain(t.render("-w", 80, stdin="|%s|\n|%s\n|%s|\n" % ("|".join(names), "-|" * 60, "|".join(names))).out).split("\n")
+    many = plain(t.render("-w", 80, stdin="|%s|\n|%s\n|%s|\n" % ("|".join(names), "---|" * 60, "|".join(names))).out).split("\n")
     deep = plain(t.render("-w", 80, stdin="| a | b |\n|--:|---|\n| %s | x |\n| y | z |\n" % ("w" * 600)).out).split("\n")[:6]
     t.check("RND-TABLE-8", [c.strip() for c in many[1].strip("│").split("│")] == names == [c.strip() for c in many[3].strip("│").split("│")]
             and len({len(l) for l in deep}) == 1, [len(l) for l in deep])

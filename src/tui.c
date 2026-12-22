@@ -225,8 +225,8 @@ static int kbd_enhanced(void) {
  * land a few milliseconds after notcurses initialises. If they reach the input
  * loop they are misread as a burst of keystrokes — e.g. the ':' in an
  * "rgb:ffff/d7d7/8787" report opens the command line and the rest fills it. A
- * brief drain at startup keeps the first frame clean; the user has not typed
- * anything yet, so no real key is lost. */
+ * brief drain before the first frame swallows them; nobody types at a note that
+ * is not on the screen yet, so no real key is lost. */
 static void drain_startup_responses(struct notcurses *nc) {
     struct timespec deadline;
     if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return;
@@ -2270,8 +2270,8 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
       } }
 
     if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
+    drain_startup_responses(a.nc);   /* before the first frame: once it shows, keys count */
     redraw(&a);
-    drain_startup_responses(a.nc);   /* discard stray terminal query replies */
     feed_throttle(&a.feed);
 
     int running = 1, stale = 0;              /* stale: the screen lags behind the state */

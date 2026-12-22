@@ -85,12 +85,14 @@ class Tui:
 
     def keys(self, *steps):
         """Send drive.py steps (`j`, `<esc>`, `:w<enter>`) one after the other. After an
-        Escape wait until glance has read it: glued to the next key it would mean Alt."""
+        Escape wait until glance has read it and seen nothing follow: glued to the next
+        key it would mean Alt."""
         for step in steps:
             for data in drive.encode(step):
                 self.s.send(data)
                 if data == b"\x1b":
                     self.taken()
+                    self.pump(0.005)
         return self
 
     def taken(self):

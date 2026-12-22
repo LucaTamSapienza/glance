@@ -1,5 +1,7 @@
 /* preview_linux.c — a read-only GTK4/WebKitGTK window around the shared HTML renderer. */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include <gtk/gtk.h>
 #include <webkit/webkit.h>
 #include <errno.h>

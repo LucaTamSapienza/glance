@@ -145,7 +145,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
 
     free(last);
 
-    qsort(out->v, (size_t)out->n, sizeof *out->v, note_cmp);
+    if (out->n) qsort(out->v, (size_t)out->n, sizeof *out->v, note_cmp);
     graph_free(&g);
     return 0;
 }
