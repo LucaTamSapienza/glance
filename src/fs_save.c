@@ -119,13 +119,14 @@ static int lock_note(const char *path, int wait, char **real, int *made) {
         struct stat locked, now;
         free(*real);
         if (!(*real = note_real(path))) return -1;     /* again each time: a link may have moved */
-        int fd = open(*real, O_RDONLY | O_CLOEXEC);
+        int fd = open(*real, O_RDONLY | O_CLOEXEC | O_NONBLOCK);     /* a pipe would block here */
         if (fd < 0 && errno == ENOENT && made) {
             fd = open(*real, O_RDONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
             if (fd < 0 && errno == EEXIST) continue;
             if (fd >= 0) fstat(fd, &mine);
         }
         if (fd < 0) return -1;
+        if (fstat(fd, &locked) != 0 || !S_ISREG(locked.st_mode)) { close(fd); errno = EINVAL; return -1; }
         if (flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0) {
             int err = errno;
             int none = err == ENOTSUP || err == EOPNOTSUPP || err == ENOLCK || err == EINVAL;
@@ -139,7 +140,9 @@ static int lock_note(const char *path, int wait, char **real, int *made) {
         }
         /* Saving swaps in a new file, so a lock on one that is no longer at the path is
          * worth nothing and is taken again. */
-        if (fstat(fd, &locked) == 0 && stat(path, &now) == 0 &&
+        int there = stat(path, &now) == 0, err = errno;
+        if (!there && err != ENOENT) { close(fd); errno = err; return -1; }   /* note.md/ is no file */
+        if (there && fstat(fd, &locked) == 0 &&
             locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) {
             if (made) *made = mine.st_ino == locked.st_ino && mine.st_dev == locked.st_dev;
             return fd;

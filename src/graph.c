@@ -76,6 +76,7 @@ void graph_build(const char *root, Graph *g) {
     vault_scan(root, &f);
     g->node = f.v;                                 /* the graph owns the names now */
     g->nn = f.n;
+    g->cut = f.cut;
     g->root = realpath(root, NULL);
     g->first = malloc(sizeof(int) * (size_t)(f.n ? f.n : 1));
     g->next  = malloc(sizeof(int) * (size_t)(f.n ? f.n : 1));
@@ -87,7 +88,7 @@ void graph_build(const char *root, Graph *g) {
         g->first[b] = i;
     }
 
-    for (int i = 0; i < g->nn; i++) {
+    for (int i = 0; i < g->nn && !g->cut; i++) {
         size_t len;
         char *src = vault_read(root, g->node[i], &len);
         if (!src) continue;

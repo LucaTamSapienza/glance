@@ -2,7 +2,7 @@
 #include "mcp.h"
 #include "json.h"
 #include "agent.h"
-#include "fs_save.h"
+#include "fence.h"
 #include "util.h"
 #include "vault.h"
 
@@ -91,43 +91,18 @@ static char *cap_end(int saved, FILE *tmp) {
 
 /* ---- the folder the tools keep to ------------------------------------------ */
 
-static char *g_root;              /* its real path, for messages */
-static struct stat g_root_id;     /* folders are told apart by identity, not by spelling */
-
-/* Whether `path`, with its links followed, is the folder served or lies in it. For one that
- * does not exist its nearest folder that does decides; one that cannot be resolved is out. */
-static int inside(const char *path) {
-    char at[PATH_MAX];
-    if ((size_t)snprintf(at, sizeof at, "%s", path) >= sizeof at || !*path) return 0;
-    char *real;
-    while (!(real = note_real(at)) && errno == ENOENT) {
-        char *slash = strrchr(at, '/');
-        if (!strcmp(at, ".")) return 0;            /* the folder served is gone */
-        if (slash && slash != at) *slash = '\0';
-        else snprintf(at, sizeof at, "%s", slash ? "/" : ".");
-    }
-    int in = 0;
-    struct stat st;
-    for (char *slash = real; slash && !in; ) {
-        in = stat(*real ? real : "/", &st) == 0 && st.st_ino == g_root_id.st_ino && st.st_dev == g_root_id.st_dev;
-        if ((slash = strrchr(real, '/'))) *slash = '\0';
-    }
-    free(real);
-    return in;
-}
-
 /* Whether what a tool would touch lies in the folder served: its `file`, its `dir`, and for
  * vault_seed the memory/ it would write at the root of the repository around `dir`. */
 static int args_inside(const char *tool, const Json *args) {
     const char *dir = json_str_or(json_get(args, "dir"), "."), *file = json_str_or(json_get(args, "file"), NULL);
-    if (!inside(dir) || (file && !inside(file))) return 0;
+    if (!fence_allows(dir) || (file && !fence_allows(file))) return 0;
     char probe[PATH_MAX + 3], root[PATH_MAX], memory[PATH_MAX + 8], *real = realpath(dir, NULL);
     if (strcmp(tool, "vault_seed") || !real) { free(real); return 1; }
     snprintf(probe, sizeof probe, "%s/.", real);
     free(real);
     vault_root(probe, root, sizeof root);
     snprintf(memory, sizeof memory, "%s/memory", root);
-    return inside(root) && inside(memory);
+    return fence_allows(root) && fence_allows(memory);
 }
 
 /* ---- tools ---------------------------------------------------------------- */
@@ -250,7 +225,17 @@ static void handle_initialize(const Json *id, const Json *params) {
     fputs("\"result\":{\"protocolVersion\":", stdout);
     emit_jstr(proto);
     fputs(",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"" MCP_NAME
-          "\",\"version\":\"" MCP_VERSION "\"}}}\n", stdout);
+          "\",\"version\":\"" MCP_VERSION "\"},\"instructions\":", stdout);
+    char *say = NULL;
+    size_t n = 0;
+    FILE *f = open_memstream(&say, &n);
+    if (f) {
+        fprintf(f, "The tools reach only what is in %s. Relative paths start there: dir \".\" is all of it.", fence_root());
+        fclose(f);
+    }
+    emit_jstr(say ? say : "");
+    free(say);
+    fputs("}}\n", stdout);
     fflush(stdout);
 }
 
@@ -319,7 +304,7 @@ static void handle_tools_call(const Json *id, const Json *params) {
     if (check_args(TOOLS[t].schema, args, err, sizeof err) != 0) printf("{\"ok\":false,\"error\":\"%s\"}", err);
     else if (!args_inside(name, args)) {
         printf("{\"ok\":false,\"error\":\"outside the folder this server keeps to\",\"root\":");
-        emit_jstr(g_root);
+        emit_jstr(fence_root());
         putchar('}');
     }
     else failed = run_tool(name, args) == 1;
@@ -353,7 +338,7 @@ static void handle(const Json *msg) {
 }
 
 int mcp_serve(const char *root) {
-    if ((root && chdir(root) != 0) || stat(".", &g_root_id) != 0 || !(g_root = realpath(".", NULL))) {
+    if ((root && chdir(root) != 0) || fence_set(".") != 0) {
         fprintf(stderr, "glance mcp: cannot serve %s: %s\n", root ? root : "this folder", strerror(errno));
         return 2;
     }
@@ -369,6 +354,5 @@ int mcp_serve(const char *root) {
         json_free(msg);
     }
     free(line);
-    free(g_root);
     return 0;
 }

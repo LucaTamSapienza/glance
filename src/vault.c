@@ -231,22 +231,28 @@ static void vfiles_push(VFiles *f, const char *rel) {
     if (dup) f->v[f->n++] = dup;                  /* drop on OOM, never store NULL */
 }
 
-#define VAULT_MAX_DEPTH 64    /* deep enough for any real notes tree */
+#define VAULT_MAX_DEPTH 64          /* deep enough for any real notes tree */
+#define VAULT_MAX_NOTES 100000
+#define VAULT_MAX_SEEN  1000000     /* a home folder or a whole disk: minutes of reading */
 
 /* Recurse into root/rel, appending the .md files found (relative to root).
  * Uses lstat and skips symlinks, so a symlink cycle (e.g. loop -> ..) cannot
  * drive infinite recursion; an explicit depth cap bounds a genuinely deep real
  * tree, keeping the scan crash-free on arbitrary/hostile directories. */
 static void scan_rec(const char *root, const char *rel, VFiles *out, int depth) {
-    if (out->n > 100000 || depth > VAULT_MAX_DEPTH) return;   /* runaway guards */
+    if (depth > VAULT_MAX_DEPTH) return;
     char dir[4096];
     if (rel[0]) snprintf(dir, sizeof dir, "%s/%s", root, rel);
     else        snprintf(dir, sizeof dir, "%s", root);
     DIR *dp = opendir(dir);
     if (!dp) return;
     struct dirent *e;
-    while ((e = readdir(dp))) {
+    while (!out->cut && (e = readdir(dp))) {
+        if (++out->seen > VAULT_MAX_SEEN || out->n >= VAULT_MAX_NOTES) out->cut = 1;
         if (e->d_name[0] == '.') continue;       /* skip ., .., and hidden */
+        size_t l = strlen(e->d_name);
+        int note = l > 3 && strcasecmp(e->d_name + l - 3, ".md") == 0;
+        if (e->d_type != DT_DIR && e->d_type != DT_UNKNOWN && !note) continue;
         char childrel[4096], childpath[8192];
         if (rel[0]) snprintf(childrel, sizeof childrel, "%s/%s", rel, e->d_name);
         else        snprintf(childrel, sizeof childrel, "%s", e->d_name);
@@ -255,17 +261,16 @@ static void scan_rec(const char *root, const char *rel, VFiles *out, int depth) 
         if (lstat(childpath, &st) != 0) continue; /* lstat: a symlink is S_ISLNK */
         if (S_ISDIR(st.st_mode)) {
             scan_rec(root, childrel, out, depth + 1);
-        } else if (S_ISREG(st.st_mode)) {
-            size_t l = strlen(e->d_name);
-            if (l > 3 && strcasecmp(e->d_name + l - 3, ".md") == 0)
-                vfiles_push(out, childrel);
+        } else if (note && S_ISREG(st.st_mode)) {
+            vfiles_push(out, childrel);
         }
     }
     closedir(dp);
 }
 
 void vault_scan(const char *root, VFiles *out) {
-    out->n = 0;
+    out->n = out->cut = 0;
+    out->seen = 0;
     scan_rec(root, "", out, 0);
 }
 

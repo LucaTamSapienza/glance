@@ -38,3 +38,5 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-20  Inside `DIR` every path works as before and a relative one starts there; without `--root` the folder is the one glance was started in.
 - AGT-MCP-21  `vault_seed` writes nothing when the repository around it starts above `DIR` or its `memory/` leads out. ("treat the other end as hostile")
 - AGT-MCP-22  A `--root` that is not a folder, or an argument `glance mcp` does not know, ends it with status 2 and a message before it serves anything.
+- AGT-MCP-23  With `--root` the doctor does not tell whether a file a link names outside `DIR` exists, while a missing one inside is still reported. ("treat the other end as hostile")
+- AGT-MCP-24  `initialize` tells the client which folder the tools reach.

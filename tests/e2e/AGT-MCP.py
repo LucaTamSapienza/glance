@@ -175,3 +175,10 @@ def run(t):
 
     bad = [t.glance("mcp", *args, code=None) for args in (["--root", gone], ["--root", str(note)], ["--root"], ["--rot", vault], [vault])]
     t.check("AGT-MCP-22", all(r.code == 2 and not r.out and "glance mcp" in r.err for r in bad))
+
+    links = "[a](../private/s.md) ![b](../private/s.md) [c](../private/none.md) ![[../private/none.png]] ![[../private/s.md]] [d](door/s.md) [e](door/none.md)"
+    t.note("kept/links.md", "# Links\n\n%s [in](in.md) [gone](nothing.md)\n" % links)
+    report = json.loads(answers(call(1, "vault_doctor", dir="."), root=kept)[1][1])
+    t.check("AGT-MCP-23", [n["dangling"] for n in report["notes"] if n["note"] == "links.md"] == [["nothing.md"]], report)
+    replies, _ = t.mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, root=kept)
+    t.check("AGT-MCP-24", str(kept) in replies[0]["result"]["instructions"])

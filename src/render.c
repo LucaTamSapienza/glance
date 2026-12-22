@@ -488,6 +488,7 @@ static void li_marker(R *r) {
  * about twice as tall as wide, so a square image needs roughly half as many
  * rows as columns). Falls back to a default when the file can't be measured. */
 static int image_rows(R *r, const char *src) {
+    if (r->width >= RENDER_TEXT_WIDTH) return 0;
     char *path = path_resolve(r->basedir, src);
     int rows = IMG_ROWS, iw, ih;
     if (path && img_pixel_size(path, &iw, &ih) && iw > 0 && ih > 0) {

@@ -1,5 +1,6 @@
 /* doctor.c — vault hygiene facts (see doctor.h). */
 #include "doctor.h"
+#include "fence.h"
 #include "vault.h"
 #include "graph.h"
 #include "util.h"
@@ -53,10 +54,10 @@ static int target_resolves(const char *root, const Graph *g, int from, const cha
         const char *c = pass ? decoded : clean;
         if (slash) {                     /* relative to the note's directory */
             snprintf(path, sizeof path, "%s/%.*s/%s", root, (int)(slash - note), note, c);
-            if (stat(path, &st) == 0) return 1;
+            if (!fence_allows(path) || stat(path, &st) == 0) return 1;   /* outside: not ours to tell */
         }
         snprintf(path, sizeof path, "%s/%s", root, c);   /* or to the root */
-        if (stat(path, &st) == 0) return 1;
+        if (!fence_allows(path) || stat(path, &st) == 0) return 1;
     }
     return 0;
 }
@@ -88,6 +89,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
      * so inbound/outbound counts fall straight out of it. */
     Graph g;
     graph_build(root, &g);
+    if (g.cut) { graph_free(&g); return 2; }
     if (g.nn == 0) { graph_free(&g); return 0; }
 
     out->v = calloc((size_t)g.nn, sizeof *out->v);

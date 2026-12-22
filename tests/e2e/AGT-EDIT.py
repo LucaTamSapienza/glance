@@ -1,4 +1,5 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import time
 import os
 from concurrent.futures import ThreadPoolExecutor
 
@@ -225,3 +226,10 @@ def run(t):
         named.append(got == ("# Parent\n\nold\n\n" + head + "new\n\n" + last).encode())
     t.check("AGT-EDIT-31", all(kept), kept)
     t.check("AGT-EDIT-32", all(named), named)
+
+    slash = t.note("slash.md", "# A\n\nx\n")
+    os.mkfifo(t.dir / "pipe.md")
+    late, paths = time.time() + 5, ("%s/" % slash, t.dir / "pipe.md", "%s/" % (t.dir / "pipe.md"))
+    got = [t.glance(*a, code=None) for p in paths for a in (("--edit", p, "append", "A", "y"), ("--set-frontmatter", p, "k", "v"))]
+    t.check("AGT-EDIT-33", time.time() < late and slash.read() == "# A\n\nx\n"
+            and all(r.code == 1 and r.json()["error"] == "cannot read file" for r in got))
