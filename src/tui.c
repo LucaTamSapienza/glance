@@ -1408,22 +1408,30 @@ static int run_command(App *a) {
     return ret;
 }
 
+/* Edit the text of a prompt: a character is added, Backspace takes the last one away.
+ * Returns 1 if the text changed, 0 if not, -1 for a Backspace in an empty prompt. */
+static int prompt_key(char *buf, int *len, size_t cap, uint32_t id, const ncinput *ni) {
+    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
+        if (*len == 0) return -1;
+        do --*len; while (*len > 0 && u8_cont((unsigned char)buf[*len]));
+        buf[*len] = '\0';
+        return 1;
+    }
+    uint32_t cp = NI_EFF0(ni);
+    if (ncinput_ctrl_p(ni) || id > 0x10FFFF || cp < 0x20 || cp > 0x10FFFF) return 0;   /* not text: an arrow, a click */
+    char ch[8];
+    int k = u8_encode(cp, ch);
+    if (*len + k >= (int)cap) return 0;
+    memcpy(buf + *len, ch, (size_t)k);
+    buf[*len += k] = '\0';
+    return 1;
+}
+
 /* Edit the ':' command line: type, backspace, Enter to run, Esc to cancel. */
 static int handle_command(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) { a->cmdmode = 0; a->cmdbuf[0] = '\0'; a->cmdlen = 0; return 1; }
     if (id == NCKEY_ENTER || id == '\r' || id == '\n') return run_command(a);
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->cmdlen > 0) a->cmdbuf[--a->cmdlen] = '\0';
-        else a->cmdmode = 0;            /* backspace past ':' exits command mode */
-        return 1;
-    }
-    /* command text is ASCII (q, w, ...); take the effective codepoint */
-    uint32_t cp = NI_EFF0(ni) ? NI_EFF0(ni) : id;
-    if (!ncinput_ctrl_p(ni) && cp >= 0x20 && cp < 0x7f &&
-        a->cmdlen < (int)sizeof(a->cmdbuf) - 1) {
-        a->cmdbuf[a->cmdlen++] = (char)cp;
-        a->cmdbuf[a->cmdlen] = '\0';
-    }
+    if (prompt_key(a->cmdbuf, &a->cmdlen, sizeof a->cmdbuf, id, ni) < 0) a->cmdmode = 0;
     return 1;
 }
 
@@ -1456,20 +1464,9 @@ static void clear_search(App *a) {
 
 /* Edit the '/' search prompt: type, backspace, Enter to run, Esc to cancel. */
 static int handle_search(App *a, uint32_t id, const ncinput *ni) {
-    if (id == NCKEY_ESC) { a->searchmode = 0; a->searchbuf[0] = '\0'; a->searchlen = 0; return 1; }
+    if (id == NCKEY_ESC) { a->searchmode = 0; clear_search(a); return 1; }
     if (id == NCKEY_ENTER || id == '\r' || id == '\n') { run_search(a); return 1; }
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->searchlen > 0) a->searchbuf[--a->searchlen] = '\0';
-        else a->searchmode = 0;
-        return 1;
-    }
-    if (!ncinput_ctrl_p(ni) && NI_EFF0(ni) >= 0x20) {
-        char buf[8]; int k = u8_encode(NI_EFF0(ni), buf);
-        if (a->searchlen + k < (int)sizeof(a->searchbuf) - 1) {
-            memcpy(a->searchbuf + a->searchlen, buf, k);
-            a->searchlen += k; a->searchbuf[a->searchlen] = '\0';
-        }
-    }
+    if (prompt_key(a->searchbuf, &a->searchlen, sizeof a->searchbuf, id, ni) < 0) { a->searchmode = 0; clear_search(a); }
     return 1;
 }
 
@@ -1807,20 +1804,9 @@ static int handle_fuzzy(App *a, uint32_t id, const ncinput *ni) {
         navigate_to(a, full);
         return 1;
     }
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->fuzzy_qlen > 0) { a->fuzzy_query[--a->fuzzy_qlen] = '\0'; fuzzy_refilter(a); }
-        else a->fuzzymode = 0;
-        return 1;
-    }
-    if (!ncinput_ctrl_p(ni) && NI_EFF0(ni) >= 0x20) {
-        char buf[8]; int k = u8_encode(NI_EFF0(ni), buf);
-        if (a->fuzzy_qlen + k < (int)sizeof(a->fuzzy_query) - 1) {
-            memcpy(a->fuzzy_query + a->fuzzy_qlen, buf, k);
-            a->fuzzy_qlen += k; a->fuzzy_query[a->fuzzy_qlen] = '\0';
-            a->fuzzy_sel = 0;
-            fuzzy_refilter(a);
-        }
-    }
+    int changed = prompt_key(a->fuzzy_query, &a->fuzzy_qlen, sizeof a->fuzzy_query, id, ni);
+    if (changed < 0) a->fuzzymode = 0;
+    if (changed > 0) { a->fuzzy_sel = 0; fuzzy_refilter(a); }
     return 1;
 }
 
