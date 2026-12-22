@@ -13,10 +13,10 @@
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 
-/* Where an anchor resolved: how many headings match it (-1 when memory ran out
- * before that was known) and the 1-based source lines of the first of them. */
+/* Where an anchor resolved: how many headings match it, the 1-based source lines of the
+ * first of them, and why there is no edit when it is not for that number. */
 #define EDIT_MATCH_LINES 8
-typedef struct { int n; int lines[EDIT_MATCH_LINES]; int how; /* see section_title_matches */ } EditMatch;
+typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatch;
 
 /* Apply `op` to the section under heading `anchor` (matched by text or slug) in
  * the `len`-byte Markdown `src`, with `text` as the payload:
@@ -27,7 +27,9 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; int how; /* see section_tit
  *                  insert a new sibling section into a dated, ordered log)
  * The anchor matches the headings glance shows (`--outline`), plus dash- or
  * equals-underlined ones, so a `#` line inside a code block or an HTML comment is
- * not a heading. `text` gets the document's line endings. Returns a malloc'd new
+ * not a heading. A section ends where the next heading of its level or above starts; one
+ * in a quote or a list item belongs to the section around it and is not edited itself.
+ * `text` gets the document's line endings. Returns a malloc'd new
  * document of *out_len bytes (caller frees; it may hold NUL bytes the source had) only
  * when exactly one heading matches; NULL otherwise and on OOM, with the reason in *m. */
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,

@@ -9,10 +9,9 @@
 #include "render.h"
 #include "frontmatter.h"
 #include "theme.h"
-#include "preprocess.h"
 #include "highlight.h"
 #include "image_size.h"
-#include "util.h"   /* u8_fit, u8_display_width, u8_clean, path_resolve */
+#include "util.h"   /* u8_fit, u8_display_width, path_resolve */
 
 #include <md4c.h>
 #include <stdlib.h>
@@ -107,15 +106,9 @@ typedef struct {
     int    heading;        /* current heading level (inside MD_BLOCK_H) */
     int    heading_start;  /* doc line index where the heading's text begins */
 
-    /* exact source-line mapping: md4c hands text pointers that index into the
-     * (preprocessed) source, so an offset gives the source line directly. */
-    const char   *pp;        /* preprocessed source base */
-    size_t        pp_len;
-    const size_t *ls;        /* pp line-start byte offsets */
-    int           nls;
-    const int    *map;       /* pp-line -> source-line (0-based), or NULL */
-    int           nmap;
-    int    skipped;          /* source lines above the parsed text (frontmatter) */
+    const Source *src;       /* the note as it was parsed, to find source lines in */
+    int    next_head;        /* index of the next heading to come */
+    int    depth;            /* open quotes and list items, as Head.depth counts them */
     int    cur_src;          /* 1-based source line of the latest text, or 0 */
     int    line_src;         /* source line tagged onto the pending Doc line, or 0 */
     int    code_line_src;    /* source line of the next code-block line to emit */
@@ -145,23 +138,6 @@ static int runs_push(Run **arr, size_t *n, size_t *cap,
     return 0;
 }
 
-/* 1-based source line of the text at pointer `t` — md4c hands out pointers that
- * index into the preprocessed source, so the byte offset maps straight to a line
- * (via the pp-line starts and the pp->src line map). 0 if `t` isn't source-backed
- * (entities, soft breaks, and other synthesised text use private buffers). */
-static int src_line_at(R *r, const char *t) {
-    if (!r->pp || t < r->pp) return 0;
-    size_t off = (size_t)(t - r->pp);
-    if (off >= r->pp_len) return 0;
-    int lo = 0, hi = r->nls - 1, ppl = 0;
-    while (lo <= hi) {
-        int mid = (lo + hi) / 2;
-        if (r->ls[mid] <= off) { ppl = mid; lo = mid + 1; } else hi = mid - 1;
-    }
-    int src = (ppl < r->nmap) ? r->map[ppl] : ppl;
-    return r->skipped + src + 1;
-}
-
 /* Save / restore the current inline style around a nested span or block; levels past
  * MAX_STYLE are counted but not saved, so the ones below still restore in order. */
 static void style_push(R *r) { if (r->sp++ < MAX_STYLE) r->stack[r->sp - 1] = r->cur; }
@@ -180,7 +156,6 @@ static void line_commit(R *r) {
     L->runs = r->line; L->nrun = r->line_n; L->cap = r->line_cap;
     L->cols = r->line_cols;
     L->source_line = r->line_src;   /* exact source line of this line's text, or 0 */
-    L->heading = 0;
     L->fill = 0; L->fill_bg = rgb(0, 0, 0);
     L->image = NULL; L->img_rows = 0;
     /* hand ownership of the run array to the line; start a fresh one */
@@ -587,6 +562,25 @@ static void end_text(R *r, MD_BLOCKTYPE next) {
     if (r->line_has) line_commit(r);
 }
 
+/* The heading being closed starts on Doc line `row`: note it in the list. */
+static void head_at(R *r, int row) {
+    while (r->next_head < r->src->nhead) {
+        Head *h = &r->src->head[r->next_head++];
+        if (h->shown) { h->row = row; return; }    /* an underlined title is no heading here */
+    }
+}
+
+/* A quote or list item ends on the last Doc line: so do the sections of its headings. */
+static void close_holder(R *r) {
+    for (int i = r->next_head - 1; i >= 0; i--) {
+        Head *h = &r->src->head[i];
+        if (!h->shown || h->depth > r->depth) continue;
+        if (h->depth < r->depth || h->row_end) break;
+        h->row_end = (int)r->doc->nline;
+    }
+    r->depth--;
+}
+
 /* Open a block: set up styling, indentation, list/quote nesting, or a rule. */
 static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
     R *r = ud;
@@ -609,7 +603,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             break;
         }
         case MD_BLOCK_P: break;
-        case MD_BLOCK_QUOTE: r->quote_depth++; break;
+        case MD_BLOCK_QUOTE: r->quote_depth++; r->depth++; break;
         case MD_BLOCK_UL:
             if (r->list_depth < MAX_LIST) r->list_mark[r->list_depth] = 0;
             r->list_depth++;
@@ -623,7 +617,7 @@ static int cb_enter_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             r->list_depth++;
             break;
         }
-        case MD_BLOCK_LI: r->li_pending = 1; r->cur_src = 0; break;
+        case MD_BLOCK_LI: r->li_pending = 1; r->cur_src = 0; r->depth++; break;
         case MD_BLOCK_HR: {
             Style rs; memset(&rs, 0, sizeof rs);
             rs.has_fg = 1; rs.fg = rule_fg(r->theme); rs.dim = 1;
@@ -685,16 +679,13 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             style_pop(r);
             if (r->line_has) line_commit(r);
             if (r->heading <= 2) r->width += 2;
-            /* tag the heading's first line so the TOC can find it; for a title/
-             * subtitle, wrap each heading line's text in a one-cell coloured pad
+            head_at(r, r->heading_start);
+            /* for a title/subtitle, wrap each heading line's text in a one-cell coloured pad
              * so the background reads as a chip — [ text ] — not a full-width bar. */
-            if (r->heading_start < (int)r->doc->nline) {
-                r->doc->lines[r->heading_start].heading = r->heading;
-                if (r->heading <= 2) {
-                    RGB hbg = heading_bg(r->theme, r->heading);
-                    for (int li = r->heading_start; li < (int)r->doc->nline; li++)
-                        heading_pad(&r->doc->lines[li], hbg);
-                }
+            if (r->heading <= 2) {
+                RGB hbg = heading_bg(r->theme, r->heading);
+                for (int li = r->heading_start; li < (int)r->doc->nline; li++)
+                    heading_pad(&r->doc->lines[li], hbg);
             }
             line_commit(r);            /* blank line after heading */
             r->heading = 0;
@@ -706,6 +697,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             break;
         case MD_BLOCK_QUOTE:
             if (r->quote_depth) r->quote_depth--;
+            close_holder(r);
             break;
         case MD_BLOCK_UL:
         case MD_BLOCK_OL:
@@ -716,6 +708,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
             li_marker(r);              /* an empty item still counts */
             flush_word(r);
             if (r->line_has) line_commit(r);
+            close_holder(r);
             break;
         case MD_BLOCK_HR: break;
         case MD_BLOCK_HTML:
@@ -847,7 +840,7 @@ static void html_text(R *r, const char *s, size_t n) {
 static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud) {
     R *r = ud;
     if (type != MD_TEXT_BR && type != MD_TEXT_SOFTBR) {   /* source-backed text */
-        int sl = src_line_at(r, text);
+        int sl = source_line(r->src, text);
         if (sl) {
             r->cur_src = sl;
             if (r->in_code && r->code_line_src == 0) r->code_line_src = sl;
@@ -885,16 +878,15 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
 
 /* ---- source-line attribution ---------------------------------------------- */
 /* Each Line.source_line is filled exactly during the parse: md4c's text pointers
- * index into the preprocessed source, so cb_text turns the byte offset of the
- * first text on a line into its source line (see src_line_at, line_commit, and
+ * index into the prepared source, so cb_text turns the byte offset of the
+ * first text on a line into its source line (see source_line, line_commit, and
  * code_line). This is exact wherever a source line maps to its own visual line;
  * lines md4c merges (consecutive lines of one paragraph, joined by a soft break)
  * share the first line's number — the inherent limit of a rendered preview. */
 
 /* ---- entry / teardown ----------------------------------------------------- */
 
-/* Show the lines of a frontmatter block of `fm` bytes as written, muted, and count
- * them so the text below keeps its source lines. */
+/* Show the lines of a frontmatter block of `fm` bytes as written, muted. */
 static void frontmatter(R *r, const char *src, size_t fm) {
     Style st; memset(&st, 0, sizeof st);
     st.has_fg = 1; st.fg = quote_fg(r->theme); st.dim = 1;
@@ -910,7 +902,6 @@ static void frontmatter(R *r, const char *src, size_t fm) {
             s += cut; n -= cut;
         } while (n > 0);
     line_commit(r);                /* blank line before the note */
-    for (size_t i = 0; i < fm; i++) r->skipped += src[i] == '\n';
 }
 
 /* render_doc with basedir = NULL; see render.h. */
@@ -931,53 +922,26 @@ Doc *render_doc_themed(const char *src, size_t len, int width,
     if (!doc) return NULL;
     doc->width = width > 0 ? width : 80;
 
+    Source in;                     /* everything drawn comes from this copy of the note */
+    if (source_open(&in, src, len) != 0) { source_close(&in); doc_free(doc); return NULL; }
+
     R r;
     memset(&r, 0, sizeof r);
     r.doc = doc;
     r.width = doc->width;
     r.theme = theme;
     r.basedir = basedir;
+    r.src = &in;
+    if (in.front) frontmatter(&r, in.clean, in.front);
 
-    /* Everything drawn comes from this copy, so no byte of a note reaches the terminal
-     * as a command, stops the output short or makes a run undrawable. */
-    char *clean = u8_clean(src, len, &len);
-    if (!clean) { doc_free(doc); return NULL; }
-    src = clean;
-
-    size_t fm = frontmatter_len(src, len);
-    if (fm) frontmatter(&r, src, fm);
-    src += fm; len -= fm;
-
-    MD_PARSER parser;
-    memset(&parser, 0, sizeof parser);
-    parser.abi_version = 0;
-    parser.flags = MD_DIALECT_GITHUB | MD_FLAG_PERMISSIVEATXHEADERS | MD_FLAG_WIKILINKS;
-    parser.enter_block = cb_enter_block;
-    parser.leave_block = cb_leave_block;
-    parser.enter_span  = cb_enter_span;
-    parser.leave_span  = cb_leave_span;
-    parser.text        = cb_text;
-
-    /* Apply tolerant-Markdown fix-ups, then parse the result. The pp->src line
-     * map plus a table of pp line starts let cb_text turn each text pointer into
-     * an exact source line (filled into Line.source_line for the cursor sync). */
-    size_t plen = len;
-    int *map = NULL, nmap = 0;
-    char *pre = preprocess_map(src, len, &plen, &map, &nmap);
-    const char *pp = pre ? pre : src;
-    size_t pp_len = pre ? plen : len;
-    int nls = 1;
-    for (size_t i = 0; i < pp_len; i++) if (pp[i] == '\n') nls++;
-    size_t *ls = malloc((size_t)nls * sizeof(size_t));
-    if (ls) {
-        int k = 0; ls[k++] = 0;
-        for (size_t i = 0; i < pp_len && k < nls; i++) if (pp[i] == '\n') ls[k++] = i + 1;
-        r.pp = pp; r.pp_len = pp_len; r.ls = ls; r.nls = nls; r.map = map; r.nmap = nmap;
-    }
-    int rc = md_parse(pp, (MD_SIZE)pp_len, &parser, &r);
-    free(pre); free(map); free(ls); free(clean);
+    MD_PARSER parser = { .enter_block = cb_enter_block, .leave_block = cb_leave_block,
+                         .enter_span = cb_enter_span, .leave_span = cb_leave_span, .text = cb_text };
+    int rc = source_parse(&in, &parser, &r);
     flush_word(&r);
     if (r.line_has || r.line_n > 0) line_commit(&r);
+    doc->heads = in.head; doc->nhead = in.nhead;
+    in.head = NULL; in.nhead = 0;
+    source_close(&in);
 
     /* free transient buffers */
     for (size_t i = 0; i < r.word_n; i++) { free(r.word[i].text); free(r.word[i].link); }

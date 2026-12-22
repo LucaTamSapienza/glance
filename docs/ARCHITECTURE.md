@@ -15,14 +15,15 @@ emitter is the one exception (see *One model, many sinks*).
 
 ```
 src/
-  render.h/.c    md4c -> structured Doc (lines of styled runs); headings/links tagged
+  render.h/.c    md4c -> structured Doc (lines of styled runs); links tagged, headings located
   doc_ansi.c     Doc -> ANSI string (render CLI); a Doc's plain text and freeing
   doc_html.c     Markdown -> self-contained themed HTML (md4c SAX sink; reuses highlight.c)
-  doc_cols.c     character column <-> screen column of a Doc line (the Reader)
+  doc_cols.c     places in a Doc: character <-> screen column, Doc line <-> source line
   export.c       export a file to HTML, or PDF via a detected external converter
+  source.c       the one reading of a note: clean, fix up, parse; its list of headings
   preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, setext), never in code
   search.c       case-insensitive full-text search over a Doc
-  toc.c          table of contents from the tagged heading lines
+  toc.c          table of contents from the headings of a Doc
   editor.c       rune-aware line-array text buffer
   completion.c   bracket auto-pairing (no backtick/fence pairing)
   fuzzy.c        subsequence fuzzy match + ranking (the Ctrl-P file switcher)
@@ -90,12 +91,18 @@ testdata/        sample.md showcase + an example vault/
   whole tree. (`--seed` scaffolds plain notes for a new brain; it creates no
   index and changes nothing about how a vault is read.)
 - **Cursor sync is offset-based and exact.** `render.c` records each visual
-  line's source line during the parse (`src_line_at` → `Line.source_line`);
-  `preprocess_map` recovers the original line across inserted blanks.
+  line's source line during the parse (`source_line` → `Line.source_line`);
+  `source.c` recovers the original line across inserted blanks.
   Consecutive source lines md4c merges into one paragraph (soft break) share
   the first line's number — the inherent limit of a *rendered* preview, not a
   fixable bug.
-- **The renderer draws only from a clean copy.** `render_doc_themed` first copies the
+- **A note is read in one way.** Reader, outline, `--section`, `--context`, HTML export
+  and `--edit` all go through `source_open` / `source_parse`, and headings come only
+  from `Source.head`. Never call `md_parse` on a note elsewhere to find structure, and
+  never decide from the bytes of a line what it is. A heading in a quote or a list item
+  belongs to the section around it (`heads_next`). Links are the exception: `vault.c`
+  reads them from the source as it is.
+- **The renderer draws only from a clean copy.** `source_open` first copies the
   note through `u8_clean`, so no control byte, NUL or broken UTF-8 reaches a sink.
   Text that enters a run any other way (a decoded character reference) goes through
   the same rule in `u8_entity`.

@@ -259,10 +259,6 @@ static void tighten_line(SB *out, const char *s, size_t n) {
 
 /* ---- driver --------------------------------------------------------------- */
 
-char *preprocess(const char *src, size_t len, size_t *out_len) {
-    return preprocess_map(src, len, out_len, NULL, NULL);
-}
-
 /* Append one pp-line -> src-line entry to a growable map. */
 static void map_push(int **map, size_t *n, size_t *cap, int src_line) {
     if (*n + 1 > *cap) {
@@ -274,8 +270,8 @@ static void map_push(int **map, size_t *n, size_t *cap, int src_line) {
     if (*map) (*map)[(*n)++] = src_line;
 }
 
-char *preprocess_map(const char *src, size_t len, size_t *out_len,
-                     int **out_map, int *out_n) {
+char *preprocess(const char *src, size_t len, size_t *out_len,
+                 int **out_map, int *out_n) {
     SB out = {0};
     Blocks blocks = { .fresh = 1 };
     int prev_nonblank = 0;

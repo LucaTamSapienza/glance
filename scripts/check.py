@@ -23,7 +23,7 @@ MAX_LINES = 1000            # of one source file
 GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
 
 # Files over MAX_LINES, with the length they may not exceed.
-OVERSIZED = {"tui.c": 2358}
+OVERSIZED = {"tui.c": 2321}
 # Static functions without the comment the conventions ask for.
 UNCOMMENTED = {
     "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},
@@ -36,9 +36,11 @@ UNCOMMENTED = {
 # Libraries only these files may include, and where the work belongs instead.
 FENCES = {
     "notcurses/": ({"tui.c"}, "draw in tui.c; the renderer and the agent layer never touch the terminal"),
-    "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
+    "md4c.h": ({"source.c", "render.c", "doc_html.c", "vault.c"},
                "read the Doc that render.c builds; add rendering features in render.c"),
 }
+# Only source.c parses a note; vault.c reads links and to-dos from the source as it is.
+PARSERS = {"source.c", "vault.c"}
 # The one test built with the sources: it needs a real WebKit window (make test-ui).
 GUI_TEST = "tests/preview_ui_test.m"
 C_FAMILY = {".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp"}
@@ -141,13 +143,15 @@ def check_guide():
 
 
 def check_fences():
-    """Only the layer that owns a library includes it."""
+    """Only the layer that owns a library includes it, and only one place parses notes."""
     bad = []
     for p in sources():
         for n, line in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
             for header, (allowed, instead) in FENCES.items():
                 if re.match(r"\s*#\s*include\s*[<\"]%s" % re.escape(header), line) and p.name not in allowed:
                     bad.append("src/%s:%d includes %s; %s" % (p.name, n, header, instead))
+            if re.search(r"\bmd_parse\s*\(", line) and p.name not in PARSERS:
+                bad.append("src/%s:%d parses a note by itself; use source_parse, so it is read one way" % (p.name, n))
     return bad
 
 

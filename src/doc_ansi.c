@@ -148,5 +148,6 @@ void doc_free(Doc *d) {
         free(L->image);
     }
     free(d->lines);
+    heads_free(d->heads, d->nhead);
     free(d);
 }

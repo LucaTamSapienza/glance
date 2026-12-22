@@ -217,59 +217,6 @@ void vault_text(const char *src, size_t len, void (*fn)(const char *, size_t, vo
     md_parse(src, (MD_SIZE)len, &p, &s);
 }
 
-/* The state of vault_headings: `depth` counts the open quotes, lists and list items. */
-typedef struct {
-    const char *src; size_t len;
-    int depth, in_head;
-    VHead head;
-    size_t seen;
-    int (*fn)(const VHead *, void *); void *ud;
-} HeadPass;
-
-/* Is the block one that holds other blocks, so a heading in it bounds no section? */
-static int is_container(MD_BLOCKTYPE t) {
-    return t == MD_BLOCK_QUOTE || t == MD_BLOCK_UL || t == MD_BLOCK_OL || t == MD_BLOCK_LI;
-}
-
-/* md4c block callback: a heading starts, with no text yet. */
-static int head_enter(MD_BLOCKTYPE type, void *detail, void *ud) {
-    HeadPass *s = ud;
-    if (is_container(type)) s->depth++;
-    if (type != MD_BLOCK_H) return 0;
-    s->head = (VHead){ (int)((MD_BLOCK_H_DETAIL *)detail)->level, VAULT_NO_POS, VAULT_NO_POS, s->seen };
-    s->in_head = 1;
-    return 0;
-}
-
-/* md4c text callback: note where the text is in the source. */
-static int head_text(MD_TEXTTYPE type, const MD_CHAR *t, MD_SIZE size, void *ud) {
-    HeadPass *s = ud;
-    size_t pos = size ? src_pos(s->src, s->len, t) : VAULT_NO_POS;
-    if (pos == VAULT_NO_POS) return 0;             /* a line break md4c made up */
-    if (s->in_head) {
-        if (s->head.first == VAULT_NO_POS) s->head.first = pos;
-        s->head.last = pos + size - 1;
-    }
-    if (pos + size > s->seen) s->seen = pos + size;
-    return 0;
-}
-
-/* md4c block callback: report a heading once its text is known. */
-static int head_leave(MD_BLOCKTYPE type, void *detail, void *ud) {
-    HeadPass *s = ud;
-    if (is_container(type)) s->depth--;
-    if (type != MD_BLOCK_H) return 0;
-    s->in_head = 0;
-    return s->depth ? 0 : s->fn(&s->head, s->ud);
-}
-
-int vault_headings(const char *src, size_t len, int (*fn)(const VHead *, void *), void *ud) {
-    HeadPass s = { .src = src, .len = len, .fn = fn, .ud = ud };
-    MD_PARSER p = pass(MD_DIALECT_GITHUB | MD_FLAG_PERMISSIVEATXHEADERS | MD_FLAG_WIKILINKS);   /* as render.c */
-    p.enter_block = head_enter; p.leave_block = head_leave; p.text = head_text;
-    return md_parse(src, (MD_SIZE)len, &p, &s);
-}
-
 /* ---- recursive vault scan ------------------------------------------------- */
 
 static void vfiles_push(VFiles *f, const char *rel) {

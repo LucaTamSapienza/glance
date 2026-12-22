@@ -31,17 +31,6 @@ size_t vault_link_pos(const char *src, size_t len, int k);
 /* Call fn with each piece of text in `src` that is not code, inline or in a block. */
 void vault_text(const char *src, size_t len, void (*fn)(const char *, size_t, void *), void *ud);
 
-/* A heading as the parser finds it in the source, with the offsets of the first and
- * last byte of its text (VAULT_NO_POS when it has none) and of the end of all the text
- * before it. */
-typedef struct { int level; size_t first, last, seen; } VHead;
-
-/* Call fn with each heading of `src` in order, but for those inside a quote or a list,
- * which bound no section. The source is taken as it is: unlike the renderer, which
- * keeps a dashed line off the paragraph above, this sees dash-underlined headings.
- * Returns 0, or non-zero when fn did or memory ran out. */
-int vault_headings(const char *src, size_t len, int (*fn)(const VHead *, void *), void *ud);
-
 /* Write the "stem" of a file or link name into out: drop any directory part, a
  * "#heading" anchor, and a trailing ".md". Used to match a [[wikilink]] or
  * relative path to a file. The stem of a URL is empty: it names no note. */

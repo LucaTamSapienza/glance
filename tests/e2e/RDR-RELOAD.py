@@ -1,4 +1,6 @@
 """RDR-RELOAD: the open note changes on disk, with and without unsaved edits."""
+import re
+
 from tui import ANSWER_PAUSE, Tui, scenario
 
 QUESTION = "file changed on disk"
@@ -92,6 +94,26 @@ def place(t):
             ui.keys("l").until(lambda u: u.line_number() == before)
 
 
+def slow_writer(t):
+    """The first half of the note is on the screen before the second one is written."""
+    text, good = "\n\n".join("line %d" % i for i in range(200)) + "\n", True
+    for mode, place in ((None, lambda u: u.line_number()), ("i", lambda u: re.search(r"Ln (\d+), Col", u.bar)[1])):
+        with Tui(t, text) as ui:
+            ui.keys("/line 120<enter>", "<esc>").until(lambda u: u.line_number())
+            if mode:
+                ui.keys(mode).until(lambda u: "Col" in u.bar)
+            before = place(ui)
+            with open(ui.s.notes / "n.md", "w") as f:
+                f.write(text[:900])
+                f.flush()
+                good = good and ui.until(lambda u: "reloaded" in u.bar and "line 120" not in u.body)
+                f.write(text[900:] + "\nadded at the end\n")
+            good = good and ui.saw("line 120")
+            ui.keys("l" if not mode else "<right>").until(lambda u: "Ln" in u.bar)
+            good = good and place(ui) == before
+    return good
+
+
 def deleted(t):
     with Tui(t, "only copy\n") as ui:
         (ui.s.notes / "n.md").unlink()
@@ -123,3 +145,4 @@ def run(t):
     t.check("RDR-RELOAD-9", scrolling(t) and not_again)
     t.check("RDR-RELOAD-10", deleted(t))
     t.check("RDR-RELOAD-11", while_starting(t))
+    t.check("RDR-RELOAD-12", slow_writer(t))

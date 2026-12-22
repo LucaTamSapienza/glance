@@ -3,19 +3,19 @@
 
 #include "render.h"
 
-/* Table of contents, derived from a rendered Doc. The renderer tags each
- * heading's first line with its level, so the TOC is just those lines: no
- * separate source parse, and `line` indexes straight into the Doc for jumping. */
+/* Table of contents: the headings of a Doc that show and have text, with the section
+ * each one opens. Lines index into Doc.lines, for jumping and for cutting out text. */
 
 typedef struct {
-    int   level;   /* 1..6 */
-    int   line;    /* index into Doc.lines */
-    char *title;   /* heading text, owned */
+    int   level;       /* 1..6 */
+    int   line, end;   /* the section: its heading's Doc line, and one past its last */
+    const char *title; /* heading text as drawn; it and `raw`, the text as typed, are the Doc's */
+    const char *raw;
 } TOCItem;
 
-typedef struct { TOCItem *v; int n, cap; } TOC;
+typedef struct { TOCItem *v; int n; } TOC;
 
-/* Build the TOC from d's tagged heading lines (cleared first). */
+/* Build the TOC of d into out. It holds text of d, so d must outlive it. */
 void toc_build(const Doc *d, TOC *out);
 
 void toc_free(TOC *out);

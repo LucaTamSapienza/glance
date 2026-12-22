@@ -1,11 +1,10 @@
 /* edit.c — surgical edits on raw Markdown source (see edit.h). */
 #include "edit.h"
 #include "frontmatter.h"
-#include "render.h"
-#include "section.h"   /* section_title_matches */
-#include "toc.h"
-#include "vault.h"     /* vault_headings */
+#include "section.h"   /* section_matches */
+#include "source.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -97,188 +96,50 @@ static Ln *split_lines(const char *src, size_t len, int *nout) {
     return v;
 }
 
-/* Up to 3 leading spaces of indent (CommonMark slack). */
-static size_t indent(const char *s, size_t n) {
-    size_t i = 0;
-    while (i < n && i < 3 && s[i] == ' ') i++;
-    return i;
-}
-
-/* If the line has the shape of an ATX heading, return its level (1..6) and copy a
- * trimmed title into out[cap]; else return 0. The space after the # run may be
- * missing, as the renderer allows; whether the line is a heading is md4c's call. */
-static int atx_level(const char *s, size_t n, char *out, size_t cap) {
-    size_t i = indent(s, n);
-    int hashes = 0;
-    while (i < n && s[i] == '#') { hashes++; i++; }
-    if (hashes < 1 || hashes > 6) return 0;
-    while (i < n && (s[i] == ' ' || s[i] == '\t')) i++;
-    size_t e = n;
-    while (e > i && (s[e-1] == ' ' || s[e-1] == '\t')) e--;
-    while (e > i && s[e-1] == '#') e--;
-    while (e > i && (s[e-1] == ' ' || s[e-1] == '\t')) e--;
-    size_t tl = e - i; if (tl >= cap) tl = cap - 1;
-    memcpy(out, s + i, tl); out[tl] = '\0';
-    return hashes;
-}
-
 /* All-whitespace line? */
 static int blank_src(const char *s, size_t n) {
     for (size_t i = 0; i < n; i++) if (s[i] != ' ' && s[i] != '\t') return 0;
     return 1;
 }
 
-/* A setext underline: only '=' (level 1) or only '-' (level 2) after indent, at
- * least one char, nothing else. Returns 1, 2, or 0. */
-static int setext_underline(const char *s, size_t n) {
-    size_t i = indent(s, n), e = n;
-    while (e > i && (s[e-1] == ' ' || s[e-1] == '\t')) e--;
-    if (e == i) return 0;
-    char c = s[i];
-    if (c != '=' && c != '-') return 0;
-    for (size_t k = i; k < e; k++) if (s[k] != c) return 0;
-    return c == '=' ? 1 : 2;
-}
-
-/* A line where a section may start or end: its heading level (0: none), and the
- * lines the heading spans (2 for setext). */
-typedef struct { int level, span; } Head;
-
-/* Record one more heading that matches, on 1-based source line `line` (0: unknown).
- * A match by text outranks matches by slug only, which are then forgotten. */
-static void add_match(EditMatch *m, int line, int how) {
-    if (how > m->how) *m = (EditMatch){ .how = how };
-    if (!how || how < m->how) return;
-    if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = line;
-    m->n++;
-}
-
-/* What marking the headings of the source needs. The offsets the parser gives
- * count from `base`, the end of any frontmatter. */
-typedef struct {
-    const char *src; size_t base;
-    const Ln *L; int nline, next;      /* next: the first line below the last heading */
-    const char *anchor;
-    Head *h; EditMatch *m;
-} Scan;
-
-/* The line holding byte `off` of the source. */
-static int line_of(const Ln *L, int nline, size_t off) {
-    int lo = 0, hi = nline - 1;
-    while (lo < hi) {
-        int mid = lo + (hi - lo + 1) / 2;
-        if (L[mid].off <= off) lo = mid; else hi = mid - 1;
+/* Which headings match the anchor. A match by text outranks matches by slug only. */
+static void match_heads(const Head *h, int n, const char *anchor, EditMatch *m, int *target) {
+    int best = 0;
+    for (int i = 0; i < n; i++) {
+        int how = section_matches(h[i].title, h[i].raw, anchor);
+        if (how > best) { best = how; m->n = 0; }
+        if (!how || how < best) continue;
+        if (m->n < EDIT_MATCH_LINES) m->lines[m->n] = h[i].line;
+        m->n++;
+        *target = i;
     }
-    return lo;
-}
-
-/* Mark the lines of one heading the parser found. One without text (`##`, or only an
- * image) is the next line that reads as a heading of its level. A setext title that
- * matches the anchor is recorded here, because the renderer shows it as text. */
-static int mark_head(const VHead *f, void *ud) {
-    Scan *s = ud;
-    int i = s->next, last = -1, level = f->level;
-    char title[512];
-#define LINE(k) s->src + s->L[k].off, s->L[k].clen
-    if (f->first != VAULT_NO_POS) {
-        i = line_of(s->L, s->nline, s->base + f->first);
-        last = line_of(s->L, s->nline, s->base + f->last);
-    } else {
-        int below = f->seen ? line_of(s->L, s->nline, s->base + f->seen - 1) + 1 : 0;
-        if (below > i) i = below;
-        while (i < s->nline && atx_level(LINE(i), title, sizeof title) != level &&
-               (blank_src(LINE(i)) || i + 1 >= s->nline || setext_underline(LINE(i + 1)) != level)) i++;
-    }
-    if (i >= s->nline) return 0;
-    if (atx_level(LINE(i), title, sizeof title) == level) {
-        s->h[i] = (Head){ level, 1 };
-        s->next = i + 1;
-        return 0;
-    }
-    int under = (last > i ? last : i) + 1;
-    while (under < s->nline && setext_underline(LINE(under)) != level) under++;
-    if (under >= s->nline) return 0;
-#undef LINE
-    s->h[i] = (Head){ level, under - i + 1 };
-    s->next = under + 1;
-    size_t n = s->L[under].off - s->L[i].off, o = 0;   /* the title, its lines joined */
-    char *text = malloc(n + 1);
-    if (!text) return -1;
-    for (const char *p = s->src + s->L[i].off, *e = p + n; p < e; p++)
-        if (*p != '\r') text[o++] = *p == '\n' ? ' ' : *p;
-    text[o] = '\0';
-    add_match(s->m, i + 1, section_title_matches(text, s->anchor));
-    free(text);
-    return 0;
-}
-
-/* Mark the source lines that are headings, ATX (# ...) or setext (text + ===/---
- * underline), as the parser sees them: a look-alike in code, HTML, a table or a list
- * is none. Returns 0, or non-zero on OOM. */
-static int scan_heads(const char *src, size_t len, const Ln *L, int nline, const char *anchor,
-                      Head *h, EditMatch *m) {
-    size_t fm = frontmatter_len(src, len);             /* `key: x` over the closing --- */
-    Scan s = { src, fm, L, nline, 0, anchor, h, m };
-    while (s.next < nline && L[s.next].off < fm) s.next++;
-    return nline ? vault_headings(src + fm, len - fm, mark_head, &s) : 0;
-}
-
-/* Add the matching headings of the rendered document to m, and mark in h the ATX
- * ones whose source line is certain: a line of that level that no other heading
- * claims. Returns 0, or -1 when a heading was lost to OOM. */
-static int match_heads(const char *src, size_t len, const Ln *L, int nline, const char *anchor,
-                       Head *h, EditMatch *m) {
-    Doc *d = render_doc(src, len, 100000, 1);          /* huge width: no wrapping */
-    char *claimed = calloc((size_t)nline + 1, 1);
-    TOC t = {0};
-    int nhead = 0, rc = -1;
-    char title[512];
-    if (!d || !claimed) goto done;
-    toc_build(d, &t);
-    for (size_t i = 0; i < d->nline; i++) nhead += d->lines[i].heading > 0;
-    if (nhead != t.n) goto done;                       /* toc_build skips what it cannot allocate */
-    for (int i = 0; i < t.n; i++) {
-        int line = d->lines[t.v[i].line].source_line - 1;
-        if (line >= 0 && line < nline && h[line].span > 1) continue;   /* setext: scan_heads has it */
-        int sure = line >= 0 && line < nline && !claimed[line] &&
-                   atx_level(src + L[line].off, L[line].clen, title, sizeof title) == t.v[i].level;
-        if (sure) { claimed[line] = 1; h[line] = (Head){ t.v[i].level, 1 }; }
-        /* the title as shown, or as written in the source */
-        int how = section_title_matches(t.v[i].title, anchor), raw = sure ? section_title_matches(title, anchor) : 0;
-        if (raw > how) how = raw;
-        /* A heading in a quote or a list shows its marker, so its text never matches
-         * exactly: count it as if it did, to refuse rather than overlook it. */
-        add_match(m, sure ? line + 1 : 0, how && !sure ? 2 : how);
-    }
-    rc = 0;
-done:
-    toc_free(&t);
-    if (d) doc_free(d);
-    free(claimed);
-    return rc;
 }
 
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
                    size_t *out_len, EditMatch *m) {
-    int nline;
-    *m = (EditMatch){0};
+    int nline, t = -1;
+    *m = (EditMatch){ .why = "heading not found" };
     if (!anchor || !*anchor) return NULL;
     size_t bom = bom_len(src, len);        /* not part of the first line; put back below */
     src += bom; len -= bom;
+    Source in;
+    int bad = source_open(&in, src, len);
+    if (!bad) match_heads(in.head, in.nhead, anchor, m, &t);
+    if (m->n == 1 && in.head[t].depth) { m->n = 0; m->why = "heading is inside a quote or a list"; }
+    if (bad) m->why = "out of memory";
+    int target = 0, tspan = 0, end = 0;    /* the section, in source lines from 0 */
+    if (m->n == 1) {
+        int next = heads_next(in.head, in.nhead, t, 1);
+        target = in.head[t].line - 1; tspan = in.head[t].span;
+        end = next < in.nhead ? in.head[next].line - 1 : INT_MAX;
+        if (target < 0 || end < 0) { m->n = 0; m->why = "cannot tell which lines the section takes"; }
+    }
+    source_close(&in);
+    if (m->n != 1) return NULL;
+    m->why = "out of memory";
     Ln *L = split_lines(src, len, &nline);
-    Head *h = L ? calloc((size_t)nline + 1, sizeof *h) : NULL;
-    if (!h || scan_heads(src, len, L, nline, anchor, h, m) ||
-        match_heads(src, len, L, nline, anchor, h, m)) m->n = -1;
-
-    /* One match, on a source line known to be its own (0: in a quote or a list item). */
-    if (m->n == 1 && !m->lines[0]) m->n = 0;
-    int target = m->n == 1 ? m->lines[0] - 1 : -1;
-    if (m->n != 1) { free(h); free(L); return NULL; }
-
-    /* The section ends at the next heading of its level or above. */
-    int level = h[target].level, tspan = h[target].span, end = target + tspan;
-    while (end < nline && !(h[end].level && h[end].level <= level)) end++;
-    free(h);
+    if (!L) return NULL;
+    if (end > nline) end = nline;
 
     /* The line index before which the payload is inserted, and the body range
      * that REPLACE drops. A setext heading occupies tspan (2) lines. */

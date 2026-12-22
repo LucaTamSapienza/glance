@@ -199,3 +199,14 @@ def run(t):
     marked = "\ufeff# T\n\nbody\n\n## B\n\nb\n".encode()
     t.check("AGT-EDIT-28", after(marked, "--edit", "replace", "T", "new")[0] == "\ufeff# T\n\nnew\n\n".encode()
             and after(marked, "--edit", "before", "T", "new")[0] == "\ufeffnew\n\n".encode() + marked[3:])
+
+    held = b"## A\n\nw1\n\n> ## Quoted\n> w2\n\n- ## Listed\n\n  w3\n\nw4\n\n## B\n\nb\n"
+    shown = t.glance("--section", str(t.note("held.md", held.decode())) + "#A").json()["text"]
+    refused = [after(held, "--edit", "replace", a, "new") for a in ("Quoted", "Listed")]
+    t.check("AGT-EDIT-29", all(w in shown for w in ("w1", "Quoted", "w2", "Listed", "w3", "w4"))
+            and after(held, "--edit", "replace", "A", "new")[0] == b"## A\n\nnew\n\n## B\n\nb\n"
+            and all(b == held and r.code == 1 and "quote or a list" in r.json()["error"] for b, r in refused))
+
+    picture = b"# T\n\n## ![](p.png)\n\nx\n\n## B\n"
+    t.check("AGT-EDIT-30", after(picture, "--edit", "append", "p.png", "new")[0]
+            == b"# T\n\n## ![](p.png)\n\nx\n\nnew\n\n## B\n")
