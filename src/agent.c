@@ -16,6 +16,7 @@
 #include "util.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,26 +53,33 @@ static int utf8_len(const char *s) {
     return cp < min_cp[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : n;
 }
 
-/* Write s to f as a JSON string literal, escaping as needed. A byte that is not UTF-8
- * becomes U+FFFD: a note in another encoding must not break the answer it is in. */
-static void json_str_to(FILE *f, const char *s) {
+/* Write the len bytes at s to f as a JSON string literal; a NUL must follow them. Control
+ * characters are escaped, so the text of a note does nothing to a terminal. A byte that is
+ * not UTF-8 becomes U+FFFD: a note in another encoding must not break the answer it is in. */
+static void json_text(FILE *f, const char *s, size_t len) {
     fputc('"', f);
-    for (; *s; s++) {
+    for (const char *end = s + len; s < end; s++) {
         unsigned char c = (unsigned char)*s;
         if (c >= 0x80) {
             int n = utf8_len(s);
-            if (n) { fwrite(s, 1, (size_t)n, f); s += n - 1; }
+            if (c == 0xC2 && n && (unsigned char)s[1] < 0xA0) fprintf(f, "\\u%04x", (unsigned char)s[1]);
+            else if (n) fwrite(s, 1, (size_t)n, f);
             else fputs("\xEF\xBF\xBD", f);
+            s += n ? n - 1 : 0;
             continue;
         }
         if (c == '"' || c == '\\') { fputc('\\', f); fputc((char)c, f); }
         else if (c == '\n') fputs("\\n", f);
+        else if (c == '\r') fputs("\\r", f);
         else if (c == '\t') fputs("\\t", f);
-        else if (c < 0x20) fprintf(f, "\\u%04x", c);
+        else if (c < 0x20 || c == 0x7F) fprintf(f, "\\u%04x", c);
         else fputc((char)c, f);
     }
     fputc('"', f);
 }
+
+/* Write the string s to f as a JSON string literal. */
+static void json_str_to(FILE *f, const char *s) { json_text(f, s, strlen(s)); }
 
 /* Print s as a JSON string literal. */
 static void json_str(const char *s) { json_str_to(stdout, s); }
@@ -86,7 +94,7 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
         if (depth > 0 && t.v[i].level > depth) continue;   /* bounded depth */
         printf("%s{\"level\":%d,\"title\":", first ? "" : ",", t.v[i].level);
         json_str(t.v[i].title);
-        printf(",\"line\":%d", t.v[i].line);
+        printf(",\"line\":%d", t.v[i].first);
         if (abstract) {
             char *ab = section_abstract(d, t.v[i].line, t.v[i].end);
             char *body = ab;   /* drop the heading line (already in "title") */
@@ -119,19 +127,17 @@ void agent_section(const char *src, size_t len, const char *anchor) {
     json_str(anchor ? anchor : "");
     printf(",\"found\":%s", s.found ? "true" : "false");
 
-    if (s.found) {
-        char *text = section_text(d, s.start, s.end);
-        Receipt r = {
-            text ? receipt_estimate_tokens(text, strlen(text)) : 0,
-            receipt_estimate_tokens(src, len),
-        };
+    if (s.found && !s.first) printf(",\"error\":\"cannot tell which lines the section takes\"");
+    else if (s.found) {
+        size_t n;
+        const char *text = source_lines(src, len, s.first, &s.last, &n);
+        Receipt r = { receipt_estimate_tokens(text, n), receipt_estimate_tokens(src, len) };
         char rj[160];
         receipt_to_json(rj, sizeof rj, &r);
         printf(",\"level\":%d,\"start_line\":%d,\"end_line\":%d,\"text\":",
-               s.level, s.start, s.end);
-        json_str(text ? text : "");
+               s.level, s.first, s.last);
+        json_text(stdout, text, n);
         printf(",\"receipt\":%s", rj);
-        free(text);
     }
     puts("}");
     doc_free(d);
@@ -536,23 +542,29 @@ int agent_seed(const char *dir, long now) {
 typedef struct {
     int    note;             /* file index (note_id for diversity) */
     char  *anchor;           /* heading text, or "" for the preamble (owned) */
-    char  *full;             /* full section text (owned) */
-    char  *abstract;         /* abstract projection (owned) */
+    const char *full;        /* its own lines, inside the note's source */
+    size_t full_len;
+    char  *plain;            /* the same as drawn, without link addresses: what is searched (owned) */
+    char  *abstract;         /* abstract projection, as drawn (owned) */
     size_t full_tokens;
     size_t abstract_tokens;
     double score;            /* BM25 base, with the graph prior folded in */
 } Sec;
 
-/* Append a section unit to a growable array. Takes ownership of anchor/full/abs. */
-static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor,
-                     char *full, char *abstract) {
+/* Append a section unit to a growable array. Takes ownership of anchor/plain/abstract; the
+ * note's source, which `full` points into, must outlive it. */
+static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor, const char *full,
+                     size_t full_len, char *plain, char *abstract) {
     if (*n == *cap) { *cap = *cap ? *cap * 2 : 64; *v = realloc(*v, (size_t)*cap * sizeof **v); }
     Sec *s = &(*v)[(*n)++];
+    if (!full_len) { full = plain; full_len = strlen(plain); }   /* lines unknown: as drawn */
     s->note = note;
     s->anchor = anchor;
     s->full = full;
+    s->full_len = full_len;
+    s->plain = plain;
     s->abstract = abstract;
-    s->full_tokens = receipt_estimate_tokens(full, strlen(full));
+    s->full_tokens = receipt_estimate_tokens(full, full_len);
     s->abstract_tokens = receipt_estimate_tokens(abstract, strlen(abstract));
     s->score = 0.0;
 }
@@ -585,7 +597,7 @@ static char *chunk_json(const char *note, const Sec *s, int abstract) {
     fputs("{\"note\":", f);        json_str_to(f, note);
     fputs(",\"anchor\":", f);      json_str_to(f, s->anchor);
     fprintf(f, ",\"granularity\":\"%s\",\"score\":%.3f,\"text\":", abstract ? "abstract" : "section", s->score);
-    json_str_to(f, abstract ? s->abstract : s->full);
+    json_text(f, abstract ? s->abstract : s->full, abstract ? strlen(s->abstract) : s->full_len);
     fprintf(f, ",\"tokens\":%zu},", abstract ? s->abstract_tokens : s->full_tokens);
     return stream_done(f, &out);
 }
@@ -702,12 +714,13 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     int    nsec = 0, cap = 0;
     size_t raw_tokens = 0;
     Bm25  *ix = bm25_new();
+    char **srcs = calloc((size_t)(files.n ? files.n : 1), sizeof *srcs);
 
     /* Split every note into sections (preamble + each heading subtree) and index
-     * each section's full text for BM25. */
-    for (int k = 0; k < files.n; k++) {
-        size_t len;
-        char *src = vault_read(dir, files.v[k], &len);
+     * each section's text as drawn for BM25. */
+    for (int k = 0; srcs && k < files.n; k++) {
+        size_t len, n;
+        char *src = srcs[k] = vault_read(dir, files.v[k], &len);
         if (!src) continue;
         raw_tokens += receipt_estimate_tokens(src, len);
 
@@ -717,22 +730,23 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
 
         int first_h = (t.n > 0) ? t.v[0].line : (int)d->nline;
         if (first_h > 0) {   /* preamble before the first heading */
-            char *full = section_text(d, 0, first_h);
+            char *plain = section_text(d, 0, first_h);
             char *abst = section_abstract(d, 0, first_h);
-            int id = nsec;
-            sec_push(&sec, &nsec, &cap, k, strdup(""), full, abst);
-            index_section(ix, id, files.v[k], &t, -1, full);
+            int id = nsec, last = t.n > 0 ? t.v[0].first - 1 : INT_MAX;
+            const char *full = source_lines(src, len, 1, &last, &n);
+            sec_push(&sec, &nsec, &cap, k, strdup(""), full, n, plain, abst);
+            index_section(ix, id, files.v[k], &t, -1, plain);
         }
         for (int i = 0; i < t.n; i++) {
-            char *full = section_text(d, t.v[i].line, t.v[i].end);
+            char *plain = section_text(d, t.v[i].line, t.v[i].end);
             char *abst = section_abstract(d, t.v[i].line, t.v[i].end);
             int id = nsec;
-            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, abst);
-            index_section(ix, id, files.v[k], &t, i, full);
+            const char *full = source_lines(src, len, t.v[i].first, &t.v[i].last, &n);
+            sec_push(&sec, &nsec, &cap, k, strdup(t.v[i].title), full, n, plain, abst);
+            index_section(ix, id, files.v[k], &t, i, plain);
         }
         toc_free(&t);
         doc_free(d);
-        free(src);
     }
     bm25_finalize(ix);
 
@@ -758,7 +772,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
                 for (int s = 0; s < nsec; s++) if (sec[s].score > maxb) maxb = sec[s].score;
                 for (int s = 0; s < nsec; s++) {
                     double bn = (maxb > 0.0) ? sec[s].score / maxb : 0.0;
-                    emb->embed(emb, sec[s].full, strlen(sec[s].full), sv);
+                    emb->embed(emb, sec[s].plain, strlen(sec[s].plain), sv);
                     double cos = embed_cosine(qv, sv, dim);
                     if (cos < 0.0) cos = 0.0;
                     sec[s].score = bn + CTX_SEMANTIC_LAMBDA * cos;
@@ -808,7 +822,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     CtxCand *cand = malloc(room * sizeof *cand);
     int    *cand2sec = malloc(room * sizeof *cand2sec);
     size_t *list_cost = malloc(room * sizeof *list_cost);
-    int     ncand = 0, ok = cand && cand2sec && list_cost;
+    int     ncand = 0, ok = srcs && cand && cand2sec && list_cost;
     for (int s = 0; s < nsec && ok; s++) {
         if (sec[s].score <= 0.0) continue;
         const char *note = files.v[sec[s].note];
@@ -857,8 +871,10 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     free(cand); free(cand2sec);
     free(file_best); free(file_bonus); free(file2node); free(node2file);
     graph_free(&g);
-    for (int s = 0; s < nsec; s++) { free(sec[s].anchor); free(sec[s].full); free(sec[s].abstract); }
+    for (int s = 0; s < nsec; s++) { free(sec[s].anchor); free(sec[s].plain); free(sec[s].abstract); }
     free(sec);
+    for (int k = 0; srcs && k < files.n; k++) free(srcs[k]);
+    free(srcs);
     bm25_free(ix);
     vfiles_free(&files);
     return rc;
@@ -916,15 +932,16 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     /* Confirm by echoing the updated section back. */
     Doc *d = render_doc(out, len, RENDER_TEXT_WIDTH, 1);
     Section s = section_find(d, anchor);
-    char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
+    size_t took = 0;
+    const char *now = s.found ? source_lines(out, len, s.first, &s.last, &took) : "";
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"anchor\":");
     json_str(anchor ? anchor : "");
     printf(",\"bytes\":%zu,\"section\":", len);
-    json_str(sectext ? sectext : "");
+    json_text(stdout, now, took);
     puts("}");
-    free(sectext); doc_free(d); free(out);
+    doc_free(d); free(out);
     return 0;
 }
 

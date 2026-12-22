@@ -186,3 +186,11 @@ def run(t):
     ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
     unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))
     t.check("AGT-MCP-25", unsaid.code == 2 and not unsaid.out and "--root DIR" in unsaid.err and said.code == 0 and '"result"' in said.out)
+
+    own = t.dir / "own.md"
+    own.write_bytes(b"---\r\nk: v\r\n---\r\n# A\r\n[x](y.md) [[n|m]]\r\n\r\n| `a` |\r\n|---|\r\n\r\n\r\n## B\r\n\r\n**b**")
+    whole = own.read_bytes()
+    reads = {h: t.tool("vault_section", file=str(own), heading=h)[0] for h in ("A", "B")}
+    wrote = [t.tool("vault_edit", file=str(own), heading=h, op="replace", text=r["text"])[0] for h, r in reads.items()]
+    t.check("AGT-MCP-45", own.read_bytes() == whole and all(r == t.glance("--section", "%s#%s" % (own, h)).json() for h, r in reads.items())
+            and [w["section"] for w in wrote] == [r["text"] for r in reads.values()] == [whole[whole.index(b"# A"):].decode(), "## B\r\n\r\n**b**"], (reads, wrote))

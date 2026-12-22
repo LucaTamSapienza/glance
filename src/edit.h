@@ -22,7 +22,9 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; const char *why; } EditMatc
  * the `len`-byte Markdown `src`, with `text` as the payload:
  *   EDIT_APPEND  — add `text` at the end of the section (before the next heading)
  *   EDIT_INSERT  — add `text` right after the heading line
- *   EDIT_REPLACE — replace the section body (keeping the heading) with `text`
+ *   EDIT_REPLACE — replace the section body (keeping the heading and the blank lines
+ *                  around the body) with `text`, which may start with the heading as it
+ *                  is in the note: a section read and written back changes nothing
  *   EDIT_BEFORE  — add `text` immediately above the heading line (the way to
  *                  insert a new sibling section into a dated, ordered log)
  * The anchor matches the headings glance shows (`--outline`), so a `#` line inside a code block or an HTML comment is

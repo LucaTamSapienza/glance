@@ -28,7 +28,7 @@ much you saved.
 | Need | Command |
 |------|---------|
 | Best context for a query, under a token budget | `glance --context "Q" DIR --budget 4000` |
-| One heading's subtree (+ receipt) | `glance --section "FILE#Heading"` |
+| One heading's subtree, the file's own Markdown (+ receipt) | `glance --section "FILE#Heading"` |
 | Heading tree, bounded | `glance --outline FILE --depth 2 --abstract` |
 | Link-graph neighbourhood | `glance --neighbors "Note" DIR --depth 2` |
 | Who links here (+ the citing line) | `glance --backlinks "Note" DIR --context` |
@@ -57,6 +57,8 @@ embedding score for fuzzy matches.
 4. **To change a note, use `--edit`** — declare the heading and the text; glance
    splices it in and saves atomically. A heading that appears twice is refused with
    its line numbers: ask which one, or edit those lines directly. Don't reconstruct the file yourself.
+   To change part of a section, read it with `--section` and give the changed text to
+   `replace`: links and formatting survive the trip.
 5. **Run commands synchronously** (never backgrounded), and parse the JSON as
    ground truth.
 

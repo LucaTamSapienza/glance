@@ -14,6 +14,7 @@
 typedef struct {
     int start;   /* first Doc line of the section (the heading line) */
     int end;     /* one past the last Doc line of the section */
+    int first, last; /* its first and last line in the note, from 1 (see source_lines) */
     int level;   /* heading level 1..6 of the matched heading (0 = whole doc) */
     int found;   /* 1 if a matching heading was found, else 0 */
 } Section;
@@ -21,7 +22,8 @@ typedef struct {
 /* Locate the section whose heading matches `anchor`, matching either the
  * heading's exact text (trimmed, ASCII case-insensitive) or its GitHub-style
  * slug, so both "Some Heading" and "some-heading" resolve; text wins over slug. A NULL or empty
- * anchor selects the whole document (start=0, end=nline, level=0, found=1).
+ * anchor selects the whole document (start=0, end=nline, first=1, last=INT_MAX, level=0,
+ * found=1).
  * On no match, found=0. */
 Section section_find(const Doc *d, const char *anchor);
 

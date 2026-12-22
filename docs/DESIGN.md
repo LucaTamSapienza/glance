@@ -273,8 +273,8 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 
 | Command | What it returns |
 |---|---|
-| `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
-| `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
+| `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's `line` in the file and first paragraph as `abstract` |
+| `glance --section "FILE#Heading"` | one heading's subtree, the file's own lines `start_line` to `end_line`, + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
 | `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
 | `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
@@ -285,6 +285,12 @@ subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
 (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
 diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,
 graph prior, and JSON emission live in `agent.c`.
+
+**What is returned and what is searched are two texts.** An agent gets a section as the
+bytes of the file (`source_lines`), because it may write it back, and a drawn copy loses link
+targets and can cost more than the source. The BM25 index and the embedder read the section as
+drawn (`section_text`), where a link is its words and not its address. An `abstract` is drawn
+text too: it is there to be cheap, not to be edited.
 
 The read side + MCP + receipt is the adoption wedge (maximum perceived value,
 low risk, mostly refinement of existing code). Write comes last because, for the

@@ -36,3 +36,10 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-20  A heading in a quote or a list item is listed by its text alone and does not end the section around it, its own section ends with the quote or item, and a heading without text ends a section. ("It must be that thing and nothing else")
 - AGT-READS-21  A picture in a section costs its one line: no blank room for a drawing nobody sees, and the same answer whether the file is there or not. ("It must be that thing and nothing else")
 - AGT-READS-22 [manual]  A folder with more than 100,000 notes or a million entries (`glance --graph ~`) is refused within seconds with a reason, instead of an answer that leaves notes out. ("a mistake looks like an empty result")
+- AGT-READS-50  The text of `--section` is the note's own lines, byte for byte: links, `[[note|label]]`, bold, code, tables, nested lists, fences, `===` headings, CRLF, and with no heading the whole file, frontmatter included. ("It must be that thing and nothing else")
+- AGT-READS-51  A section written back with `--edit … replace` as it was read, with its heading or without, leaves the file byte-identical.
+- AGT-READS-52  `start_line` and `end_line` are the first and last line of the section in the file, from 1 and after any frontmatter, and `--outline` gives a heading the same `line`. ("JSON my agent can use without cleaning it")
+- AGT-READS-53  One word changed in a section that was read and written back changes that word only, the blank lines around it included.
+- AGT-READS-54  A section in a quote or a list item takes the lines up to the end of what holds it, a closing fence or rule included, also when its title is a picture. ("It must be that thing and nothing else")
+- AGT-READS-55  The section receipt counts the text it returns against the whole file, and a table costs what it costs in the file. ("the answer costs more than reading the file")
+- AGT-READS-56  A NUL, an escape or another control character comes back as itself, escaped in the JSON, and never reaches the terminal raw. ("JSON my agent can use without cleaning it")
