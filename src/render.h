@@ -61,6 +61,10 @@ typedef struct {
  */
 Doc *render_doc(const char *src, size_t len, int width, int dark);
 
+/* The width of a projection for an agent: nothing wraps, and a picture, which nobody will
+ * draw, is neither looked for nor given room. */
+#define RENDER_TEXT_WIDTH 100000
+
 /* Like render_doc, but `basedir` is the document's directory, used to find
  * local images so an image block can be sized to the picture's aspect ratio.
  * render_doc is this with basedir = NULL. */

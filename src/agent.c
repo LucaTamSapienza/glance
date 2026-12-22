@@ -31,6 +31,13 @@ static int no_vault(void) {
     return 1;
 }
 
+/* Report a folder with more in it than a vault may hold (see VFiles): half an answer
+ * would pass for a whole one. Returns the exit status, 1. */
+static int too_large(void) {
+    puts("{\"ok\":false,\"error\":\"too many files in this folder: name a smaller one\"}");
+    return 1;
+}
+
 /* Length of the valid UTF-8 sequence at s, or 0 if the bytes there are not one. */
 static int utf8_len(const char *s) {
     static const unsigned min_cp[5] = { 0, 0, 0x80, 0x800, 0x10000 };
@@ -70,7 +77,7 @@ static void json_str_to(FILE *f, const char *s) {
 static void json_str(const char *s) { json_str_to(stdout, s); }
 
 void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
-    Doc *d = render_doc(src, len, 100000, 1);   /* huge width: no wrapping */
+    Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
     TOC t = {0};
     toc_build(d, &t);
     putchar('[');
@@ -105,7 +112,7 @@ void agent_outline_ex(const char *src, size_t len, int depth, int abstract) {
 void agent_outline(const char *src, size_t len) { agent_outline_ex(src, len, 0, 0); }
 
 void agent_section(const char *src, size_t len, const char *anchor) {
-    Doc *d = render_doc(src, len, 100000, 1);   /* huge width: no wrapping */
+    Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
     Section s = section_find(d, anchor);
 
     printf("{\"anchor\":");
@@ -152,6 +159,7 @@ int agent_graph(const char *dir) {
 
     Graph g;
     graph_build(dir, &g);                          /* shared with the TUI graph view */
+    if (g.cut) { graph_free(&g); return too_large(); }
 
     printf("{\"nodes\":[");
     for (int i = 0; i < g.nn; i++) { printf("%s", i ? "," : ""); json_str(g.node[i]); }
@@ -176,6 +184,7 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
 
     Graph g;
     graph_build(dir, &g);
+    if (g.cut) { graph_free(&g); return too_large(); }
     int start = graph_find(&g, note);
 
     printf("{\"note\":");
@@ -251,6 +260,7 @@ int agent_backlinks(const char *dir, const char *note, int want_context) {
 
     Graph g;
     graph_build(dir, &g);
+    if (g.cut) { graph_free(&g); return too_large(); }
     /* A bare name stands for every note called that; one with a folder for one note. A
      * name no note has can still be linked to: those links are listed, found or not. */
     int target = graph_find(&g, note), any = !strchr(note, '/');
@@ -300,6 +310,7 @@ int agent_since(const char *dir, long since) {
 
     VFiles files = {0};
     vault_scan(dir, &files);
+    if (files.cut) { vfiles_free(&files); return too_large(); }
 
     printf("{\"since\":%ld,\"changed\":[", since);
     int first = 1;
@@ -331,7 +342,8 @@ int agent_since(const char *dir, long since) {
 
 int agent_doctor(const char *dir, long now) {
     DoctorReport rep;
-    if (doctor_scan(dir, &rep) != 0) return no_vault();
+    int why = doctor_scan(dir, &rep);
+    if (why) return why == 2 ? too_large() : no_vault();
 
     int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
         unreadable = 0;
@@ -669,6 +681,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
 
     VFiles files = {0};
     vault_scan(dir, &files);
+    if (files.cut) { vfiles_free(&files); return too_large(); }
 
     Sec   *sec = NULL;
     int    nsec = 0, cap = 0;
@@ -683,7 +696,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
         if (!src) continue;
         raw_tokens += receipt_estimate_tokens(src, len);
 
-        Doc *d = render_doc(src, len, 100000, 1);
+        Doc *d = render_doc(src, len, RENDER_TEXT_WIDTH, 1);
         TOC t = {0};
         toc_build(d, &t);
 
@@ -886,7 +899,7 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
     if (!saved) { free(out); return no_edit("write failed"); }
 
     /* Confirm by echoing the updated section back. */
-    Doc *d = render_doc(out, len, 100000, 1);
+    Doc *d = render_doc(out, len, RENDER_TEXT_WIDTH, 1);
     Section s = section_find(d, anchor);
     char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
     printf("{\"ok\":true,\"file\":");

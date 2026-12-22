@@ -118,3 +118,7 @@ def run(t):
     titles = [h["title"] for h in t.glance("--outline", held).json()]
     has = {a: re.findall(r"w\d", t.glance("--section", "%s#%s" % (held, a)).json()["text"]) for a in titles}
     t.check("AGT-READS-20", has == {"A": ["w1", "w2", "w3", "w4", "w5"], "Quoted": ["w2"], "Listed": ["w3"]}, has)
+
+    (t.dir / "wide.png").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x64\0\0\x03\xe8\x08\x02\0\0\0")
+    text = [t.glance("--section", t.note("pic%s" % name, "# P\n\n![alt](%s)\n\nafter\n" % name)).json()["text"] for name in ("wide.png", "none.png")]
+    t.check("AGT-READS-21", text[0] == text[1] and "alt\n\nafter" in text[0], text)

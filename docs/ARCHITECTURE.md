@@ -25,6 +25,7 @@ src/
   search.c       case-insensitive full-text search over a Doc
   toc.c          table of contents from the headings of a Doc
   editor.c       rune-aware line-array text buffer and its history (undo, redo)
+  fence.c        the one folder `glance mcp` lets its tools reach
   draft.c        unsaved text kept outside the vault until it is saved or thrown away
   completion.c   bracket auto-pairing (no backtick/fence pairing)
   fuzzy.c        subsequence fuzzy match + ranking (the Ctrl-P file switcher)
@@ -85,7 +86,7 @@ testdata/        sample.md showcase + an example vault/
   drift — change behaviour in `agent.c`, never in two places.
 - **The untrusted-input boundary is the MCP server.** `json.c` caps parse
   depth and `mcp.c` validates UTF-8 on output and keeps every tool inside one folder
-  (`args_inside`: a new path argument must pass it); keep new MCP input paths
+  (`args_inside` and `fence.c`: a new path argument, or a path taken from a note, must pass it); keep new MCP input paths
   defensive (the audit that shaped this: `docs/archive/REVIEW.md`).
 - **The vault is a folder.** Reading never requires setup: no index file, no
   metadata. `vault.c` finds the root by walking up to a `.git`/`.obsidian`

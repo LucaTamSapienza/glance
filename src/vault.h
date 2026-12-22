@@ -54,7 +54,12 @@ int vault_decode(const char *t, char *out, size_t cap);
 char *vault_read(const char *root, const char *rel, size_t *len);
 
 /* A list of file paths relative to a vault root. */
-typedef struct { char **v; int n, cap; } VFiles;
+typedef struct {
+    char **v;
+    int n, cap;
+    long seen;      /* entries looked at */
+    int cut;        /* there was more than a vault may hold: the list is not whole */
+} VFiles;
 
 /* Recursively collect every *.md file under `root` (skipping dot-directories).
  * Paths are stored relative to `root`. `out` is cleared first. */

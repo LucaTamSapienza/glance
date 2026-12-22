@@ -11,13 +11,14 @@ typedef struct { int from, to, wiki; } GEdge;
 typedef struct {
     char  **node;   /* node names (relative paths), owned */
     int     nn;
+    int     cut;            /* the vault was too large to read whole (see VFiles) */
     char   *root;           /* the vault's real path, owned */
     int    *first, *next;   /* nodes chained by a hash of their stem, for graph_find */
     GEdge  *edge;
     int     ne, ecap;
 } Graph;
 
-/* Build the graph by scanning `root` recursively. `g` is zero-initialised by
+/* Build the graph by scanning `root` recursively; the links stay out when `cut` is set. `g` is zero-initialised by
  * the caller (or cleared here). */
 void graph_build(const char *root, Graph *g);
 

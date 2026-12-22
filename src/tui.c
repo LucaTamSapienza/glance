@@ -153,6 +153,7 @@ static int content_cols(App *a) {
 #define ANSWER_PAUSE_MS 300   /* a conflict answer comes after this long without typing */
 #define PASTE_GAP_MS    30    /* keys closer than this are a paste: undo takes it back whole */
 #define DRAFT_MS        1000  /* unsaved text is at most this much ahead of its draft */
+#define TOO_LARGE "too many files around %s to look for links"
 #define DRAFT_RETRY_MS  5000  /* when a draft could not be written */
 
 /* True if the event is Ctrl-<c> (c a lowercase letter). Terminals encode such a
@@ -1523,8 +1524,7 @@ static void go_back(App *a) {
     free(a->back[i].path);
 }
 
-/* Scan the whole vault (recursively) for .md files that link to the current
- * one, and open the backlinks panel listing them. */
+/* Open the panel of the notes in the vault that link to the current one. */
 static void open_backlinks(App *a) {
     for (int i = 0; i < a->nbl; i++) free(a->bl[i]);
     a->nbl = a->bl_sel = 0;
@@ -1533,16 +1533,15 @@ static void open_backlinks(App *a) {
     char root[4096], full[8192]; vault_root(a->path, root, sizeof root);
     Graph g;
     graph_build(root, &g);
-    int self = graph_find(&g, a->path), last = -1;
+    int self = graph_find(&g, a->path), last = -1, cut = g.cut;
     for (int e = 0; self >= 0 && e < g.ne && a->nbl < 256; e++) {
         int from = g.edge[e].from;                      /* a note's links stand together */
         if (g.edge[e].to != self || from == self || from == last) continue;
         snprintf(full, sizeof full, "%s/%s", root, g.node[from]);
-        a->bl[a->nbl++] = strdup(full);
-        last = from;
+        a->bl[a->nbl++] = strdup(full); last = from;
     }
     graph_free(&g);
-    if (a->nbl == 0) { snprintf(a->msg, sizeof a->msg, "no backlinks to %s", a->title); return; }
+    if (a->nbl == 0) { snprintf(a->msg, sizeof a->msg, cut ? TOO_LARGE : "no backlinks to %s", a->title); return; }
     a->blmode = 1;
 }
 
@@ -1550,12 +1549,13 @@ static void open_backlinks(App *a) {
 static void open_graph(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no vault (reading stdin)"); return; }
     vault_root(a->path, a->graph_root, sizeof a->graph_root);
-    graph_free(&a->graph);
-    graph_build(a->graph_root, &a->graph);
+    graph_free(&a->graph); graph_build(a->graph_root, &a->graph);
     a->graph_focus = graph_find(&a->graph, a->path);
-    if (a->graph_focus < 0) { snprintf(a->msg, sizeof a->msg, "current file is not in the vault"); return; }
-    a->graph_sel = 0;
-    a->graphmode = 1;
+    if (a->graph.cut || a->graph_focus < 0) {
+        snprintf(a->msg, sizeof a->msg, a->graph.cut ? TOO_LARGE : "%s is not in the vault", a->title);
+        return;
+    }
+    a->graph_sel = 0; a->graphmode = 1;
 }
 
 /* Graph-explorer keys: j/k select a neighbour, Enter opens it, Space re-centres

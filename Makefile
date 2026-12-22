@@ -48,7 +48,7 @@ endif
 
 # renderer + shared helpers, linked into both binaries
 CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/html_images.c $(SRC)/preprocess.c $(SRC)/source.c $(SRC)/theme.c \
-        $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/vault.c $(SRC)/graph.c \
+        $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/fence.c $(SRC)/vault.c $(SRC)/graph.c \
         $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/frontmatter.c $(SRC)/user_config.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 

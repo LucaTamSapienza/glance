@@ -22,8 +22,8 @@ typedef struct {
 typedef struct { DoctorNote *v; int n; } DoctorReport;
 
 /* Scan the vault at `root` and fill `out` (cleared first) with one entry per
- * note, sorted by path. Returns 0 on success, non-zero if `root` is
- * unreadable. */
+ * note, sorted by path. Returns 0 on success, 1 if `root` is unreadable, 2 if it
+ * holds more than a vault may (see VFiles). */
 int doctor_scan(const char *root, DoctorReport *out);
 
 void doctor_free(DoctorReport *out);

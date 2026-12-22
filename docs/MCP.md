@@ -47,7 +47,8 @@ is started in: Claude Code starts it in the project, while Claude Desktop starts
 which is no limit at all, so give it `--root`. Write the path in full there: `~` is
 expanded by a shell, not by a JSON file. Relative paths in a tool call start from that
 folder. `vault_seed` writes at the root of the repository, so it is refused when that lies
-above the folder. For several vaults add one server for each.
+above the folder. The doctor does not say whether a link that leads out has a file at its
+end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
 
 ### Try it by hand
 The server is just stdio JSON-RPC, so you can drive it from a shell:
@@ -92,6 +93,8 @@ corresponding `glance --…` command prints, so an agent can parse it directly.
 - **Methods:** `initialize`, `tools/list`, `tools/call`, `ping`, and
   `notifications/*` (notifications get no response). `initialize` echoes the
   client's `protocolVersion`.
+- **Size:** a folder with more than 100,000 notes, or a million entries of any kind, is
+  refused instead of answered in part: name a smaller one.
 - **Errors:** standard JSON-RPC codes — `-32700` parse error, `-32600` not a
   request (a batch included), `-32601` method not found, `-32602` unknown tool,
   `-32603` no room for the answer. A tool that fails, or gets a missing or
