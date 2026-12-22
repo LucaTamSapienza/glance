@@ -39,3 +39,4 @@ Basis: STRATEGY.md "One renderer" (the person and the agent cannot see different
 - RND-HTML-17  A folder as the note or as the output exits 1 and creates no file. ("says it wrote a file that is not there")
 - RND-HTML-18  A PDF is delivered whole even when the converter writes it slowly, to a name that starts with a dash too, and replaces the old one leaving nothing beside it.
 - RND-HTML-19 [manual]  When the converter fails, an older PDF of that name survives, the HTML is written as `OUT.pdf.html` and the exit status is 1; not in the suite because an installed Chrome would take over from the stand-in converter. ("I want the HTML and a clear message")
+- RND-HTML-20  When the page cannot be written in full, `glance-render --html > FILE` exits 1 and says so. ("says it wrote a file that is not there")

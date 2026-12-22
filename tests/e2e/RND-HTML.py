@@ -1,6 +1,11 @@
 """RND-HTML: self-contained HTML from glance-render --html and glance --export."""
 import base64
 import re
+import resource
+import signal
+import subprocess
+
+import e2e
 
 DOC = """# T [[wiki]]
 
@@ -76,6 +81,16 @@ def run(t):
     plain_body = t.render("--html", stdin=md).out.split("<main>\n")[1]
     front = t.render("--html", stdin="---\ntitle: a <b> & c\ntags:\n  - x\n---\n" + md).out.split("<main>\n")[1]
     t.check("RND-HTML-12", front == '<pre class="frontmatter">title: a &lt;b&gt; &amp; c\ntags:\n  - x\n</pre>\n' + plain_body)
+
+    # A disk that takes only the first 2 kB of the page.
+    def full_disk():
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (2048, 2048))
+
+    with open(t.dir / "cut.html", "wb") as cut:
+        r = subprocess.run([str(e2e.bin_dir() / "glance-render"), "--html", str(f)], stdout=cut, stderr=subprocess.PIPE,
+                           env=t.env(), preexec_fn=full_disk, timeout=20)
+    t.check("RND-HTML-20", r.returncode == 1 and b"write failed" in r.stderr)
 
     missing = t.glance("--export", t.dir / "nope.md", code=None)
     t.check("RND-HTML-7", missing.code == 1 and not (t.dir / "nope.html").exists()

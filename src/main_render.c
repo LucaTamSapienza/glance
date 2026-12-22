@@ -57,6 +57,13 @@ static int pull_flag(int *argc, char **argv, const char *flag) {
     return 0;
 }
 
+/* Print the finished text; returns the exit status, 1 when not all of it was written. */
+static int put_out(const char *text) {
+    if (fputs(text, stdout) >= 0 && fflush(stdout) == 0) return 0;
+    perror("glance-render: write failed");
+    return 1;
+}
+
 /* Parse flags, render the input Markdown, and print the ANSI to stdout. */
 int main(int argc, char **argv) {
     const char *theme_name = pull_theme(&argc, argv);
@@ -116,9 +123,9 @@ int main(int argc, char **argv) {
         free(src);
         if (html) html = html_embed_images(html, base);
         if (!html) { fprintf(stderr, "html render failed\n"); return 1; }
-        fputs(html, stdout);
+        int rc = put_out(html);
         free(html);
-        return 0;
+        return rc;
     }
 
     Doc *doc = render_doc_themed(src, len, width, theme, base);
@@ -129,7 +136,7 @@ int main(int argc, char **argv) {
     doc_free(doc);
     if (!out) { fprintf(stderr, "serialize failed\n"); return 1; }
 
-    fputs(out, stdout);
+    int rc = put_out(out);
     free(out);
-    return 0;
+    return rc;
 }
