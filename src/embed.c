@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* True for the bytes that make up a term (same rule as bm25.c). */
+/* True for the bytes that make up a term (plain ASCII; bm25.c reads words with terms.c). */
 static int is_term_byte(unsigned char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
 }

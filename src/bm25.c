@@ -6,12 +6,11 @@
  *   idf(t) = ln(1 + (N - df + 0.5) / (df + 0.5)).
  * A document's score is the sum of its per-term contributions.
  *
- * Tokenization: ASCII A–Z is lowercased to a–z; a "term" is a maximal run of
- * ASCII alphanumeric bytes [a-z0-9]; every other byte (punctuation, whitespace,
- * UTF-8 lead/continuation bytes) is a separator. Empty terms are skipped. There
- * is no stop-word removal — BM25's idf already down-weights common terms. */
+ * What a term is, so that a question finds its answer in other words of the same family,
+ * is in terms.c. */
 
 #include "bm25.h"
+#include "terms.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -34,19 +33,8 @@ struct Bm25 {
     DocEntry *docs; int nd, dcap;
     Term *terms; int nt, tcap;
     int *hash; int hcap;      /* open addressing: stores term index + 1, 0 = empty */
-    char *scratch; size_t scap;
     double avgdl;
 };
-
-/* True for the bytes that make up a term. */
-static int is_term_byte(unsigned char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
-}
-
-/* Lowercase an ASCII byte (A–Z only). */
-static unsigned char lower(unsigned char c) {
-    return (c >= 'A' && c <= 'Z') ? (unsigned char)(c - 'A' + 'a') : c;
-}
 
 /* FNV-1a hash of a NUL-terminated string. */
 static unsigned long hash_str(const char *s) {
@@ -151,37 +139,14 @@ static int term_hit(Bm25 *ix, int ti, int di) {
     return 0;
 }
 
-/* Ensure the scratch token buffer holds at least `need` bytes. Returns 0 on ok. */
-static int scratch_ensure(Bm25 *ix, size_t need) {
-    if (need <= ix->scap) return 0;
-    size_t nc = ix->scap ? ix->scap * 2 : 64;
-    while (nc < need) nc *= 2;
-    char *p = realloc(ix->scratch, nc);
-    if (!p) return -1;
-    ix->scratch = p; ix->scap = nc;
-    return 0;
-}
-
 int bm25_add(Bm25 *ix, int id, const char *text, size_t len) {
     int di = doc_push(ix, id);
     if (di < 0) return 1;
     int dl = 0;
-    size_t i = 0;
-    while (i < len) {
-        while (i < len && !is_term_byte((unsigned char)text[i])) i++;
-        if (i >= len) break;
-        size_t tl = 0;
-        while (i < len && is_term_byte((unsigned char)text[i])) {
-            if (scratch_ensure(ix, tl + 1) != 0) return 1;
-            ix->scratch[tl++] = (char)lower((unsigned char)text[i]);
-            i++;
-        }
-        if (scratch_ensure(ix, tl + 1) != 0) return 1;
-        ix->scratch[tl] = '\0';
-        int ti = term_intern(ix, ix->scratch);
-        if (ti < 0) return 1;
-        if (term_hit(ix, ti, di) != 0) return 1;
-        dl++;
+    char term[TERM_MAX];
+    for (size_t i = 0; term_next(text, len, &i, term); dl++) {
+        int ti = term_intern(ix, term);
+        if (ti < 0 || term_hit(ix, ti, di) != 0) return 1;
     }
     ix->docs[di].len = dl;
     return 0;
@@ -210,40 +175,17 @@ int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
     double *score = calloc((size_t)ix->nd, sizeof(double));
     if (!score) return 0;
 
-    /* Collect the distinct query terms that exist in the index. */
-    int *qt = NULL; int nqt = 0, qcap = 0;
-    char *buf = NULL; size_t bcap = 0;
-    size_t i = 0, qlen = strlen(query);
-    while (i < qlen) {
-        while (i < qlen && !is_term_byte((unsigned char)query[i])) i++;
-        if (i >= qlen) break;
-        size_t tl = 0;
-        while (i < qlen && is_term_byte((unsigned char)query[i])) {
-            if (tl + 1 > bcap) {
-                size_t nc = bcap ? bcap * 2 : 64;
-                while (nc < tl + 1) nc *= 2;
-                char *p = realloc(buf, nc);
-                if (!p) { free(buf); free(qt); free(score); return 0; }
-                buf = p; bcap = nc;
-            }
-            buf[tl++] = (char)lower((unsigned char)query[i]);
-            i++;
-        }
-        buf[tl] = '\0';
-        int ti = term_lookup(ix, buf);
-        if (ti < 0) continue;
-        int dup = 0;
-        for (int k = 0; k < nqt; k++) if (qt[k] == ti) { dup = 1; break; }
-        if (dup) continue;
-        if (nqt == qcap) {
-            int nc = qcap ? qcap * 2 : 8;
-            int *p = realloc(qt, (size_t)nc * sizeof(int));
-            if (!p) { free(buf); free(qt); free(score); return 0; }
-            qt = p; qcap = nc;
-        }
-        qt[nqt++] = ti;
+    /* The distinct query terms that exist in the index. Words such as "what" and "dove"
+     * say nothing about the answer; they count only when the question has no others. */
+    int *qt = malloc((strlen(query) + 1) * sizeof *qt), nqt = 0;
+    if (!qt) { free(score); return 0; }
+    int all = !terms_telling(query);
+    char term[TERM_MAX];
+    for (size_t at = 0; term_next(query, strlen(query), &at, term); ) {
+        int ti = all || !term_is_filler(term) ? term_lookup(ix, term) : -1, k = 0;
+        while (k < nqt && qt[k] != ti) k++;
+        if (ti >= 0 && k == nqt) qt[nqt++] = ti;
     }
-    free(buf);
 
     double N = (double)ix->nd;
     for (int k = 0; k < nqt; k++) {
@@ -288,6 +230,5 @@ void bm25_free(Bm25 *ix) {
     free(ix->terms);
     free(ix->docs);
     free(ix->hash);
-    free(ix->scratch);
     free(ix);
 }

@@ -69,7 +69,7 @@ instead of about 11,500, a 93% saving**. Three things in that output matter:
   citable as `note#heading`. glance first takes the best section from each
   matching note: the two that answer the question come back in full, and the
   status and history notes fit only as one-paragraph abstracts.
-- **`truncated`** names the best of what did not fit, in at most a fifth of the
+- **`truncated`** names the best of what did not fit, in at most a twelfth of the
   budget (more only when no section fits), and **`truncated_more`** counts the rest, so nothing is dropped
   silently: a second `lessons.md` section matched but did not fit, and the
   agent can fetch it with

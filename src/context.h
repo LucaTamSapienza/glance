@@ -8,8 +8,9 @@
  * prior), it decides which to include under a token budget. The decisions are:
  *
  *   - score order:    highest relevance first;
- *   - diversity:      a first pass takes at most one section per note so several
- *                     notes are represented before any note gets a second one;
+ *   - diversity:      each section taken from a note makes its others worth less, so
+ *                     equal answers come from several notes, but a note that answers
+ *                     much better than the rest may give several sections;
  *   - coarse-to-fine: a candidate whose full section text does not fit is taken
  *                     as its cheaper abstract if that fits, else deferred;
  *   - truncation:     everything left out is reported (the manifest), so the

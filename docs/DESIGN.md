@@ -147,6 +147,9 @@ This is deliberately *not* the usual chunk-and-embed RAG pipeline. It is
 **hybrid, structural, budget-constrained retrieval with provenance**, over a
 personal Markdown corpus, fully local.
 
+- **Words, not bytes.** A term has no case, accent or last vowel and plural `s`
+  (`terms.c`), Italian and English filler words in a question are ignored, and a section is
+  indexed with its note's path and the headings above it.
 - **Signal fusion.** Lexical (**BM25**, default) + **structural** (the heading
   tree) + **relational** (the link graph as a relevance prior — 1-hop expansion /
   personalized-PageRank-style propagation) + **dense** (optional, behind a flag).
@@ -168,7 +171,7 @@ needed (the "it was at token 4001" problem). The budget therefore:
   that same figure. The least it prints is an answer without sections (about 60
   tokens plus the query), which a smaller budget cannot shrink.
 - returns what fits **plus a truncation manifest** — the best of what was left out
-  (anchors + relevance scores, at most a fifth of the budget unless no section fits)
+  (anchors + relevance scores, at most a twelfth of the budget unless no section fits)
   and a count of the rest — so the agent *knows* there is more and can
   follow up (`read_section` on a dropped item) or raise the budget. **Never a
   silent drop.**
@@ -177,7 +180,8 @@ needed (the "it was at token 4001" problem). The budget therefore:
   dropped — never invisible, only lower-resolution.
 - selects **diversity-aware**, not pure top-score: cover several relevant
   notes/sections instead of over-spending on one, lowering the chance the needed
-  span is starved.
+  span is starved. Each section taken from a note lowers the worth of its others, so a
+  note that answers much better than the rest can still give more than one.
 - has a **default** of 4,000 tokens, so a forgotten budget is bounded instead of
   growing with the vault (on a vault smaller than that, reading the files can cost
   less); an explicit 0 lifts the cap. It is designed for an **iterative loop**

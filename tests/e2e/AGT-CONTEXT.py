@@ -88,3 +88,35 @@ def run(t):
     tight = t.glance("--context", "filler words", v, "--budget", 60).json()
     t.check("AGT-CONTEXT-9", tight["chunks"] == [] and "no result fits this budget" in tight.get("message", "")
             and len(tight["truncated"]) + tight.get("truncated_more", 0) == len(everything["chunks"]))
+
+    def found(folder, question, budget=4000):
+        """The sections an answer brings, best first, as "note#anchor"."""
+        return ["%s#%s" % (c["note"], c["anchor"]) for c in
+                t.glance("--context", question, t.dir / folder, "--budget", budget).json()["chunks"]]
+
+    for name, word in (("it", "La qualit\u00e0 delle gare"), ("nfd", "sanita\u0300"), ("el", "\u039b\u03cc\u03b3\u03bf\u03c2"),
+                       ("ru", "\u041c\u043e\u0441\u043a\u0432\u0430"), ("zh", "\u6211\u4eec\u5317\u4eac\u89c1"), ("no", "altro")):
+        t.note("words/%s.md" % name, "# T\n\n%s\n" % word)
+    asked = {"qualita": "it", "QUALIT\u00c0": "it", "qualita\u0300": "it", "gara": "it", "sanit\u00e0": "nfd", "\u03bb\u03cc\u03b3\u03bf\u03c2": "el",
+             "\u043c\u043e\u0441\u043a\u0432\u0430": "ru", "\u5317\u4eac": "zh"}
+    got = {q: found("words", q) for q in asked}
+    t.check("AGT-CONTEXT-11", all(got[q] == [n + ".md#T"] for q, n in asked.items()), got)
+
+    t.note("filler/noise.md", "# Dove\n\ndove sono, dove, what is where\n")
+    t.note("filler/keys.md", "# Chiavi\n\nnel cassetto\n")
+    t.check("AGT-CONTEXT-12", found("filler", "dove sono le chiavi?") == found("filler", "what is chiavi") == ["keys.md#Chiavi"]
+            and found("filler", "dove sono") == ["noise.md#Dove"])
+
+    t.note("under/clienti/rossi.md", "# Scheda\n\n## Contratto\n\n### Prezzo\n\nmille euro\n")
+    t.note("under/clienti/verdi.md", "# Scheda\n\n## Offerta\n\n### Prezzo\n\ndue euro\n")
+    t.check("AGT-CONTEXT-13", found("under", "prezzo rossi")[0].startswith("clienti/rossi.md#")
+            and found("under", "contratto euro", 0)[:3] != [] and "clienti/rossi.md#Prezzo" in found("under", "contratto", 0))
+
+    t.note("best/answer.md", "# Zebra\n\nzebra quagga savana\n\n# Quagga\n\nzebra quagga savana quagga\n")
+    for i in range(6):
+        t.note("best/weak%d.md" % i, "# W%d\n\nsavana %s\n" % (i, "parole " * 40))
+        t.note("best/tie%d.md" % i, "# A\n\nlince\n\n# B\n\nlince\n")
+    ties = found("best", "lince", 0)
+    ties_small = found("best", "lince", 330)
+    t.check("AGT-CONTEXT-14", {n.split("#")[0] for n in found("best", "zebra quagga savana", 0)[:2]} == {"answer.md"}
+            and len(ties) == 12 and len({n.split("#")[0] for n in ties_small}) == min(6, len(ties_small)) > 2, (ties, ties_small))

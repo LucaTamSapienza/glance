@@ -3,6 +3,10 @@
 
 #include <stdlib.h>
 
+/* What each section already taken from a note leaves of the worth of its others. Between
+ * 0.6 and 0.9 the answers found were the same (2026-12-22, 24 questions on two real vaults). */
+#define CTX_REPEAT 0.8
+
 /* Order candidate indices by score desc, breaking ties by index asc. Used with
  * qsort_r-free portability: the candidate array is passed through a file-static
  * pointer set just before the sort (single-threaded CLI path). */
@@ -32,8 +36,6 @@ CtxPlan context_plan(const CtxCand *cand, int n, size_t budget) {
     int unlimited = (budget == 0);
     int *order = malloc((size_t)n * sizeof *order);
     char *taken = calloc((size_t)n, 1);
-    /* note_seen is indexed by candidate position but keyed on note_id via a
-     * linear check; vaults are small enough that this stays cheap. */
     p.picks = malloc((size_t)n * sizeof *p.picks);
     p.trunc = malloc((size_t)n * sizeof *p.trunc);
     if (!order || !taken || !p.picks || !p.trunc) {
@@ -45,35 +47,38 @@ CtxPlan context_plan(const CtxCand *cand, int n, size_t budget) {
     g_cand = cand;
     qsort(order, (size_t)n, sizeof *order, by_score);
 
+    int notes = 0;
+    for (int i = 0; i < n; i++) if (cand[i].note_id >= notes) notes = cand[i].note_id + 1;
+    double *worth = malloc((size_t)(notes ? notes : 1) * sizeof *worth);
+    for (int i = 0; worth && i < notes; i++) worth[i] = 1.0;
+
+    /* Take the best that fits, again and again. Each section taken from a note makes the
+     * others in it worth less, so that several notes are heard, but a note that answers
+     * much better than the rest is heard first. Without a budget everything is taken. */
     size_t remaining = budget;
-
-    /* Has any already-picked candidate the same note as `note_id`? */
-    /* Pass 1 — diversity: at most one section per note, best score first. */
-    for (int k = 0; k < n; k++) {
-        int i = order[k];
-        int dup = 0;
-        for (int j = 0; j < p.npick; j++)
-            if (cand[p.picks[j].cand].note_id == cand[i].note_id) { dup = 1; break; }
-        if (dup) continue;
-        int gran;
-        size_t cost = fit(&cand[i], remaining, unlimited, &gran);
-        if (cost == 0 && !unlimited) continue;   /* try again in pass 2 */
-        p.picks[p.npick++] = (CtxPick){ i, gran, cost };
-        taken[i] = 1;
-        if (!unlimited) remaining -= cost;
+    for (int more = worth != NULL; more; ) {
+        int best = -1, best_gran = 0;
+        size_t best_cost = 0;
+        double top = 0.0;
+        more = 0;
+        for (int k = 0; k < n; k++) {
+            int i = order[k], gran;
+            if (cand[i].score <= top) break;             /* sorted: none after it is worth more */
+            double w = cand[i].score * worth[cand[i].note_id];
+            if (taken[i] || w <= top) continue;
+            size_t cost = fit(&cand[i], remaining, unlimited, &gran);
+            if (cost == 0 && !unlimited) continue;
+            best = i; best_gran = gran; best_cost = cost; top = w;
+            if (unlimited) break;
+        }
+        if (best < 0) break;
+        p.picks[p.npick++] = (CtxPick){ best, best_gran, best_cost };
+        taken[best] = 1;
+        worth[cand[best].note_id] *= CTX_REPEAT;
+        if (!unlimited) remaining -= best_cost;
+        more = 1;
     }
-
-    /* Pass 2 — fill remaining budget with additional sections, score order. */
-    for (int k = 0; k < n; k++) {
-        int i = order[k];
-        if (taken[i]) continue;
-        int gran;
-        size_t cost = fit(&cand[i], remaining, unlimited, &gran);
-        if (cost == 0 && !unlimited) continue;
-        p.picks[p.npick++] = (CtxPick){ i, gran, cost };
-        taken[i] = 1;
-        if (!unlimited) remaining -= cost;
-    }
+    free(worth);
 
     /* Truncation manifest — everything not taken, in score order. */
     for (int k = 0; k < n; k++) {
