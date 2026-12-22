@@ -972,39 +972,26 @@ static void draw_reader(App *a) {
 
 /* ---- Insert / Split editing ---------------------------------------------- */
 
-/* Visual rows a logical line occupies when soft-wrapped to `width` columns
- * (always at least one, so an empty line still takes a row). */
-static int eline_rows(const ELine *L, int width) {
-    if (width < 1) width = 1;
-    return ed_byte_to_col(L->b ? L->b : "", L->len) / width + 1;
-}
-
-/* The cursor's visual position relative to the first visible line `top` in a
- * pane `width` columns wide: how many wrapped rows down, and the column within. */
-static void editor_vcursor(Editor *e, int top, int width, int *vrow, int *vcol) {
-    if (width < 1) width = 1;
-    int r = 0;
-    for (int li = top; li < e->cy; li++) r += eline_rows(&e->lines[li], width);
-    int ccol = editor_cursor_col(e);
-    *vrow = r + ccol / width;
-    *vcol = ccol % width;
-}
-
-/* Keep the editor cursor visible in a pane `width` columns wide. Lines soft-wrap
- * (no horizontal scroll), so scrolling counts wrapped visual rows: advance the
- * top line until the cursor's visual row fits within the body. */
-static void editor_scroll(App *a, int width) {
-    int body = content_rows(a);
+/* Keep the editor cursor visible in a pane `width` columns wide, and return where it is
+ * in the pane. Lines soft-wrap, so a line can be taller than the screen and the first
+ * visible row may be in the middle of one (Editor.sub). */
+static void editor_scroll(App *a, int width, int *vrow, int *vcol) {
+    int body = content_rows(a), crow;
     Editor *e = &a->ed;
-    e->xoff = 0;                       /* wrapping replaces horizontal scroll */
-    if (e->cy < e->top) e->top = e->cy;
-    if (e->top < 0) e->top = 0;
-    for (;;) {
-        int vrow, vcol;
-        editor_vcursor(e, e->top, width, &vrow, &vcol);
-        if (vrow < body || e->top >= e->cy) break;
-        e->top++;
+    ed_locate(&e->lines[e->cy], e->cx, width, &crow, vcol);
+    if (e->top >= (int)e->n) e->top = (int)e->n - 1;
+    int max = ed_rows(&e->lines[e->top], width) - 1;
+    if (e->sub > max) e->sub = max;                    /* the line got shorter */
+    if (e->cy < e->top || (e->cy == e->top && crow < e->sub)) { e->top = e->cy; e->sub = crow; }
+    int row = crow - e->sub;
+    for (int li = e->top; li < e->cy; li++) row += ed_rows(&e->lines[li], width);
+    for (int over = row - (body > 1 ? body : 1) + 1; over > 0; ) {   /* rows to scroll by */
+        int left = ed_rows(&e->lines[e->top], width) - e->sub;
+        int step = left <= over ? left : over;
+        if (step == left) { e->top++; e->sub = 0; } else e->sub += step;
+        over -= step; row -= step;
     }
+    *vrow = row;
 }
 
 /* Draw the editor's visible lines into a pane at x0, soft-wrapped to `width`:
@@ -1013,31 +1000,31 @@ static void editor_scroll(App *a, int width) {
 static void draw_editor_pane(App *a, int x0, int width) {
     struct ncplane *p = a->plane;
     Editor *e = &a->ed;
-    int body = content_rows(a);
-    if (width < 1) width = 1;
+    int body = content_rows(a), row = 0;
     ncplane_set_styles(p, NCSTYLE_NONE);
     ncplane_set_fg_default(p);
     ncplane_set_bg_default(p);
-    int row = 0;
     for (size_t li = (size_t)e->top; li < e->n && row < body; li++) {
         ELine *L = &e->lines[li];
-        int nrows = eline_rows(L, width);
-        for (int sub = 0; sub < nrows && row < body; sub++, row++) {
-            if (!L->b || L->len == 0) continue;                 /* empty: blank row */
-            size_t s  = ed_col_to_byte(L->b, L->len, sub * width);
-            size_t en = ed_col_to_byte(L->b, L->len, (sub + 1) * width);
-            if (en <= s) continue;
-            char save = L->b[en]; L->b[en] = '\0';              /* clip one row in place */
-            ncplane_putstr_yx(p, row, x0, L->b + s);
-            L->b[en] = save;
-        }
+        int skip = li == (size_t)e->top ? e->sub : 0, cols = 0;
+        size_t from = 0, end;
+        do {
+            end = ed_row_end(L->b, L->len, from, width, &cols);
+            if (skip-- > 0) continue;
+            char *t = ed_visible(L->b, from, end);
+            if (t) ncplane_putstr_yx(p, row, x0, t);
+            free(t);
+            row++;
+        } while (from = end, end < L->len && row < body);
+        if (cols >= width) row++;                      /* the cursor's row after a full one */
     }
 }
 
 /* Full-screen editor (Insert mode): pane + status + hardware cursor. */
 static void draw_editor(App *a) {
     Editor *e = &a->ed;
-    editor_scroll(a, a->cols);
+    int vrow, vcol;
+    editor_scroll(a, a->cols, &vrow, &vcol);
     ncplane_erase(a->plane);
     draw_editor_pane(a, 0, a->cols);
 
@@ -1049,7 +1036,6 @@ static void draw_editor(App *a) {
                   e->cy + 1, editor_cursor_col(e) + 1);
     status_bar(a, status);
 
-    int vrow, vcol; editor_vcursor(e, e->top, a->cols, &vrow, &vcol);
     notcurses_cursor_enable(a->nc, vrow, vcol);
     notcurses_render(a->nc);
 }
@@ -1079,11 +1065,11 @@ static void render_preview(App *a) {
 static void draw_split(App *a) {
     struct ncplane *p = a->plane;
     Editor *e = &a->ed;
-    int leftw = a->cols / 2, rightw = a->cols - leftw - 1, body = content_rows(a);
+    int leftw = a->cols / 2, rightw = a->cols - leftw - 1, body = content_rows(a), vrow, vcol;
     if (a->preview_old || !a->preview) render_preview(a);
-    editor_scroll(a, leftw);
+    editor_scroll(a, leftw > 0 ? leftw : 1, &vrow, &vcol);
     ncplane_erase(p);
-    draw_editor_pane(a, 0, leftw);
+    draw_editor_pane(a, 0, leftw > 0 ? leftw : 1);
 
     /* divider */
     RGB d = a->theme->divider;
@@ -1120,7 +1106,6 @@ static void draw_split(App *a) {
                   a->title, e->dirty ? " *" : "");
     status_bar(a, status);
 
-    int vrow, vcol; editor_vcursor(e, e->top, leftw, &vrow, &vcol);
     notcurses_cursor_enable(a->nc, vrow, vcol);
     notcurses_render(a->nc);
 }

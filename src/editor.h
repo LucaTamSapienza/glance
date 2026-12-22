@@ -13,13 +13,14 @@
 typedef struct {
     char  *b;
     size_t len, cap;
+    int    cr;           /* the line ends in CRLF: the '\r' is kept here, out of the text */
 } ELine;
 
 typedef struct {
     ELine *lines;
     size_t n, cap;
     int    cy, cx;       /* cursor: line index, byte offset within the line */
-    int    top, xoff;    /* scroll: first visible line, left display-col offset */
+    int    top, sub;     /* scroll: first visible line, and its first visible wrapped row */
     int    goal_col;     /* desired display col for vertical moves; -1 = recompute */
     int    dirty;        /* edited since last sync to disk/source */
 } Editor;
@@ -47,11 +48,30 @@ void editor_end(Editor *e);
 void editor_word_left(Editor *e);
 void editor_word_right(Editor *e);
 
-/* display column of the cursor within its line (rune-count approximation) */
+/* column of the cursor within its line, counted in characters */
 int editor_cursor_col(const Editor *e);
 
-/* UTF-8 column<->byte helpers over a raw line (shared with the drawing code) */
+/* character column <-> byte offset in a raw line */
 int    ed_byte_to_col(const char *b, size_t byte);
 size_t ed_col_to_byte(const char *b, size_t len, int col);
+
+/* ---- soft wrapping, in terminal columns ---- */
+
+#define ED_TAB 8         /* a tab reaches the next multiple of this many columns */
+
+/* End of the wrapped row that starts at byte `from` of the len-byte line b, `width`
+ * columns wide: at least one character, never half a wide one. *cols gets its width. */
+size_t ed_row_end(const char *b, size_t len, size_t from, int width, int *cols);
+
+/* Rows line L takes at `width` columns, at least one. A last row that is exactly full
+ * is followed by an empty one, where the cursor goes at the end of the line. */
+int ed_rows(const ELine *L, int width);
+
+/* The wrapped row and the column where byte `at` of line L is drawn. */
+void ed_locate(const ELine *L, size_t at, int width, int *row, int *col);
+
+/* The bytes [from, to) of b as they are drawn: tabs become spaces, and what a terminal
+ * cannot show (control characters, invalid UTF-8) becomes U+FFFD. Owned, or NULL. */
+char *ed_visible(const char *b, size_t from, size_t to);
 
 #endif /* GLANCE_EDITOR_H */

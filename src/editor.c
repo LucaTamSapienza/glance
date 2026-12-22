@@ -13,17 +13,114 @@
 
 /* ---- column <-> byte conversion ------------------------------------------ */
 
-/* Display column of the byte offset `byte` within line b. */
-int ed_byte_to_col(const char *b, size_t byte) {
-    return u8_width(b, byte);
+/* Bytes of the character at b[i], i < len; a byte that starts no complete UTF-8
+ * sequence is a character of its own, so odd bytes can be passed and deleted singly. */
+static size_t rune_at(const char *b, size_t len, size_t i) {
+    size_t n = (size_t)u8_runelen((unsigned char)b[i]);
+    if (i + n > len) return 1;
+    for (size_t k = 1; k < n; k++) if (!u8_cont((unsigned char)b[i + k])) return 1;
+    return n;
 }
 
-/* Byte offset of display column `col` within the `len`-byte line b. */
+/* Bytes of the character that ends just before b[i], i > 0. */
+static size_t rune_before(const char *b, size_t i) {
+    size_t k = 1;
+    while (k < 4 && k < i && u8_cont((unsigned char)b[i - k])) k++;
+    return rune_at(b, i, i - k) == k ? k : 1;
+}
+
+int ed_byte_to_col(const char *b, size_t byte) {
+    int c = 0;
+    for (size_t i = 0; i < byte; i += rune_at(b, byte, i)) c++;
+    return c;
+}
+
 size_t ed_col_to_byte(const char *b, size_t len, int col) {
     size_t i = 0;
-    for (int c = 0; i < len && c < col; c++)
-        i += u8_runelen((unsigned char)b[i]);
-    return i > len ? len : i;
+    for (int c = 0; i < len && c < col; c++) i += rune_at(b, len, i);
+    return i;
+}
+
+/* ---- soft wrapping -------------------------------------------------------- */
+
+/* Terminal columns of the glyph at b[i] drawn at column col. *next gets the byte after
+ * it, past the marks, joiners and modifiers that draw in the same cells. */
+static int glyph(const char *b, size_t len, size_t i, int col, size_t *next) {
+    size_t n = i + rune_at(b, len, i);
+    *next = n;
+    if (b[i] == '\t') return ED_TAB - col % ED_TAB;
+    unsigned char ch = (unsigned char)b[i];
+    if (n == i + 1 && (ch < 0x20 || ch >= 0x7f)) return 1;       /* shown as U+FFFD */
+    int w = u8_display_width(b + i, n - i);
+    while (n < len && (unsigned char)b[n] >= 0x80) {
+        size_t m = n + rune_at(b, len, n);
+        if (m == n + 1) break;
+        int wider = u8_display_width(b + i, m - i), alone = u8_display_width(b + n, m - n);
+        if (wider != w && alone != 0) break;          /* the next glyph */
+        w = wider; n = m;
+    }
+    *next = n;
+    return w;
+}
+
+size_t ed_row_end(const char *b, size_t len, size_t from, int width, int *cols) {
+    int col = 0;
+    size_t i = from, next;
+    while (i < len) {
+        int w = glyph(b, len, i, col, &next);
+        if (col + w > width) {
+            if (i > from) break;
+            w = width;                                /* wider than the pane itself */
+        }
+        col += w; i = next;
+    }
+    if (cols) *cols = col;
+    return i;
+}
+
+int ed_rows(const ELine *L, int width) {
+    int rows = 0, cols = 0;
+    size_t i = 0;
+    do { i = ed_row_end(L->b, L->len, i, width, &cols); rows++; } while (i < L->len);
+    return rows + (cols >= width);
+}
+
+void ed_locate(const ELine *L, size_t at, int width, int *row, int *col) {
+    size_t from = 0, next;
+    int cols = 0;
+    *row = *col = 0;
+    for (;;) {
+        size_t end = ed_row_end(L->b, L->len, from, width, &cols);
+        if (at < end) break;
+        if (end >= L->len) {                          /* the end of the line */
+            *col = cols;
+            if (cols >= width) { ++*row; *col = 0; }
+            return;
+        }
+        from = end; ++*row;
+    }
+    for (size_t i = from; i < at; i = next) {
+        int w = glyph(L->b, L->len, i, *col, &next);
+        if (next > at) break;                         /* inside a glyph: on its first cell */
+        *col += w;
+    }
+}
+
+char *ed_visible(const char *b, size_t from, size_t to) {
+    char *out = malloc((to - from) * ED_TAB + 1), *o = out;
+    if (!out) return NULL;
+    int col = 0;
+    size_t next;
+    for (size_t i = from; i < to; i = next) {
+        int w = glyph(b, to, i, col, &next);
+        unsigned char ch = (unsigned char)b[i];
+        if (ch == '\t') { memset(o, ' ', (size_t)w); o += w; }
+        else if (next == i + 1 && (ch < 0x20 || ch >= 0x7f)) o += u8_encode(0xFFFD, o);
+        else { memcpy(o, b + i, next - i); o += next - i; }
+        col += w;
+    }
+    *o = '\0';
+    return out;
 }
 
 /* ---- line primitives ------------------------------------------------------ */
@@ -79,7 +176,7 @@ static void lines_reserve(Editor *e, size_t need) {
 static ELine *lines_insert(Editor *e, size_t idx) {
     lines_reserve(e, 1);
     memmove(&e->lines[idx + 1], &e->lines[idx], (e->n - idx) * sizeof(ELine));
-    e->lines[idx].b = NULL; e->lines[idx].len = 0; e->lines[idx].cap = 0;
+    memset(&e->lines[idx], 0, sizeof(ELine));
     e->n++;
     return &e->lines[idx];
 }
@@ -93,7 +190,7 @@ static void lines_remove(Editor *e, size_t idx) {
 
 /* ---- init / teardown / serialize ----------------------------------------- */
 
-/* Split src into lines (on '\n'); the cursor starts at the top-left. */
+/* Split src into lines (on '\n' or CRLF); the cursor starts at the top-left. */
 void editor_init(Editor *e, const char *src, size_t len) {
     memset(e, 0, sizeof *e);
     e->goal_col = -1;
@@ -101,7 +198,8 @@ void editor_init(Editor *e, const char *src, size_t len) {
     for (size_t i = 0; i <= len; i++) {
         if (i == len || src[i] == '\n') {
             ELine *L = lines_insert(e, e->n);
-            el_set(L, src + start, i - start);
+            L->cr = i < len && i > start && src[i - 1] == '\r';
+            el_set(L, src + start, i - start - (size_t)L->cr);
             start = i + 1;
             if (i == len) break;
         }
@@ -116,17 +214,20 @@ void editor_free(Editor *e) {
     memset(e, 0, sizeof *e);
 }
 
-/* Join the lines with '\n' (no trailing newline) into an owned string. */
+/* Join the lines, each with the ending it had (no trailing newline), into an owned string. */
 char *editor_source(const Editor *e, size_t *out_len) {
     size_t total = 0;
-    for (size_t i = 0; i < e->n; i++) total += e->lines[i].len + 1; /* + '\n' */
+    for (size_t i = 0; i < e->n; i++) total += e->lines[i].len + 2; /* + CRLF */
     char *out = malloc(total + 1);
     if (!out) { if (out_len) *out_len = 0; return NULL; }
     size_t p = 0;
     for (size_t i = 0; i < e->n; i++) {
         memcpy(out + p, e->lines[i].b ? e->lines[i].b : "", e->lines[i].len);
         p += e->lines[i].len;
-        if (i + 1 < e->n) out[p++] = '\n';   /* no trailing newline */
+        if (i + 1 < e->n) {                  /* no trailing newline */
+            if (e->lines[i].cr) out[p++] = '\r';
+            out[p++] = '\n';
+        }
     }
     out[p] = '\0';
     if (out_len) *out_len = p;
@@ -155,6 +256,9 @@ void editor_newline(Editor *e) {
     el_set(nl, tail, tail_len);
     /* truncate current line at the cursor (note lines_insert may realloc) */
     L = &e->lines[e->cy];
+    nl = &e->lines[e->cy + 1];
+    nl->cr = L->cr;                         /* the tail keeps the ending, the new break copies it, */
+    if ((size_t)e->cy + 2 == e->n && e->cy > 0) L->cr = e->lines[e->cy - 1].cr;  /* or its neighbour's */
     L->len = e->cx;
     if (L->b) L->b[L->len] = '\0';
     e->cy++; e->cx = 0;
@@ -166,8 +270,7 @@ void editor_newline(Editor *e) {
 void editor_backspace(Editor *e) {
     if (e->cx > 0) {
         ELine *L = cur(e);
-        size_t prev = e->cx - 1;
-        while (prev > 0 && u8_cont((unsigned char)L->b[prev])) prev--;
+        size_t prev = e->cx - rune_before(L->b, e->cx);
         el_erase(L, prev, e->cx - prev);
         e->cx = prev;
     } else if (e->cy > 0) {
@@ -175,6 +278,7 @@ void editor_backspace(Editor *e) {
         size_t join = prevL->len;
         ELine *L = cur(e);
         el_insert(prevL, prevL->len, L->b ? L->b : "", L->len);
+        prevL->cr = L->cr;
         lines_remove(e, e->cy);
         e->cy--; e->cx = (int)join;
     } else {
@@ -188,12 +292,11 @@ void editor_backspace(Editor *e) {
 void editor_delete(Editor *e) {
     ELine *L = cur(e);
     if ((size_t)e->cx < L->len) {
-        size_t next = e->cx + 1;
-        while (next < L->len && u8_cont((unsigned char)L->b[next])) next++;
-        el_erase(L, e->cx, next - e->cx);
+        el_erase(L, e->cx, rune_at(L->b, L->len, e->cx));
     } else if ((size_t)e->cy + 1 < e->n) {
         ELine *nl = &e->lines[e->cy + 1];
         el_insert(L, L->len, nl->b ? nl->b : "", nl->len);
+        L->cr = nl->cr;
         lines_remove(e, e->cy + 1);
     } else {
         return;
@@ -204,7 +307,6 @@ void editor_delete(Editor *e) {
 
 /* ---- movement ------------------------------------------------------------- */
 
-/* Display column of the cursor within its line. */
 int editor_cursor_col(const Editor *e) {
     return ed_byte_to_col(e->lines[e->cy].b ? e->lines[e->cy].b : "", e->cx);
 }
@@ -212,10 +314,7 @@ int editor_cursor_col(const Editor *e) {
 /* Move one rune left, wrapping to the end of the previous line. */
 void editor_left(Editor *e) {
     if (e->cx > 0) {
-        ELine *L = cur(e);
-        size_t p = e->cx - 1;
-        while (p > 0 && u8_cont((unsigned char)L->b[p])) p--;
-        e->cx = (int)p;
+        e->cx -= (int)rune_before(cur(e)->b, e->cx);
     } else if (e->cy > 0) {
         e->cy--;
         e->cx = (int)e->lines[e->cy].len;
@@ -227,8 +326,7 @@ void editor_left(Editor *e) {
 void editor_right(Editor *e) {
     ELine *L = cur(e);
     if ((size_t)e->cx < L->len) {
-        e->cx += u8_runelen((unsigned char)L->b[e->cx]);
-        if ((size_t)e->cx > L->len) e->cx = (int)L->len;
+        e->cx += (int)rune_at(L->b, L->len, e->cx);
     } else if ((size_t)e->cy + 1 < e->n) {
         e->cy++; e->cx = 0;
     }
@@ -257,9 +355,6 @@ void editor_down(Editor *e) {
 void editor_home(Editor *e) { e->cx = 0; e->goal_col = -1; }
 void editor_end(Editor *e)  { e->cx = (int)cur(e)->len; e->goal_col = -1; }
 
-/* A word separator: ASCII space or tab. Multibyte runes are continuation/lead
- * bytes (>= 0x80), never separators, so word jumps stop on real boundaries and
- * the cursor stays on a rune boundary. */
 /* True for bytes that separate words: whitespace and ASCII punctuation. A word
  * is a run of alphanumerics, '_', or non-ASCII (UTF-8) bytes, so accented
  * letters stay inside a word while punctuation stops the jump. */
