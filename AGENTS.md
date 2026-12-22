@@ -38,15 +38,12 @@ Each retrieval carries a token receipt. When you report what you found, say what
 the lookup saved ("glance: 483 of 2,281 tokens, 78% saved"). Read files raw for
 source code, or when you need a whole file verbatim.
 
-Never run `./glance` in the background or with `&`: without a controlling
-terminal it spins at 100% CPU.
-
 ## Build and check
 
 ```sh
 make            # ./glance (TUI + CLI) and ./glance-render
 make check      # the gate: everything below plus lints; lists every failure at once
-make test       # end-to-end scenarios, ~1 s   (SAN=1: the same on sanitizer builds)
+make test       # end-to-end scenarios, ~7 s   (SAN=1: the same on sanitizer builds)
 make test-ui    # native-preview WebKit suite (macOS GUI session, not in the gate)
 make install    # copy to $(PREFIX)/bin, default /usr/local
 ./glance --help # every command and key binding

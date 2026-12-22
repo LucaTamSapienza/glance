@@ -269,14 +269,15 @@ brew install md4c notcurses pkg-config
 git clone https://github.com/LucaTamSapienza/glance
 cd glance
 make                 # builds both CLIs and build/Glance.app on macOS
-make test            # end-to-end scenarios against the built binaries (~1 s)
+make test            # end-to-end scenarios against the built binaries, Reader included (~7 s)
 make test SAN=1      # the same on sanitizer builds (UBSan, + ASan where it can start)
 make test-ui         # native preview integration test (macOS graphical session)
 make install         # copy onto your PATH (/usr/local/bin; honours PREFIX/DESTDIR)
 ```
 
 For a no-sudo install: `make install PREFIX=~/.local` (with `~/.local/bin` on your
-`PATH`). The preview app is installed under `PREFIX/libexec/glance/Glance.app`
+`PATH`). On Ubuntu 24.04 the libraries come from `sudo apt install libmd4c-dev
+libnotcurses-dev libncurses-dev pkg-config`. The preview app is installed under `PREFIX/libexec/glance/Glance.app`
 (`PREFIX/libexec/glance/glance-preview` on Linux).
 `make uninstall` removes both binaries and the app. From a release archive, keep
 `Glance.app` beside the `glance` executable. Building the app also requires the

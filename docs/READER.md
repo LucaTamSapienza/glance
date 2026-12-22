@@ -98,7 +98,10 @@ subsequence match (ranked best-first), `↑`/`↓` or `Ctrl-N`/`Ctrl-P` to move,
 **Live reload across sessions**: if the file changes on disk and your buffer has
 no unsaved edits, glance adopts the new version automatically — so a second
 glance session editing the same file syncs through. With unsaved edits it instead
-shows a conflict prompt: `r` to reload (take the disk copy) or `k` to keep yours.
+shows a conflict prompt: `r` to reload (take the disk copy) or `k` to keep yours. The
+answer counts only after a short pause in typing (300 ms), any other key leaves the
+question open, and `:w` waits for it. When the file is deleted glance says so, keeps the
+text, and asks before you quit.
 
 Press `?` to slide out a **key legend** on the right; the document reflows into
 the space beside it. **Trackpad / mouse-wheel scrolling** works in every mode

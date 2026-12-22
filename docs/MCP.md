@@ -61,7 +61,7 @@ section.
 | Tool | Arguments | Returns |
 |------|-----------|---------|
 | `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; the budget and receipt cover the whole answer, and `message` says when there are no results |
-| `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt |
+| `vault_section`   | `file`, `heading?`        | one heading's subtree + a token receipt; `found` is false when the heading is missing. A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, optional per-heading abstract |
 | `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
 | `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line |
@@ -89,4 +89,5 @@ corresponding `glance --…` command prints, so an agent can parse it directly.
   write changes nothing.
 - **Writes are surgical:** `vault_edit` / `vault_set_frontmatter` change a
   section or a frontmatter key in place (formatting preserved) and save
-  atomically — the agent never rewrites a whole file.
+  atomically — the agent never rewrites a whole file. Writers of the same note take
+  turns, a symlink is followed instead of replaced, and a read-only note is refused.

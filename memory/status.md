@@ -1,6 +1,6 @@
 # Status
 
-> Last updated: 2026-12-21 (`make check` and the TUI driver; the vision in STRATEGY.md; agent-first README, PR #32; Linux port and Linux `--ui` on main since PRs #30 and #31).
+> Last updated: 2026-12-22 (the reliability audit: about 85 defects fixed, the Reader under `make test`, Linux in CI).
 > What's done, what's in flight, what's open. Rules live in
 > AGENTS.md and invariants in docs/ARCHITECTURE.md, not here.
 
@@ -8,7 +8,9 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-17, MDR-3/MDR-4): the 30 C unit suites are gone. `make test` runs 11 end-to-end scenarios (`tests/e2e/`, Python stdlib only) against the built `glance`, `glance-render` and `glance mcp` in about 1 s (22 s before); `make test SAN=1` runs them on UBSan builds (ASan where it starts), and CI runs that. `feature/MAP.md` lists 20 features, each with a `review/ID.md` note whose checks the scenarios assert by ID; `tests/e2e/run.py` lints the trace. Eight TUI features (`RDR-*`) have manual checks only, by decision, and `PRV-UI` keeps `make test-ui`. Luca confirmed all 20 review notes on 2026-12-21. Why: [[decisions]].
+Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 7 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 246 checks run by themselves (98 before), ten stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
+
+Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open.
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
@@ -92,17 +94,14 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
-- **Other gaps in the review notes** (`make test` lists every `[gap]` check): `vault_context` on a missing folder answers an empty success (AGT-MCP-10); a TOC jump lands on the last row (RDR-TOC-6).
+- **From the audit, known and not fixed:** `replace` can delete a heading quoted or listed inside the section that `--section` did not show; the doctor calls a vault `clean` with an unreadable subfolder in it; a heading that is only an image cannot be edited; the Reader's save does not take the lock that `--edit` takes; hard links break on save; unsaved text is lost when the terminal closes, and there is no undo; `vault_*` tools reach any file the user can (no `--root`).
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent
   planes are the right fix); flip enhanced keyboard on by default only after
-  field testing; remote (`http`) images aren't fetched; wide tables overflow
-  rather than wrap; wrapping and the editor cursor count one column
-  per codepoint, so a wrapped line of CJK text is clipped at the pane edge
-  (tables and Reader drawing use display width; MDR-9); task-list
-  checkboxes render only in the HTML export (render.c ignores `is_task` —
-  terminal sinks show a plain bullet); raw HTML is dropped by the terminal
-  sinks but passes verbatim into the HTML export; selection/cursor/search-hit
+  field testing; remote (`http`) images aren't fetched; wide tables and code lines overflow
+  rather than wrap; the editor cursor counts one column per codepoint; task-list
+  checkboxes render only in the HTML export (render.c ignores `is_task`);
+  selection/cursor/search-hit
   and graph-explorer colors are hardcoded outside the theme (`hit_fg` not
   settable from config); silent fixed caps (back-stack 64, backlinks/graph
   panels 256, 16 image planes).
@@ -117,18 +116,15 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   fill plan (seed → fill via `--edit` → doctor exit 0).
 - **Doc rot (found by the 2026-07-10 re-read):** DESIGN.md §9/M3 still says
   "model pending the benchmark" (superseded by feat/semantic-minilm — update
-  at merge); tui.c's header comment still describes the pre-vi two-mode UI;
-  editor.c keeps a stale duplicate `ed_wordsep` comment and the dead
-  `Editor.xoff` field.
+  at merge).
 - **Security residual** (from the review): relative `../` image/link targets
   aren't confined to the vault.
 - **Product:** the `glance` name collides with the OpenStack CLI — decide
   (rename? Homebrew tap name?) before packaging.
-- **Linux** (2026-11-05, Ubuntu 24.04, notcurses 3.0.7 from apt; PR #30):
-  `make`, `make test` (ASan+UBSan), `make install`
-  pass. Residuals: a lone Esc is swallowed by notcurses 3.0.7 (press Esc
-  twice) — see [[lessons]]; clipboard/link opening/image paste are
-  macOS-only (`pbcopy`/`open`/`osascript`); no Linux CI.
+- **Linux** (2026-12-22, Ubuntu 24.04, notcurses 3.0.7, md4c 0.4.8): `make`,
+  `make test` and the ASan+UBSan run pass in a container. Residuals: clipboard, link
+  opening and image paste are macOS-only (`pbcopy`/`open`/`osascript`); the GTK
+  preview has no scenario.
 
 - **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (needs feat/semantic-minilm merged); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
 - **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.

@@ -270,7 +270,7 @@ All print JSON to stdout; every read view is bounded so it stays token-cheap.
 | Command | What it returns |
 |---|---|
 | `glance --outline FILE [--depth N] [--abstract]` | heading tree, depth-bounded, each heading's first paragraph as `abstract` |
-| `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text or its slug) |
+| `glance --section "FILE#Heading"` | one heading's subtree + a token `receipt` (anchor matches the heading text, else its slug; `found` says whether it did) |
 | `glance --context "QUERY" DIR [--budget N]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty |
 | `glance --neighbors "Note" DIR [--depth H]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path) |
 | `glance --backlinks "Note" DIR [--context]` | notes linking to Note; `--context` adds the citing line |
