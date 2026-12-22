@@ -54,3 +54,11 @@ def run(t):
     tabs = plain(t.render("-w", 40, stdin="```c\nint\ta;\t// 日本語\nlonger\tb;\n```\n").out).split("\n")
     t.check("RND-CODE-9", tabs[0].rstrip() == " int a;  // 日本語" and tabs[1].rstrip() == " longer  b;"
             and [columns(l) for l in tabs[:2]] == [40, 40], tabs)
+
+    code = "** a **\n---\n```\n__ b __"
+    held = {"fence": "````\n%s\n````" % code, "tilde": "~~~\n%s\n~~~" % code, "indented": "    " + code.replace("\n", "\n    "),
+            "item": "- x\n\n  ````\n  %s\n  ````" % code.replace("\n", "\n  "), "first": "- ````\n  %s\n  ````" % code.replace("\n", "\n  "),
+            "quote": "> ````\n> %s\n> ````" % code.replace("\n", "\n> "), "inline": "```not a fence```"}
+    after = {k: [l.strip(" │") for l in plain(t.render("-w", 60, stdin=v + "\n\nthen ** bold ** text\n").out).split("\n") if l.strip(" │")]
+             for k, v in held.items()}
+    t.check("RND-CODE-10", all(l[-1] == "then bold text" and (k == "inline" or l[-5:-1] == code.split("\n")) for k, l in after.items()), after)

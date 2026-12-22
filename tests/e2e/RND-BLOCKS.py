@@ -113,3 +113,7 @@ def run(t):
         wrapped = plain(t.render("-w", w, stdin=hard).out).split("\n")
         tight[w] = (max(map(columns, wrapped)), "".join("".join(wrapped).split()).replace("•", "") == letters)
     t.check("RND-BLOCKS-19", all(widest <= w and whole for w, (widest, whole) in tight.items()), tight)
+
+    crlf = "# T\n\ntext ** b ** x\n---\n\n- a\n\n  b\n"
+    t.check("RND-BLOCKS-20", plain(t.render("-w", 60, stdin="price** and cost** are\n").out).split("\n")[0] == "price** and cost** are"
+            and t.render("-w", 40, t.note("crlf.md", crlf.replace("\n", "\r\n"))).out == t.render("-w", 40, stdin=crlf).out)

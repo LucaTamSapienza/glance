@@ -2,8 +2,8 @@
  *
  * Works line by line. Bold tightening rewrites "** x **" to "**x**" outside of
  * code; setext neutralizing inserts a blank line before a stray "---"/"==="
- * underline so it can't absorb the paragraph above into a heading. Fenced and
- * inline code are left untouched.
+ * underline so it can't absorb the paragraph above into a heading. Code (fenced,
+ * indented, inline) is left untouched, also inside quotes and list items.
  */
 #include "preprocess.h"
 
@@ -31,20 +31,13 @@ static void sb_putc(SB *sb, char c) { sb_putn(sb, &c, 1); }
 
 /* ---- line classification -------------------------------------------------- */
 
-/* Offsets of the first and one-past-last non-space/tab byte of [s, s+n). */
+/* Offsets of the first and one-past-last byte of [s, s+n) that is not a space, a tab or
+ * the carriage return of a CRLF line ending. */
 static void trim_bounds(const char *s, size_t n, size_t *lo, size_t *hi) {
     size_t a = 0, b = n;
     while (a < b && (s[a] == ' ' || s[a] == '\t')) a++;
-    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) b--;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
     *lo = a; *hi = b;
-}
-
-/* A fence marker line: trimmed text starts with ``` or ~~~. */
-static int is_fence(const char *s, size_t n) {
-    size_t lo, hi; trim_bounds(s, n, &lo, &hi);
-    return hi - lo >= 3 &&
-           ((s[lo] == '`' && s[lo+1] == '`' && s[lo+2] == '`') ||
-            (s[lo] == '~' && s[lo+1] == '~' && s[lo+2] == '~'));
 }
 
 /* A setext underline: a run of only '-' or only '=' (length >= 1). */
@@ -69,6 +62,125 @@ static int is_thematic_break(const char *s, size_t n) {
         else if (s[i] != ' ' && s[i] != '\t') return 0;
     }
     return count >= 3;
+}
+
+/* ---- code blocks --------------------------------------------------------- */
+
+#define MAX_NEST 64
+
+/* The blocks open around the current line: the quotes and list items that hold it,
+ * outermost first, and the code block it may belong to. */
+typedef struct {
+    int n, item[MAX_NEST];     /* for a list item the columns its text is indented by, 0 for a quote */
+    char fence; int fence_len; /* the open fence's character and length, or 0 */
+    int fresh;                 /* no paragraph is open: the next line starts a block */
+    int indented;              /* the last line was indented code */
+} Blocks;
+
+/* A place in a line: a byte that is not blank, and how far the blanks before it reach. */
+typedef struct { const char *s; size_t n, i; int col, indent; } At;
+
+/* Step over spaces and tabs, adding their columns to the indent. */
+static void at_blanks(At *a) {
+    for (; a->i < a->n && (a->s[a->i] == ' ' || a->s[a->i] == '\t'); a->i++) {
+        int w = a->s[a->i] == '\t' ? 4 - a->col % 4 : 1;
+        a->col += w; a->indent += w;
+    }
+}
+
+/* Step over the k bytes of a marker and the blanks after it. */
+static void at_step(At *a, size_t k) {
+    a->i += k; a->col += (int)k; a->indent = 0;
+    at_blanks(a);
+}
+
+/* Step over a quote marker and the one space that belongs to it; 0 when there is none. */
+static int at_quote(At *a) {
+    if (a->indent > 3 || a->i >= a->n || a->s[a->i] != '>') return 0;
+    at_step(a, 1);
+    if (a->indent) a->indent--;
+    return 1;
+}
+
+/* Bytes of a list item marker (-, +, *, or up to nine digits and . or )) that starts
+ * at s and has a space or the line's end after it, or 0. */
+static size_t item_marker(const char *s, size_t n) {
+    size_t i = 0;
+    if (n && strchr("-+*", s[0])) i = 1;
+    else {
+        while (i < n && i < 9 && s[i] >= '0' && s[i] <= '9') i++;
+        if (!i || i >= n || (s[i] != '.' && s[i] != ')')) return 0;
+        i++;
+    }
+    return i == n || strchr(" \t\r", s[i]) ? i : 0;
+}
+
+/* Length of the fence (three or more ` or ~) at s, or 0. An opening backtick fence
+ * has no backtick after it; a closing one (ch, at least len long) has nothing. */
+static int fence_at(const char *s, size_t n, char ch, int len) {
+    size_t k = 0;
+    if (!n || (s[0] != '`' && s[0] != '~') || (ch && s[0] != ch)) return 0;
+    while (k < n && s[k] == s[0]) k++;
+    if (k < 3 || (ch && (int)k < len)) return 0;
+    for (size_t i = k; i < n; i++)
+        if (ch ? !strchr(" \t\r", s[i]) : (s[0] == '`' && s[i] == '`')) return 0;
+    return (int)k;
+}
+
+/* Take the next line into account; returns 1 when it is code or a fence, so its bytes
+ * must stay as they are. */
+static int is_code(Blocks *b, const char *line, size_t n) {
+    size_t lo, hi, m;
+    trim_bounds(line, n, &lo, &hi);
+    At a = { line, hi, 0, 0, 0 };
+    at_blanks(&a);
+    int k = 0;                                        /* the open blocks this line goes on with */
+    for (; k < b->n; k++) {
+        if (!b->item[k]) { if (!at_quote(&a)) break; }
+        else if (a.i < hi && a.indent < b->item[k]) break;
+        else a.indent -= b->item[k];
+    }
+    const char *s = line + a.i;
+    int left = (int)(hi - a.i), blank = left == 0;
+    if (k == b->n && b->fence) {
+        if (a.indent < 4 && fence_at(s, (size_t)left, b->fence, b->fence_len)) { b->fence = 0; b->fresh = 1; }
+        return 1;
+    }
+    if (blank) {
+        while (k < b->n && b->item[k]) k++;           /* a blank line ends a quote, not a list */
+        if (k < b->n) { b->n = k; b->fence = 0; b->indented = 0; }
+        b->fresh = 1;
+        return b->indented;
+    }
+    int starts = a.indent < 4 && (*s == '>' || *s == '#' || item_marker(s, (size_t)left) ||
+                                  is_thematic_break(s, (size_t)left) || fence_at(s, (size_t)left, 0, 0));
+    if (k < b->n) {
+        if (!b->fresh && !starts) return 0;           /* the open paragraph runs on */
+        b->n = k; b->fence = 0; b->indented = 0;
+        b->fresh = 1;
+    }
+    for (;;) {                                        /* the blocks that start on this line */
+        s = line + a.i; left = (int)(hi - a.i);
+        if (left && a.indent > 3) {
+            b->indented = b->indented || b->fresh;
+            b->fresh = b->indented;
+            return b->indented;
+        }
+        b->indented = 0;
+        if (b->n == MAX_NEST) break;
+        if (at_quote(&a)) { b->item[b->n++] = 0; b->fresh = 1; continue; }
+        if (is_thematic_break(s, (size_t)left) || !(m = item_marker(s, (size_t)left))) break;
+        int before = a.indent;
+        at_step(&a, m);
+        int pad = a.i < hi && a.indent < 5 ? a.indent : 1;   /* more is indented code in the item */
+        b->item[b->n++] = before + (int)m + pad;
+        a.indent = a.indent > pad ? a.indent - pad : 0;
+        b->fresh = 1;
+    }
+    b->fresh = !left || *s == '#' || is_thematic_break(s, (size_t)left);
+    b->fence_len = left ? fence_at(s, (size_t)left, 0, 0) : 0;
+    if (b->fence_len) b->fence = *s;
+    return b->fence_len > 0;
 }
 
 /* ---- bold tightening ------------------------------------------------------ */
@@ -105,9 +217,15 @@ static size_t next_run(const char *s, size_t n, size_t i, char d, size_t *run) {
     return n;
 }
 
+/* True for a byte of a word: a letter, a digit, or part of a non-ASCII character. */
+static int is_word(unsigned char c) {
+    return c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
 /* Copy a line, tightening one delimiter (d = '*' or '_', doubled): "<d><d> x <d><d>"
  * becomes "<d><d>x<d><d>". Delimiters pair up from the left over the whole line, code
  * spans included, so the end of one span is never taken for the start of another.
+ * A run right after a word and before a space ("price** and") opens nothing.
  * Empty spans ("** **"), tight ones and longer runs ("***") are left as they are. */
 static void tighten(SB *out, const char *s, size_t n, char d) {
     size_t i = 0, run = 0, close_run = 0;
@@ -118,6 +236,11 @@ static void tighten(SB *out, const char *s, size_t n, char d) {
         size_t in = open + run, close = next_run(s, n, in, d, &close_run), lo, hi;
         if (close == n) { sb_putn(out, s + open, n - open); return; }
         trim_bounds(s + in, close - in, &lo, &hi);
+        if (lo && open && is_word((unsigned char)s[open-1])) {   /* "x** y": it can only close */
+            sb_putn(out, s + open, run);
+            i = in;
+            continue;
+        }
         if (run != 2 || close_run != 2 || hi == lo) { lo = 0; hi = close - in; }
         sb_putn(out, s + open, run);
         sb_putn(out, s + in + lo, hi - lo);
@@ -154,7 +277,8 @@ static void map_push(int **map, size_t *n, size_t *cap, int src_line) {
 char *preprocess_map(const char *src, size_t len, size_t *out_len,
                      int **out_map, int *out_n) {
     SB out = {0};
-    int in_fence = 0, prev_nonblank = 0;
+    Blocks blocks = { .fresh = 1 };
+    int prev_nonblank = 0;
     size_t i = 0;
     int *map = NULL; size_t mn = 0, mcap = 0;
     int src_line = 0;                         /* 0-based original source line */
@@ -164,22 +288,16 @@ char *preprocess_map(const char *src, size_t len, size_t *out_len,
         size_t llen = i - start;             /* current line, sans newline */
         const char *line = src + start;
 
-        int fence = is_fence(line, llen);
-        if (!in_fence && !fence && prev_nonblank &&
+        int code = is_code(&blocks, line, llen);
+        if (!code && prev_nonblank &&
             (is_thematic_break(line, llen) || is_setext_underline(line, llen))) {
             sb_putc(&out, '\n');             /* keep it off the paragraph above */
             map_push(&map, &mn, &mcap, src_line);   /* the inserted blank pp line */
         }
         map_push(&map, &mn, &mcap, src_line);       /* this source line's pp line */
 
-        if (fence) {
-            in_fence = !in_fence;
-            sb_putn(&out, line, llen);
-        } else if (in_fence) {
-            sb_putn(&out, line, llen);       /* code content: verbatim */
-        } else {
-            tighten_line(&out, line, llen);
-        }
+        if (code) sb_putn(&out, line, llen);
+        else      tighten_line(&out, line, llen);
 
         size_t lo, hi; trim_bounds(line, llen, &lo, &hi);
         prev_nonblank = hi > lo;

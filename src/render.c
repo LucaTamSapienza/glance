@@ -162,9 +162,10 @@ static int src_line_at(R *r, const char *t) {
     return r->skipped + src + 1;
 }
 
-/* Save / restore the current inline style around a nested span or block. */
-static void style_push(R *r) { if (r->sp < MAX_STYLE) r->stack[r->sp++] = r->cur; }
-static void style_pop(R *r)  { if (r->sp > 0) r->cur = r->stack[--r->sp]; }
+/* Save / restore the current inline style around a nested span or block; levels past
+ * MAX_STYLE are counted but not saved, so the ones below still restore in order. */
+static void style_push(R *r) { if (r->sp++ < MAX_STYLE) r->stack[r->sp - 1] = r->cur; }
+static void style_pop(R *r)  { if (r->sp > 0 && --r->sp < MAX_STYLE) r->cur = r->stack[r->sp]; }
 
 /* commit the pending line (even if empty) as a Doc line, then reset it */
 static void line_commit(R *r) {
@@ -747,7 +748,7 @@ static int cb_leave_block(MD_BLOCKTYPE type, void *detail, void *ud) {
         case MD_BLOCK_TBODY:
             break;
         case MD_BLOCK_TR:
-            r->tbl_nrow++;
+            if (r->tbl_nrow < r->tbl_rowcap) r->tbl_nrow++;
             break;
         case MD_BLOCK_TABLE:
             table_emit(r);
