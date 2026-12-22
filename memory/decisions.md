@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — What an agent reads is bounded, exact and unambiguous
+
+Six changes from what three agents asked for (list in [[status]]). Lists stop at a size and not a count, because an entry goes from 10 tokens to 150; a cut `--links` or `--outline` becomes an object, so nobody takes it for the whole. A section goes out as the file's bytes, but the search reads the drawn text, where a link is its words and not its address. A `note` or heading that means several things is refused, while a link always leads somewhere: beside it first, then the nearest, and the doctor says so without a flag, since the link works. `if_rev` covers the whole note, is optional, is compared under the lock, and its refusal does not give the new revision, which a blind retry would use. A new note is linked into place, never renamed over one. A replaced note ranks lower (0.7) and is not hidden: it may be what was asked.
+
 ## 2026-12-22 — Search is measured with questions, and words are matched loosely
 
 46 questions with one checkable answer each, written from random sections of two real vaults (824 and 439 notes; private, so not in this repo), showed glance no better than plain BM25: 27 answers at 2,000 tokens and 31 at 4,000. Now 33 and 37. Tuned on 24 of them; on the 22 kept apart 12 became 14 and 14 became 17. Rewriting the vaults (note names in headings, one note per section) gained one or two, so notes keep their form and the search adapts. Endings are cut by a two-line rule and not a real stemmer: it needs no language detection.
