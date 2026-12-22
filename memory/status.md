@@ -91,7 +91,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## Open
 
-- **`--context` without `--budget` is unbounded (found 2026-11-18, PR #32 review):** the default is 0 = no cap on both the CLI and `vault_context`, and nested heading subtrees are emitted twice, so a query on `memory/` returned 16,177 tokens against 8,043 raw. The docs now say to always pass a budget; the fix is a non-zero default or de-duplicating nested sections.
+- **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
 - **Ctrl-S does not save in Insert under a default macOS pty (MDR-5):** notcurses 3.0.17 leaves IXON on; `:w` works.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent

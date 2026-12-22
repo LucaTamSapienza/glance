@@ -42,7 +42,8 @@ static void print_help(void) {
 "  glance --outline FILE    print the heading tree as JSON (--depth N, --abstract)\n"
 "  glance --section F#H     print the section under heading H as JSON (+ token receipt)\n"
 "  glance --context \"Q\" DIR  retrieve a token-cheap context bundle for query Q\n"
-"                           over vault DIR as JSON (--budget N caps tokens;\n"
+"                           over vault DIR as JSON (--budget N caps tokens,\n"
+"                           default 4000, 0 = no cap;\n"
 "                           --semantic fuses embedding similarity with the lexical score)\n"
 "  glance --links FILE      print the file's outbound links as JSON\n"
 "  glance --backlinks N DIR notes linking to N as JSON (--context adds the line)\n"
@@ -256,7 +257,7 @@ int main(int argc, char **argv) {
     if (argc > 2 && !strcmp(argv[1], "--context")) {
         /* glance --context "QUERY" [DIR] [--budget N] [--semantic]; DIR = ".". */
         const char *query = argv[2], *dir = ".";
-        size_t budget = 0;
+        size_t budget = CONTEXT_DEFAULT_BUDGET;
         int semantic = 0;
         for (int i = 3; i < argc; i++) {
             if (!strcmp(argv[i], "--budget") && i + 1 < argc) budget = (size_t)strtoul(argv[++i], NULL, 10);

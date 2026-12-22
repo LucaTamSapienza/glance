@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-21 — `--context` defaults to 4,000 tokens; 0 still means no cap
+
+Without a budget, retrieval cost twice a raw read, which contradicts the product's one claim. The CLI and `vault_context` share `CONTEXT_DEFAULT_BUDGET` (agent.h), set to the figure the plugin command and docs already used. An explicit 0 keeps its meaning so a caller who wants everything can still ask. De-duplicating nested sections is the separate, still open half ([[status]]).
+
 ## 2026-12-17 — Table columns are sized by terminal display width
 
 A table cell holding 日本語 or an emoji drew its row wider than the box, because widths counted code points. `u8_display_width()` in util.c now sizes table columns with wcwidth-style tables generated from the Unicode database (`src/gen_width_table.py` → `src/width_table.h`: East Asian Wide/Fullwidth = 2, marks and format characters = 0) and counts an emoji sequence (VS16 ✔️, skin tone 👍🏽, ZWJ 👨‍👩‍👧) as the one two-column glyph current terminals draw; terminals without grapheme clustering may draw ZWJ sequences wider. The Reader must lay runs out with the same width: sizing the cells alone drew its borders out of line and cut the text, which only a screen capture showed because RND-TABLE-6 drives `glance-render`. Reader columns (cursor, hits, selection) stay codepoint counts and `line_screen_col()` maps them when painting. Wrapping and the editor still use `u8_width()` and must move together, because the editor's column conversions are a pair (MDR-9). RND-TABLE-6 asserts the CLI; RND-TABLE-7 is the Reader, by hand.
@@ -123,16 +127,11 @@ ms/chunk on CPU, no thermal throttle): **fp16**, a mandatory persistent
 
 ## 2026-06-19 — WYSIWYG Live mode parked after trial
 
-Luca tried slice 1 (`feat/wysiwyg-inline`) and wasn't convinced: the open
-UX problem is the layout "breathing" (the raw active line's height differs
-from its rendered height, shifting everything below). Parked, no PR — don't
-merge or resume unless he asks.
+Luca tried slice 1 (`feat/wysiwyg-inline`) and wasn't convinced: the open UX problem is the layout "breathing" (the raw active line's height differs from its rendered height, shifting everything below). Parked, no PR — don't merge or resume unless he asks.
 
 ## 2026-06-19 — No in-TUI AI edit overlay
 
-Built (feat/ai-edit), disliked, deleted and fully reverted. glance's AI
-story is the *agent layer* (CLI + MCP), not chat inside the editor. Do not
-rebuild it.
+Built (feat/ai-edit), disliked, deleted and fully reverted. glance's AI story is the *agent layer* (CLI + MCP), not chat inside the editor. Do not rebuild it.
 
 ## 2026-06-17 — The pivot: the agent-native memory layer is the product
 
