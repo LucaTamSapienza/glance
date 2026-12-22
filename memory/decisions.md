@@ -7,7 +7,7 @@
 
 ## 2026-12-22 — MCP tools keep to one folder, by default the one glance starts in
 
-Luca's word ("ok" to the default). An agent reads notes it did not write, and a note can talk it into opening something else, so the limit is the server's and not the agent's. `--root DIR` names the folder and relative paths start there. A path is followed through its links and then compared by the identity of its folders, not by its spelling, which `..`, case and `/tmp` would fool. `vault_seed` is refused when the repository starts above the folder, rather than seeded somewhere else. The cost: a server started in one project no longer reaches a vault elsewhere without `--root`. The command line has no such limit: there the person, or the agent's own shell permissions, decides.
+Luca's word ("ok" to the default). An agent reads notes it did not write, and a note can talk it into opening something else, so the limit is the server's and not the agent's. `--root DIR` names the folder and relative paths start there. A path is followed through its links and then compared by the identity of its folders, not by its spelling, which `..`, case and `/tmp` would fool. `vault_seed` is refused when the repository starts above the folder, rather than seeded somewhere else. Started in `/`, as Claude Desktop does, it refuses to run without `--root` (Luca, same day), because that default would be no limit at all; `--root /` is a choice and stays possible. The cost: a server started in one project no longer reaches a vault elsewhere without `--root`. The command line has no such limit: there the person, or the agent's own shell permissions, decides.
 
 ## 2026-12-22 — Unsaved text survives, and is offered, never put back unasked
 

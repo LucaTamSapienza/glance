@@ -182,3 +182,7 @@ def run(t):
     t.check("AGT-MCP-23", [n["dangling"] for n in report["notes"] if n["note"] == "links.md"] == [["nothing.md"]], report)
     replies, _ = t.mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, root=kept)
     t.check("AGT-MCP-24", str(kept) in replies[0]["result"]["instructions"])
+
+    ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+    unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))
+    t.check("AGT-MCP-25", unsaid.code == 2 and not unsaid.out and "--root DIR" in unsaid.err and said.code == 0 and '"result"' in said.out)

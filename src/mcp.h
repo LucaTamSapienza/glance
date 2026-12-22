@@ -11,7 +11,7 @@
 
 /* Serve until stdin reaches EOF, keeping every tool inside the folder `root`, where relative
  * paths start; NULL is the folder glance was started in. Returns 0, or 2 after saying on
- * stderr that `root` is not a folder it can use. */
+ * stderr that `root` is not a folder it can use, or that it was not given in "/". */
 int mcp_serve(const char *root);
 
 #endif /* GLANCE_MCP_H */

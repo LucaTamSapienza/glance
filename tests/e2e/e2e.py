@@ -82,14 +82,14 @@ class Scenario:
             path.chmod(mode)
         return File(path)
 
-    def run(self, binary, *args, stdin=None, timeout=20, code=0):
+    def run(self, binary, *args, stdin=None, timeout=20, code=0, cwd=None):
         """Run a binary and return its Result. A child that prints a sanitizer
         report, or exits other than `code`, aborts the scenario, so partial output
         from a crashed child can never satisfy a check. `code=None` accepts any
         exit status for a check that asserts the exit code itself, by ID."""
         data = stdin.encode("utf-8") if isinstance(stdin, str) else stdin
         proc = subprocess.run([str(bin_dir() / binary), *map(str, args)], input=data, capture_output=True,
-                              timeout=timeout, cwd=str(self.dir), env=self.env())
+                              timeout=timeout, cwd=str(cwd or self.dir), env=self.env())
         # Decoded here: text mode would turn a stray carriage return into a newline and hide it.
         proc.stdout, proc.stderr = proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8", "replace")
         label = "%s %s" % (binary, " ".join(map(str, args)))
