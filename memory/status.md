@@ -92,6 +92,8 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
+- **The receipt leaves out the `truncated` list (found 2026-12-21, AGT-CONTEXT-8):** at `--budget 400` it reports 396 tokens while the output is about 2,200, because the manifest of 59 sections is never counted. Against STRATEGY.md's "every number is honest".
+- **Other gaps in the review notes** (`make test` lists every `[gap]` check): an edit under a duplicated heading changes the first one instead of refusing (AGT-EDIT-12); `vault_context` on a missing folder answers an empty success (AGT-MCP-10); a TOC jump lands on the last row (RDR-TOC-6).
 - **Ctrl-S and Ctrl-C in the editor (MDR-5):** notcurses 3.0.17 leaves IXON and ISIG on, so on macOS Ctrl-S does nothing (`:w` works) and Ctrl-C kills glance with unsaved edits lost and no warning. `tty_keys_raw` already clears both, but only on old notcurses.
 - **Live reload misses in-place writes on macOS (found 2026-12-21):** kqueue watches the folder, which changes on a rename but not when a program rewrites the file in place (`echo > note.md`, many agents); inotify on Linux sees both.
 - **Bold around inline code loses spaces (found 2026-12-21):** ``**`-`** (or x) and **`b`**`` renders as `-(or x) and**b**`. preprocess.c tightens each code-free segment alone, so the closing `**` of one span pairs with the opening `**` of the next.

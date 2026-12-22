@@ -1,20 +1,24 @@
 ---
 feature: RND-CODE
-intent: agent-draft
+intent: delegated
 ---
 # RND-CODE review
 
 ## How I judge it
 
-> agent-draft: written by the builder from the shipped behaviour; rewrite in your own words.
+> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: medium. Luca confirms or rewrites it, then sets `intent: owner`.
 
-I render a note with code blocks in two languages I use daily, one with a language the highlighter does not know, and a sentence with inline code. In each block I read the code exactly as I typed it: no fence markers, no changed characters. Keywords, strings, numbers, names and comments each get their own colour, and the same kind of token has the same colour in both languages. An unknown language is shown as plain code, not mangled. Inline code gets a background and the surrounding prose does not. The light theme changes the colours and nothing else.
+I open a note with code in the languages I use and look at one thing first: can I read it on my terminal's background? Then I check that it is my code, character for character, with its indentation, and that keywords, strings and comments are easy to tell apart. I reject it at once if a character changes, if a comment's colour runs on into the code after it, or if the text sinks into the background. A language glance does not know must simply come out plain. I don't care whether every token gets the class a real compiler would give it, whether the same colour is used across languages, or whether we support a long list of languages.
+
+Basis: commits `259caeb` and `cb2cd09` (readability, then colours restored, a day apart), `97e9bbc` (languages, multi-line state); feedback note on code fences.
 
 ## Checks
 
-- RND-CODE-1  The code text appears unchanged in the output and the fence lines do not. ("exactly as I typed it")
+- RND-CODE-1  The code text appears unchanged in the output and the fence lines do not. ("character for character")
 - RND-CODE-2  In a C block a keyword, a function name, a number and a comment are four different styles.
-- RND-CODE-3  In a Python block the keyword has the same style as a C keyword, and its string and comment have styles of their own. ("same colour in both languages")
-- RND-CODE-4  A block in an unknown language comes out as a single unstyled-by-token span with its text intact. ("not mangled")
+- RND-CODE-3  In a Python block the keyword has the same style as a C keyword, and its string and comment have styles of their own.
+- RND-CODE-4  A block in an unknown language comes out as a single unstyled-by-token span with its text intact. ("must simply come out plain")
 - RND-CODE-5  Inline code has a background; the prose around it has the plain style.
-- RND-CODE-6  With `-l` the visible text is identical and the keyword style differs. ("nothing else")
+- RND-CODE-6  With `-l` the visible text is identical and the keyword style differs.
+- RND-CODE-7  A comment spanning two lines keeps its style on both, and the code after it on the next line has its own. ("a comment's colour runs on into the code after it")
+- RND-CODE-8 [manual]  Code is readable on a dark and on a light terminal background. ("can I read it on my terminal's background?")

@@ -1,23 +1,28 @@
 ---
 feature: AGT-MCP
-intent: agent-draft
+intent: delegated
 ---
 # AGT-MCP review
 
 ## How I judge it
 
-> agent-draft: written by the builder from the shipped behaviour; rewrite in your own words.
+> Answered on 2026-12-21 by an agent standing in for Luca, at his request, from what this repository records. These are not his words. Confidence: high. Luca confirms or rewrites it, then sets `intent: owner`.
 
-I wire `glance mcp` into an MCP client and look at three things. First the handshake: it identifies itself, lists the twelve vault tools with schemas, and answers unknown methods and tools with the standard errors instead of dying. Second parity: a tool must give the same answer as the matching command-line flag, and a write through a tool must change the file the same way. Third the boundary: this server reads text from whatever is on the other end, so I feed it junk (absurdly deep nesting, lone surrogates, NUL bytes, numbers that overflow, plain garbage). Each must get a parse error and the next request must still be answered.
+I add glance to Claude with the one line from the README, ask a question about my vault, and see whether it uses the tool and gets the same answer I get in the shell. That is the first test: same command, same answer, reads and writes. Then I treat the other end as hostile and send garbage. I reject it at once if the server dies, if it writes something the command line would refuse, or if a failure comes back looking like a success, because the agent will believe it. I don't care about protocol features no client of mine uses, such as resources or prompts, or about the exact number of tools.
+
+Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an agent sends is untrusted input"; commit `0f76c3f`; docs/archive/REVIEW.md.
 
 ## Checks
 
-- AGT-MCP-1  `initialize` returns server name `glance` and echoes the protocol version; a notification gets no reply; a string id is echoed back. ("identifies itself")
+[gap] marks behaviour the judgment asks for and glance does not have yet; no scenario asserts it.
+
+- AGT-MCP-1  `initialize` returns server name `glance` and echoes the protocol version; a notification gets no reply; a string id is echoed back.
 - AGT-MCP-2  `tools/list` returns exactly the twelve vault tools, each with an input schema.
-- AGT-MCP-3  An unknown method answers -32601 and an unknown tool -32602. ("standard errors")
-- AGT-MCP-4  `vault_outline` returns the same JSON as `glance --outline` and is not flagged as an error. ("same answer as the command-line flag")
+- AGT-MCP-3  An unknown method answers -32601 and an unknown tool -32602.
+- AGT-MCP-4  `vault_outline` returns the same JSON as `glance --outline` and is not flagged as an error. ("same command, same answer")
 - AGT-MCP-5  `vault_context` returns ranked chunks and a token receipt.
-- AGT-MCP-6  `vault_edit` appends to the section on disk. ("a write must change the file")
-- AGT-MCP-7  Well-formed nesting 100000 deep, a lone high and a lone low surrogate, an interior NUL, `1e9999` and non-JSON each get -32700, and the following request is answered; the process exits 0. ("the next request must still be answered")
+- AGT-MCP-6  `vault_edit` appends to the section on disk.
+- AGT-MCP-7  Well-formed nesting 100000 deep, a lone high and a lone low surrogate, an interior NUL, `1e9999` and non-JSON each get -32700, and the following request is answered; the process exits 0. ("send garbage")
 - AGT-MCP-8  Non-ASCII note titles come back intact in valid JSON.
 - AGT-MCP-9  A tool called with missing arguments answers with a message, not a crash, and the server keeps serving.
+- AGT-MCP-10 [gap]  `vault_context` on a missing folder is flagged `isError`. ("a failure comes back looking like a success")

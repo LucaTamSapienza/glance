@@ -16,6 +16,13 @@ int main = 1; // not highlighted
 Prose `inline` after.
 """
 
+SPANNING = """```c
+/* first
+second */
+int x;
+```
+"""
+
 
 def run(t):
     f = t.note("c.md", DOC)
@@ -39,3 +46,7 @@ def run(t):
 
     light = t.render("-w", 60, "-l", f).out
     t.check("RND-CODE-6", plain(light) == plain(out) and style_of(light, "int") != kw)
+
+    long = t.render("-w", 60, t.note("long.md", SPANNING)).out
+    t.check("RND-CODE-7", style_of(long, "/* first") == style_of(long, "second */") == com
+            and style_of(long, "int") == kw)

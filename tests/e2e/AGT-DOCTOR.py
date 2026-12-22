@@ -40,3 +40,15 @@ def run(t):
 
     r = t.glance("--doctor", t.dir / "missing-folder", code=None)
     t.check("AGT-DOCTOR-6", r.code == 1 and r.json()["ok"] is False)
+
+    # Every problem the doctor knows is in this vault; reporting them must not touch it.
+    old = t.note("x/bad.md", "# Bad\n\nTODO: fix [[ghost]]\n" + "line\n" * 200)
+    stamp = time.time() - 60 * 86400
+    os.utime(old.path, (stamp, stamp))
+
+    def state():
+        return {str(p): (p.read_bytes() if p.is_file() else None, p.stat().st_mode, p.stat().st_mtime)
+                for p in [t.dir / "x", *(t.dir / "x").rglob("*")]}
+    before = state()
+    r = t.glance("--doctor", t.dir / "x", code=None)
+    t.check("AGT-DOCTOR-7", r.code == 2 and state() == before)

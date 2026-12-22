@@ -6,7 +6,8 @@ Usage: tests/e2e/run.py [FEATURE ...]     (no argument: every scenario)
 Python 3.9+, standard library only. Each scenario file tests/e2e/<FEATURE>.py
 defines run(t); it runs in its own temporary folder, in parallel with the rest.
 Exit status is non-zero on any failed check, any lint error, or a crashed
-scenario. Notes still marked `intent: agent-draft` only print a warning.
+scenario. Notes the owner has not confirmed (`intent:` other than `owner`) and
+checks marked [gap] (wanted, not true yet) only print a warning.
 """
 import importlib.util
 import re
@@ -22,7 +23,8 @@ import e2e  # noqa: E402
 
 ROOT = e2e.ROOT
 SECTION = re.compile(r"^## ([A-Z]+-[A-Z]+)\b", re.M)
-CHECK = re.compile(r"^- ([A-Z]+-[A-Z]+-\d+)(?: \[(manual|ui)\])?", re.M)
+CHECK = re.compile(r"^- ([A-Z]+-[A-Z]+-\d+)(?: \[(manual|ui|gap)\])?", re.M)
+QUOTE = re.compile(r'^- ([A-Z]+-[A-Z]+-\d+)\b.*\("(.+)"\)[ \t]*$', re.M)
 
 
 def prose(text):
@@ -57,6 +59,17 @@ def checks_section(text):
     return m.group(1) if m else ""
 
 
+def flat(text):
+    """Text on one line and in lower case, to compare a quote with its source."""
+    return " ".join(text.split()).lower()
+
+
+def judgment(text):
+    """The body of a note's `## How I judge it` heading, where check quotes come from."""
+    m = re.search(r"^## How I judge it[ \t]*$(.*?)(?=^## |\Z)", prose(text), re.M | re.S)
+    return m.group(1) if m else ""
+
+
 def read_notes(features, errors):
     """Parse review/<ID>.md: its checks (id -> kind) and its intent marker."""
     notes = {}
@@ -74,6 +87,15 @@ def read_notes(features, errors):
             if not cid.startswith(fid + "-"):
                 errors.append("%s: check %s does not belong to this feature" % (fid, cid))
             checks[cid] = kind or "auto"
+        listing = checks_section(text)
+        first = CHECK.search(listing)
+        for line in listing[first.start():].split("\n") if first else []:
+            if line.strip() and not CHECK.match(line):
+                errors.append("%s: \"%s\" follows a check but is not one; keep each check on one line, "
+                              "or its quote is not verified" % (fid, line.strip()[:40]))
+        for cid, quote in QUOTE.findall(checks_section(text)):
+            if flat(quote) not in flat(judgment(text)):
+                errors.append("%s: quotes \"%s\", which *How I judge it* no longer says; update the check" % (cid, quote))
         if not checks:
             errors.append("%s: review note lists no checks" % fid)
         notes[fid] = {"checks": checks, "intent": intent.group(1) if intent else "missing"}
@@ -112,10 +134,13 @@ def main(argv):
     for path in HERE.glob("[A-Z]*-*.py"):
         if path.stem not in features:
             errors.append("%s: scenario file has no section in feature/MAP.md" % path.name)
-    drafts = [fid for fid, n in notes.items() if n["intent"] == "agent-draft"]
-    if drafts:
-        warnings.append("%d of %d review notes are still agent-draft, not yet written in the owner's words: %s"
-                        % (len(drafts), len(notes), " ".join(drafts)))
+    unconfirmed = [fid for fid, n in notes.items() if n["intent"] != "owner"]
+    if unconfirmed:
+        warnings.append("%d of %d review notes are not confirmed by the owner (intent: owner): %s"
+                        % (len(unconfirmed), len(notes), " ".join(unconfirmed)))
+    gaps = [cid for n in notes.values() for cid, kind in n["checks"].items() if kind == "gap"]
+    if gaps:
+        warnings.append("%d checks are gaps, wanted but not true yet: %s" % (len(gaps), " ".join(gaps)))
 
     for bad in [w for w in wanted if w not in features]:
         errors.append("%s: not a feature in feature/MAP.md" % bad)
