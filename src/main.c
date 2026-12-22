@@ -225,6 +225,28 @@ static int limit_option(char **argv, int *i, long *limit) {
 /* A --depth value, cut to what an int holds. */
 static int as_depth(long n) { return n > INT_MAX ? INT_MAX : (int)n; }
 
+/* Run --context QUERY [DIR] with its options, from argv[3] on. Returns the exit status. */
+static int context_command(int argc, char **argv) {
+    const char *dir = ".";
+    long budget = CONTEXT_DEFAULT_BUDGET;
+    int semantic = 0, rc = 0;
+    NoteFilter only = { .where = calloc((size_t)argc, sizeof *only.where) };
+    if (!only.where) { fputs("glance: out of memory\n", stderr); return 1; }
+    for (int i = 3; i < argc && !rc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "--semantic")) semantic = 1;
+        else if (!strcmp(a, "--in"))     rc = text(a, argv[++i], &only.in);
+        else if (!strcmp(a, "--since"))  rc = text(a, argv[++i], &only.since);
+        else if (!strcmp(a, "--where"))  rc = text(a, argv[++i], &only.where[only.nwhere++]);
+        else if (!strcmp(a, "--budget")) rc = number(a, argv[++i], 0, &budget);
+        else if (a[0] == '-') rc = unknown(a);
+        else dir = a;
+    }
+    rc = rc ? 2 : agent_context(dir, argv[2], (size_t)budget, semantic, &only);
+    free(only.where);
+    return rc;
+}
+
 /* Where the anchor of a --section FILE#HEADING argument starts, or NULL if it is all
  * a file name. Both may hold a '#': the file is the shortest part that exists. */
 static char *find_anchor(char *arg) {
@@ -401,23 +423,7 @@ int main(int argc, char **argv) {
     }
     if (argc > 2 && !strcmp(argv[1], "--context")) {
         /* glance --context "QUERY" [DIR] [--budget N] [--semantic] and filters; DIR = ".". */
-        const char *query = argv[2], *dir = ".";
-        long budget = CONTEXT_DEFAULT_BUDGET;
-        int semantic = 0;
-        NoteFilter only = { .where = calloc((size_t)argc, sizeof *only.where) };
-        if (!only.where) { fputs("glance: out of memory\n", stderr); return 1; }
-        for (int i = 3; i < argc; i++) {
-            if (!strcmp(argv[i], "--semantic")) semantic = 1;
-            else if (!strcmp(argv[i], "--in"))    { if (text("--in", argv[++i], &only.in) != 0) return 2; }
-            else if (!strcmp(argv[i], "--since")) { if (text("--since", argv[++i], &only.since) != 0) return 2; }
-            else if (!strcmp(argv[i], "--where")) { if (text("--where", argv[++i], &only.where[only.nwhere]) != 0) return 2; only.nwhere++; }
-            else if (!strcmp(argv[i], "--budget")) { if (number("--budget", argv[++i], 0, &budget) != 0) return 2; }
-            else if (argv[i][0] == '-') return unknown(argv[i]);
-            else dir = argv[i];
-        }
-        int rc = agent_context(dir, query, (size_t)budget, semantic, &only);
-        free(only.where);
-        return rc;
+        return context_command(argc, argv);
     }
 
     const char *preview_path = NULL;
