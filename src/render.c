@@ -122,7 +122,8 @@ typedef struct {
 
 /* ---- run / line builders -------------------------------------------------- */
 
-/* Append a copy of (text,len,st) to a growable run array. Returns -1 on OOM. */
+/* Append a copy of (text,len,st) to a growable run array, with a space for a tab or a
+ * carriage return, which would move the terminal's cursor. Returns -1 on OOM. */
 static int runs_push(Run **arr, size_t *n, size_t *cap,
                      const char *text, size_t len, Style st) {
     if (*n == *cap) {
@@ -133,7 +134,8 @@ static int runs_push(Run **arr, size_t *n, size_t *cap,
     }
     char *t = malloc(len + 1);
     if (!t) return -1;
-    memcpy(t, text, len); t[len] = '\0';
+    for (size_t i = 0; i < len; i++) t[i] = text[i] == '\t' || text[i] == '\r' ? ' ' : text[i];
+    t[len] = '\0';
     (*arr)[*n].text = t;
     (*arr)[*n].len  = len;
     (*arr)[*n].st   = st;
@@ -804,9 +806,6 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
             if (r->in_cell) cell_push(r, " ", 1, r->cur);   /* cells don't wrap */
             else { flush_word(r); if (type == MD_TEXT_BR && r->line_has) line_commit(r); }
             break;
-        case MD_TEXT_NULLCHAR:
-            word_run(r, "\xef\xbf\xbd", 3, r->cur);  /* U+FFFD */
-            break;
         default: break;
     }
     return 0;
@@ -867,6 +866,12 @@ Doc *render_doc_themed(const char *src, size_t len, int width,
     r.theme = theme;
     r.basedir = basedir;
 
+    /* Everything drawn comes from this copy, so no byte of a note reaches the terminal
+     * as a command, stops the output short or makes a run undrawable. */
+    char *clean = u8_clean(src, len, &len);
+    if (!clean) { doc_free(doc); return NULL; }
+    src = clean;
+
     size_t fm = frontmatter_len(src, len);
     if (fm) frontmatter(&r, src, fm);
     src += fm; len -= fm;
@@ -898,7 +903,7 @@ Doc *render_doc_themed(const char *src, size_t len, int width,
         r.pp = pp; r.pp_len = pp_len; r.ls = ls; r.nls = nls; r.map = map; r.nmap = nmap;
     }
     int rc = md_parse(pp, (MD_SIZE)pp_len, &parser, &r);
-    free(pre); free(map); free(ls);
+    free(pre); free(map); free(ls); free(clean);
     flush_word(&r);
     if (r.line_has || r.line_n > 0) line_commit(&r);
 

@@ -78,3 +78,11 @@ def run(t):
              "__`a`__ and __b__ end": "a and b end"}
     t.check("RND-BLOCKS-11", all(plain(t.render("-w", 60, stdin=s + "\n").out).split("\n")[0] == want
                                  for s, want in pairs.items()))
+
+    raw = t.dir / "raw.md"
+    raw.write_bytes(b"\xef\xbb\xbf# Top\n\nred \x1b[31m \x1b]0;x\x07 \xc2\x9b2J caff\xe8 end\n\n```\nq\0r\n```\n\n"
+                    b"| a\x1b[2J |\n|---|\n| b\0c |\n\nlast\n")
+    drawn = plain(t.render("-w", 60, raw).out)
+    t.check("RND-BLOCKS-15", drawn.split("\n")[0].strip() == "Top"
+            and all(w in drawn for w in ("red \u241b[31m", "caff\ufffd end", "q\ufffdr", "a\u241b[2J", "b\ufffdc", "last"))
+            and not any(ord(c) < 32 and c != "\n" or 0x7f <= ord(c) < 0xa0 for c in drawn))

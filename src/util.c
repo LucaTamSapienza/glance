@@ -2,6 +2,7 @@
 #include "util.h"
 #include "width_table.h"
 
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
@@ -47,46 +48,6 @@ static int cp_columns(uint32_t cp) {
     return 1;
 }
 
-/* Count the terminal columns the span takes, decoding each codepoint. A lead
- * byte without its full sequence counts one column and a stray continuation
- * byte none, the same as u8_width, so malformed input never widens a line.
- *
- * An emoji sequence draws as one two-column glyph in current terminals, so a
- * codepoint-by-codepoint sum would misjudge it: a variation selector 16 widens
- * a one-column base (✔️), and a skin-tone modifier (👍🏽) or a codepoint joined
- * by ZWJ (👨‍👩‍👧) adds nothing to the emoji before it. */
-int u8_display_width(const char *s, size_t n) {
-    const unsigned char *b = (const unsigned char *)s;
-    int w = 0;
-    int emoji = 0;    /* the last base drawn was a two-column glyph */
-    int joined = 0;   /* the previous codepoint was a ZWJ after such a glyph */
-    int narrow = 0;   /* the previous codepoint was a one-column base */
-    size_t i = 0;
-    while (i < n) {
-        if (u8_cont(b[i])) { i++; continue; }
-        int len = u8_runelen(b[i]);
-        int ok = i + (size_t)len <= n;
-        for (int k = 1; ok && k < len; k++) ok = u8_cont(b[i + k]);
-        if (len == 1 || !ok) { w++; i++; emoji = joined = 0; narrow = 1; continue; }
-        uint32_t cp = b[i] & (0x7F >> len);
-        for (int k = 1; k < len; k++) cp = (cp << 6) | (b[i + k] & 0x3F);
-        i += (size_t)len;
-
-        int c = cp_columns(cp);
-        if (joined || (emoji && cp >= 0x1F3FB && cp <= 0x1F3FF)) {
-            c = 0;
-        } else if (cp == 0xFE0F) {
-            if (narrow) { c = 1; emoji = 1; }
-        } else if (c > 0) {
-            emoji = (c == 2);
-        }
-        joined = emoji && cp == 0x200D;
-        narrow = (c == 1 && cp != 0xFE0F);
-        w += c;
-    }
-    return w;
-}
-
 /* Encode one codepoint as UTF-8; returns the byte count (1..4). */
 int u8_encode(uint32_t cp, char *out) {
     if (cp < 0x80)    { out[0] = (char)cp; return 1; }
@@ -95,6 +56,112 @@ int u8_encode(uint32_t cp, char *out) {
                         out[2] = 0x80 | (cp & 0x3F); return 3; }
     out[0] = 0xF0 | (cp >> 18); out[1] = 0x80 | ((cp >> 12) & 0x3F);
     out[2] = 0x80 | ((cp >> 6) & 0x3F); out[3] = 0x80 | (cp & 0x3F); return 4;
+}
+
+/* Decode the well-formed UTF-8 sequence at b (n bytes left) into *cp; returns its
+ * length, or 0 when it is malformed, overlong, a surrogate or past U+10FFFF. */
+static int u8_decode(const unsigned char *b, size_t n, uint32_t *cp) {
+    static const uint32_t least[5] = { 0, 0, 0x80, 0x800, 0x10000 };
+    int len = u8_runelen(b[0]);
+    if (b[0] < 0x80) { *cp = b[0]; return 1; }
+    if (len == 1 || (size_t)len > n) return 0;
+    uint32_t c = b[0] & (0x7F >> len);
+    for (int k = 1; k < len; k++) {
+        if (!u8_cont(b[k])) return 0;
+        c = (c << 6) | (b[k] & 0x3F);
+    }
+    if (c < least[len] || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 0;
+    *cp = c;
+    return len;
+}
+
+/* The codepoint to show in place of cp: a control picture for a C0 control or DEL,
+ * U+FFFD for NUL and the C1 controls, cp itself for everything else. */
+static uint32_t printable(uint32_t cp) {
+    if (cp == 0 || (cp >= 0x80 && cp < 0xA0)) return 0xFFFD;
+    if (cp == 0x7F) return 0x2421;
+    return cp < 0x20 ? 0x2400 + cp : cp;
+}
+
+char *u8_clean(const char *s, size_t n, size_t *out_len) {
+    const unsigned char *b = (const unsigned char *)s;
+    char *out = NULL;
+    size_t i0 = n >= 3 && !memcmp(s, "\xef\xbb\xbf", 3) ? 3 : 0, o = 0;
+    for (int pass = 0; pass < 2; pass++) {        /* measure, then write */
+        o = 0;
+        for (size_t i = i0; i < n; ) {
+            uint32_t cp = 0;
+            char enc[4];
+            int len = u8_decode(b + i, n - i, &cp);
+            if (!len) cp = 0;                     /* a malformed byte shows as U+FFFD */
+            if (cp != '\n' && cp != '\r' && cp != '\t') cp = printable(cp);
+            int el = u8_encode(cp, enc);
+            if (out) memcpy(out + o, enc, (size_t)el);
+            o += (size_t)el;
+            i += len ? (size_t)len : 1;
+        }
+        if (!out && !(out = malloc(o + 1))) return NULL;
+    }
+    out[o] = '\0';
+    *out_len = o;
+    return out;
+}
+
+/* Walk the span codepoint by codepoint, up to `cols` terminal columns. A lead
+ * byte without its full sequence counts one column and a stray continuation
+ * byte none, the same as u8_width, so malformed input never widens a line.
+ *
+ * An emoji sequence draws as one two-column glyph in current terminals, so a
+ * codepoint-by-codepoint sum would misjudge it: a variation selector 16 widens
+ * a one-column base (✔️), and a skin-tone modifier (👍🏽) or a codepoint joined
+ * by ZWJ (👨‍👩‍👧) adds nothing to the emoji before it. */
+size_t u8_fit(const char *s, size_t n, int cols, int *width) {
+    const unsigned char *b = (const unsigned char *)s;
+    int w = 0;
+    int emoji = 0;    /* the last base drawn was a two-column glyph */
+    int joined = 0;   /* the previous codepoint was a ZWJ after such a glyph */
+    int narrow = 0;   /* the previous codepoint was a one-column base */
+    size_t i = 0, base = 0;   /* base: start of the last glyph */
+    while (i < n) {
+        if (u8_cont(b[i])) { i++; continue; }
+        int len = u8_runelen(b[i]);
+        int ok = i + (size_t)len <= n;
+        for (int k = 1; ok && k < len; k++) ok = u8_cont(b[i + k]);
+        if (len == 1 || !ok) {
+            if (w + 1 > cols) break;
+            base = i; w++; i++; emoji = joined = 0; narrow = 1;
+            continue;
+        }
+        uint32_t cp = b[i] & (0x7F >> len);
+        for (int k = 1; k < len; k++) cp = (cp << 6) | (b[i + k] & 0x3F);
+
+        int c = cp_columns(cp);
+        if (joined || (emoji && cp >= 0x1F3FB && cp <= 0x1F3FF)) {
+            c = 0;
+        } else if (cp == 0xFE0F) {
+            if (narrow) {
+                if (w + 1 > cols) { i = base; w--; break; }   /* the glyph it widens goes too */
+                c = 1; emoji = 1;
+            }
+        } else if (c > 0) {
+            if (w + c > cols) break;
+            base = i;
+            emoji = (c == 2);
+        }
+        i += (size_t)len;
+        joined = emoji && cp == 0x200D;
+        narrow = (c == 1 && cp != 0xFE0F);
+        w += c;
+    }
+    if (width) *width = w;
+    return i;
+}
+
+/* The width of the whole span; see util.h. */
+int u8_display_width(const char *s, size_t n) {
+    int w;
+    u8_fit(s, n, INT_MAX, &w);
+    return w;
 }
 
 /* Slurp a whole stream, doubling the buffer as needed. */

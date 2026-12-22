@@ -30,6 +30,16 @@ int u8_width(const char *s, size_t n);
  * sequence (✔️, 👍🏽, 👨‍👩‍👧) counts as the one two-column glyph it draws. */
 int u8_display_width(const char *s, size_t n);
 
+/* Bytes of the longest start of s that takes at most `cols` terminal columns, never
+ * cutting a glyph; its width goes to *width when that is not NULL. */
+size_t u8_fit(const char *s, size_t n, int cols, int *width);
+
+/* A copy of s safe to draw: a control character becomes a visible picture (ESC is ␛),
+ * a NUL or a byte that is not UTF-8 becomes U+FFFD, and a byte order mark at the start
+ * is dropped. Newlines, carriage returns and tabs stay. Returns a malloc'd,
+ * NUL-terminated string (length in *out_len), or NULL on allocation failure. */
+char *u8_clean(const char *s, size_t n, size_t *out_len);
+
 /* Encode codepoint cp as UTF-8 into out (>= 4 bytes); returns bytes written. */
 int u8_encode(uint32_t cp, char *out);
 

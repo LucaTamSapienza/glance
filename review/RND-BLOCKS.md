@@ -33,4 +33,5 @@ Basis: STRATEGY.md "The person audits what the agents keep" and "One renderer"; 
 - RND-BLOCKS-13  The YAML block at the top shows each of its lines as written and muted, indentation and `#` comments included, without its `---` fences; a line longer than the width wraps and loses nothing. ("dimmed lines, one per field")
 - RND-BLOCKS-14  A note that opens with a rule, or whose `---` is never closed, is read as Markdown.
 - RND-BLOCKS-11  Two bold spans on one line keep the spaces and words between them, also when they hold inline code, italics or an escaped star. ("a space or a line of my note disappears")
+- RND-BLOCKS-15  A control character, a NUL or a byte that is not UTF-8 is drawn as a visible symbol, in prose, code and tables: it never reaches the terminal as a command and never hides the text after it; a byte order mark does not stop the first heading. ("a word, a space or a line of my note disappears or changes")
 - RND-BLOCKS-12 [gap]  A done and an open task (`[x]`, `[ ]`) look different in the terminal.
