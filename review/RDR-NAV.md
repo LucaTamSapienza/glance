@@ -24,3 +24,4 @@ Not in `make test`: run the ones a change could affect with the `verify-glance` 
 - RDR-NAV-6 [manual]  `Ctrl-P` filters by a subsequence (typing `rdme` finds `README.md`), ranks the best match first, Enter opens it and `Esc` closes.
 - RDR-NAV-7 [manual]  Enter on an `http` link hands it to the system browser.
 - RDR-NAV-8 [manual]  Enter on a link with unsaved edits does not throw them away. ("moving away throws out unsaved text")
+- RDR-NAV-9 [manual]  A note opened by a relative path (`cd sub; glance a.md`, or `glance sub/a.md` from the root) follows a `[[wikilink]]` to a note in another folder of the vault, as it does by its full path.

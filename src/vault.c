@@ -343,8 +343,12 @@ void vault_root(const char *path, char *out, size_t cap) {
     char *slash = strrchr(dir, '/');
     if (slash) *slash = '\0'; else snprintf(dir, sizeof dir, ".");
 
-    /* walk up looking for a vault marker; remember the starting dir as fallback */
-    char start[4096]; snprintf(start, sizeof start, "%s", dir);
+    /* walk up looking for a vault marker; remember the starting dir as fallback. A
+     * relative path names no folder above the current one, so walk the real path. */
+    char start[4096], *real = realpath(slash == dir ? "/" : dir, NULL);
+    snprintf(start, sizeof start, "%s", slash == dir ? "/" : dir);
+    if (real) snprintf(dir, sizeof dir, "%s", real);
+    free(real);
     for (;;) {
         if (has_entry(dir, ".git") || has_entry(dir, ".obsidian")) {
             snprintf(out, cap, "%s", dir);
