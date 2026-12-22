@@ -30,6 +30,14 @@ Basis: STRATEGY.md "glance writes structure, the agent writes knowledge" ("An un
 - AGT-EDIT-14  A heading inside an HTML comment, underlined ones included, which no reader sees, neither matches nor makes the visible one ambiguous.
 - AGT-EDIT-16  With frontmatter on top, an edit lands in the named section, the block stays byte-identical, and neither its comments nor its last field count as headings.
 - AGT-EDIT-15  A title that starts with an entity, code, emphasis, a link, an image, an escape or a tag is edited in its own section, and its parent and siblings stay byte-identical. ("writes in the wrong place, loses a line")
-- AGT-EDIT-40  An edit through a symlink, or a chain of them, changes the note it names and leaves the links in place.
-- AGT-EDIT-41  A read-only note is not edited: exit 1, `ok:false`, the file and its mode unchanged and nothing left beside it.
-- AGT-EDIT-42  A note whose name is as long as the filesystem allows can be edited.
+- AGT-EDIT-17  A note holding a NUL byte keeps every byte after it, through an edit and through `--set-frontmatter`. ("loses a line")
+- AGT-EDIT-18  A table, quote or list with `---` right under it, a `#` line in HTML or in a code block that opens on a list item, and a line of inline code in triple backticks all stay in their section whole, and the next section, dash-underlined, with a title on two lines or without the space after `#`, is untouched. ("writes in the wrong place, loses a line")
+- AGT-EDIT-19  "C++" edits the section titled so and not "C"; "C#", or a title that differs only in letters outside ASCII, is not found when no heading has it. ("picks for me when my request was ambiguous")
+- AGT-EDIT-20  Editing through a symlink changes the note it leads to and leaves the link a link.
+- AGT-EDIT-21  Twelve edits of one note at the same time all report success and are all in the file. ("loses a line")
+- AGT-EDIT-22  A read-only note is refused, by name of the reason, and stays as it was.
+- AGT-EDIT-23  A note with CRLF line endings has only CRLF line endings after an edit.
+- AGT-EDIT-24  `--set-frontmatter` replaces a value that spans several lines, a list included, whole. ("everything else untouched")
+- AGT-EDIT-25  `--set-frontmatter` does not take text between two rules for frontmatter, and finds the block behind a byte order mark.
+- AGT-EDIT-26  A key YAML cannot hold is refused, and a refusal says whether the key or the value is at fault.
+- AGT-EDIT-27  A note whose name is as long as the filesystem allows can be edited.

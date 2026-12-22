@@ -18,7 +18,7 @@ typedef struct {
 
 /* Locate the section whose heading matches `anchor`, matching either the
  * heading's exact text (trimmed, ASCII case-insensitive) or its GitHub-style
- * slug, so both "Some Heading" and "some-heading" resolve. A NULL or empty
+ * slug, so both "Some Heading" and "some-heading" resolve; text wins over slug. A NULL or empty
  * anchor selects the whole document (start=0, end=nline, level=0, found=1).
  * On no match, found=0. */
 Section section_find(const Doc *d, const char *anchor);
@@ -28,8 +28,10 @@ Section section_find(const Doc *d, const char *anchor);
  * range is clamped to the document bounds. */
 char *section_text(const Doc *d, int start, int end);
 
-/* True if heading text `title` matches `anchor` — by trimmed, ASCII
- * case-insensitive text or by GitHub-style slug. Shared with the write API. */
+/* How heading text `title` matches `anchor`: 2 by trimmed, ASCII case-insensitive
+ * text, 1 only by GitHub-style slug, 0 not at all. A match by text outranks one by
+ * slug. An anchor may leave the title's punctuation out, but not add any. Shared with
+ * the write API. */
 int section_title_matches(const char *title, const char *anchor);
 
 /* The "abstract" of a section [start,end): its heading line plus the first

@@ -20,3 +20,4 @@ Basis: memory/decisions.md 2026-07-10 (structure is not knowledge) and 2026-07-1
 - AGT-SEED-4  Right after seeding, `--doctor memory` exits 2 because the placeholders are flagged.
 - AGT-SEED-5  After the placeholders are removed, `--doctor memory` exits 0. ("the doctor goes clean")
 - AGT-SEED-6  Seeding a folder with no repository marker seeds it in place and reports `marker: null`; seeding a missing folder exits 1 with `ok:false`.
+- AGT-SEED-7  A note that is a symlink, even one whose target is missing at the moment, is skipped and stays a link.
