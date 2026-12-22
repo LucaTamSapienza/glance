@@ -68,7 +68,9 @@ static void print_help(void) {
 "  glance --set-frontmatter F K V   set YAML frontmatter key K to value V in F\n"
 "  glance --export F [OUT]   export F to HTML (or PDF if OUT ends in .pdf);\n"
 "                           OUT defaults to F with a .html extension\n"
-"  glance mcp               serve the agent-memory tools over MCP (stdio JSON-RPC)\n"
+"  glance mcp [--root DIR]  serve the agent-memory tools over MCP (stdio JSON-RPC);\n"
+"                           they reach nothing outside DIR (default: the folder\n"
+"                           glance is started in)\n"
 "  glance --theme NAME      open using colour theme NAME (see --list-themes)\n"
 "  glance --list-themes     list the available colour themes\n"
 "  glance --help            show this help\n"
@@ -220,7 +222,12 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && (!strcmp(argv[1], "-k") || !strcmp(argv[1], "--keys")))
         return tui_keyprobe();
-    if (argc > 1 && !strcmp(argv[1], "mcp")) return mcp_serve();
+    if (argc > 1 && !strcmp(argv[1], "mcp")) {
+        if (argc == 2) return mcp_serve(NULL);
+        if (argc == 4 && !strcmp(argv[2], "--root")) return mcp_serve(argv[3]);
+        fputs("usage: glance mcp [--root DIR]\n", stderr);
+        return 2;
+    }
     if (argc > 1 && argv[1][0] == '-' && check_command(argc, argv) != 0) return 2;
     if (argc > 2 && !strcmp(argv[1], "--outline")) {
         /* glance --outline FILE [--depth N] [--abstract] */

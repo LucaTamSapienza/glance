@@ -9,7 +9,9 @@
  * can use a vault natively. The tool bodies reuse the exact agent.c exports;
  * the server just frames them as JSON-RPC. */
 
-/* Serve until stdin reaches EOF. Returns 0. */
-int mcp_serve(void);
+/* Serve until stdin reaches EOF, keeping every tool inside the folder `root`, where relative
+ * paths start; NULL is the folder glance was started in. Returns 0, or 2 after saying on
+ * stderr that `root` is not a folder it can use. */
+int mcp_serve(const char *root);
 
 #endif /* GLANCE_MCP_H */

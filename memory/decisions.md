@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — MCP tools keep to one folder, by default the one glance starts in
+
+Luca's word ("ok" to the default). An agent reads notes it did not write, and a note can talk it into opening something else, so the limit is the server's and not the agent's. `--root DIR` names the folder and relative paths start there. A path is followed through its links and then compared by the identity of its folders, not by its spelling, which `..`, case and `/tmp` would fool. `vault_seed` is refused when the repository starts above the folder, rather than seeded somewhere else. The cost: a server started in one project no longer reaches a vault elsewhere without `--root`. The command line has no such limit: there the person, or the agent's own shell permissions, decides.
+
 ## 2026-12-22 — Unsaved text survives, and is offered, never put back unasked
 
 Luca's request. The draft of an unsaved note lies in the state folder and not beside the note, as vim's swap file does: agents read the vault and sync tools copy it. It is plain text with the note's name, so it can be read without glance. Restoring is a question, because the note may have changed since. A lock on the draft, not a pid, tells a live session's from one left behind: pids are used again. Undo works on whole lines swapped in and out, so a reload is a step like any other, and glance needs no merge or diff to give back the text that `r` drops.
@@ -75,17 +79,7 @@ An adversarial-vault pass plus executing seed's fill plan settled doctor's seman
 
 ## 2026-07-10 — --seed: the brain scaffold is a command; structure ≠ knowledge
 
-`glance --seed` (MCP: `vault_seed`) gives any repo a brain: walk to the repo
-root, additively write `memory/` — an index doubling as the protocol +
-status/decisions/lessons/history with seed fill-markers — and print repo
-facts, a fill plan, a `wire_snippet` for the host AGENTS.md, the done-check.
-The split is deliberate: glance (no LLM) writes *structure*, the calling
-agent writes *knowledge*, and `--doctor` going clean means "brain ready" — the
-fill needs no new verification code. The templates are the generic instance
-of this very vault, i.e. the one-shot instantiation of Karpathy's LLM-wiki
-pattern. Named `--seed`, not `--init`, so the "vault is a folder" invariant
-keeps its exact meaning: reading never needs setup, seeding plants plain
-notes.
+`glance --seed` (MCP: `vault_seed`) writes `memory/` at the repo root, only adding, and prints repo facts, a fill plan, a `wire_snippet` for the host AGENTS.md and the done-check. The split is deliberate: glance (no LLM) writes *structure*, the calling agent writes *knowledge*, and `--doctor` going clean means "brain ready". Named `--seed`, not `--init`, so "the vault is a folder" keeps its meaning: reading never needs setup.
 
 ## 2026-07-10 — The memory protocol got a mechanical half: --doctor
 

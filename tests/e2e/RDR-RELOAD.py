@@ -85,10 +85,17 @@ def own_save(t):
         return not ui.until(lambda u: QUESTION in u.bar, patience=0.6) and ui.file() == "Xmine\n"
 
 
+def at_line_120(ui):
+    """Go there, and wait until the last key is handled: one that comes after a change on
+    disk is a reader who has moved on, whose old place glance does not keep."""
+    ui.keys("/line 120<enter>", "<esc>").synced()
+    ui.keys("l").until(lambda u: u.line_number())
+
+
 def place(t):
     text = "\n\n".join("line %d" % i for i in range(200)) + "\n"
     with Tui(t, text) as ui:
-        ui.keys("/line 120<enter>", "<esc>").until(lambda u: u.line_number())
+        at_line_120(ui)
         before = ui.line_number()
         with open(ui.s.notes / "n.md", "w") as f:              # empties the note first
             f.write(text[:900])
@@ -103,7 +110,7 @@ def slow_writer(t):
     text, good = "\n\n".join("line %d" % i for i in range(200)) + "\n", True
     for mode, place in ((None, lambda u: u.line_number()), ("i", lambda u: re.search(r"Ln (\d+), Col", u.bar)[1])):
         with Tui(t, text) as ui:
-            ui.keys("/line 120<enter>", "<esc>").until(lambda u: u.line_number())
+            at_line_120(ui)
             if mode:
                 ui.keys(mode).until(lambda u: "Col" in u.bar)
             before = place(ui)

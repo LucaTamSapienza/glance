@@ -106,11 +106,11 @@ class Scenario:
     def render(self, *args, stdin=None, code=0):
         return self.run("glance-render", *args, stdin=stdin, code=code)
 
-    def mcp(self, *requests, code=0):
-        """Send raw lines (dicts are JSON-encoded) to `glance mcp`; return the
-        parsed response lines and the process result."""
+    def mcp(self, *requests, code=0, root=None):
+        """Send raw lines (dicts are JSON-encoded) to `glance mcp`, with `--root` when it
+        is given; return the parsed response lines and the process result."""
         lines = [r if isinstance(r, str) else json.dumps(r) for r in requests]
-        res = self.glance("mcp", stdin="\n".join(lines) + "\n", code=code)
+        res = self.glance("mcp", *(["--root", root] if root else []), stdin="\n".join(lines) + "\n", code=code)
         replies = []
         for line in res.out.splitlines():
             replies.append(json.loads(line))

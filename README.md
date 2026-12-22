@@ -142,15 +142,17 @@ Install glance first ([Install](#install)), then pick how the agent reaches it.
 read and write as a native tool.
 
 ```sh
-claude mcp add -s user glance -- glance mcp     # Claude Code, every project
+claude mcp add -s user glance -- glance mcp     # Claude Code: the project it is opened in
+claude mcp add -s user notes -- glance mcp --root ~/notes   # one vault, from any project
 ```
 
 ```json
-{ "mcpServers": { "glance": { "command": "glance", "args": ["mcp"] } } }
+{ "mcpServers": { "glance": { "command": "glance", "args": ["mcp", "--root", "/Users/you/notes"] } } }
 ```
 
 The JSON form is for Claude Desktop, Cursor and other MCP clients. The tools
-are `vault_context`, `vault_section`, `vault_outline`, `vault_neighbors`,
+reach nothing outside the folder after `--root`, or without it the one glance is
+started in. They are `vault_context`, `vault_section`, `vault_outline`, `vault_neighbors`,
 `vault_backlinks`, `vault_since`, `vault_links`, `vault_graph`, `vault_doctor`,
 `vault_seed`, `vault_edit` and `vault_set_frontmatter`; the reference is
 [docs/MCP.md](docs/MCP.md).

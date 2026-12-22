@@ -20,7 +20,7 @@ Add glance to `claude_desktop_config.json` (macOS:
   "mcpServers": {
     "glance": {
       "command": "glance",
-      "args": ["mcp"]
+      "args": ["mcp", "--root", "/Users/you/notes"]
     }
   }
 }
@@ -33,11 +33,21 @@ tools then appear in any chat.
 ### Claude Code
 ```sh
 claude mcp add -s user glance -- glance mcp   # every project; drop "-s user" for this project only
+claude mcp add -s user notes -- glance mcp --root ~/notes   # one vault, from any project
 ```
 
 ### Cursor / other MCP clients
 Point the client at the same command — `glance mcp` over stdio. Cursor:
 Settings → MCP → add a server with command `glance`, args `["mcp"]`.
+
+### The folder it keeps to
+The tools read and write inside one folder and refuse everything else, also through `..`
+or a symlink that leads out. It is the folder after `--root`, or without it the one glance
+is started in: Claude Code starts it in the project, while Claude Desktop starts it in `/`,
+which is no limit at all, so give it `--root`. Write the path in full there: `~` is
+expanded by a shell, not by a JSON file. Relative paths in a tool call start from that
+folder. `vault_seed` writes at the root of the repository, so it is refused when that lies
+above the folder. For several vaults add one server for each.
 
 ### Try it by hand
 The server is just stdio JSON-RPC, so you can drive it from a shell:
