@@ -25,6 +25,7 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-9  `--since TS` lists only notes modified after the timestamp.
 - AGT-READS-10  `--outline` of a missing file exits 1.
 - AGT-READS-11  `--backlinks` for a note that does not exist says so instead of answering an empty list, and a missing folder prints an error. ("a mistake looks like an empty result")
+- AGT-READS-12  `--section FILE#C++` returns the section titled so, not an earlier "C"; a slug keeps letters of every script, and an anchor with punctuation no title has is not found. ("It must be that thing and nothing else")
 - AGT-READS-13  The line `--backlinks --context` shows is the one that holds the link, not an earlier one that has the name in it, also for a reference-style link.
 - AGT-READS-14  A Markdown link leads to the note at that path when two notes share a name, `%20` included, and a web address that ends like a note's name links to no note.
 - AGT-READS-15  A note that is not valid UTF-8 still answers in valid JSON. ("JSON my agent can use without cleaning it")

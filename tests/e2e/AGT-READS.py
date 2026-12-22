@@ -65,6 +65,11 @@ def run(t):
     t.check("AGT-READS-11", gone == {"note": "zzz", "found": False, "backlinks": []} and back["found"] is True
             and all(r.code == 1 and r.json() == {"ok": False, "error": "cannot read vault directory"} for r in folders))
 
+    lang = t.note("lang.md", "# T\n\n## C\n\nplain c\n\n## C++\n\nplus plus\n\n## Citt\u00e0 \u2014 UNO\n\nurbs\n")
+    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "C-", "C&", "citt\u00e0-uno", "citt-uno")}
+    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["C-"].get("text", "")
+            and not got["C&"]["found"] and "urbs" in got["citt\u00e0-uno"].get("text", "") and not got["citt-uno"]["found"])
+
     t.note("m/api.md", "# API\n")
     t.note("m/x.md", "# X\n\na rapid therapist\n\nsee [[api]] here\n")
     t.note("m/y.md", "# Y\n\napi first\n\nread [the docs][d] now\n\n[d]: api.md\n")
