@@ -24,3 +24,4 @@ Not in `make test`: run the ones a change could affect with the `verify-glance` 
 - RDR-THEME-6 [manual]  `auto` picks the dark or light palette to match the terminal background.
 - RDR-THEME-7 [manual]  With `keyboard = enhanced` Option and Cmd chords move the cursor, and quitting leaves no stray escape sequences in either mode.
 - RDR-THEME-8 [manual]  Picking a theme keeps the comments and custom themes in the config file. ("wipes something else in my config file")
+- RDR-THEME-9 [manual]  A theme picked while the config holds only `[theme:NAME]` blocks is the one glance opens with next time. ("it is still there tomorrow")

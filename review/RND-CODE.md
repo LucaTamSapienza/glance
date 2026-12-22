@@ -23,4 +23,5 @@ Basis: commits `259caeb` and `cb2cd09` (readability, then colours restored, a da
 - RND-CODE-7  A comment spanning two lines keeps its style on both, and the code after it on the next line has its own. ("a comment's colour runs on into the code after it")
 - RND-CODE-9  A tab inside a code line moves to the next column of four, and the background of a line with tabs or Japanese text ends at the window's edge. ("with its indentation")
 - RND-CODE-10  The sloppy-Markdown fix-ups never touch code, whatever holds it: a longer or `~~~` fence with a shorter one inside, a fence in a list item or a quote, indented code; and they still work on the text after it. ("I reject it at once if a character changes")
+- RND-CODE-11  A palette in the config is used as written: its `code_fg` colours the plain text of a highlighted block, and a `[theme:NAME]` block named after a built-in theme takes its place.
 - RND-CODE-8 [manual]  Code is readable on a dark and on a light terminal background. ("can I read it on my terminal's background?")

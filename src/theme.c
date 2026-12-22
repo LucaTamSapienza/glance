@@ -158,14 +158,17 @@ static char  g_default[64] = "auto";
 
 /* ---- accessors ------------------------------------------------------------ */
 
+/* Index of the theme called `name`, the newest of the config's first so a block can
+ * redefine a built-in one, among those numbered below `end`; -1 when there is none. */
+static int find_theme(const char *name, int end) {
+    for (int i = end - 1; i >= 0; i--)
+        if (!strcmp(i < NBUILTIN ? g_builtin[i].name : g_custom[i - NBUILTIN].name, name)) return i;
+    return -1;
+}
+
 const Theme *theme_by_name(const char *name) {
     theme_init();
-    if (!name) return NULL;
-    for (int i = 0; i < NBUILTIN; i++)
-        if (strcmp(g_builtin[i].name, name) == 0) return &g_builtin[i];
-    for (int i = 0; i < g_ncustom; i++)
-        if (strcmp(g_custom[i].name, name) == 0) return &g_custom[i];
-    return NULL;
+    return name ? theme_at(find_theme(name, NBUILTIN + g_ncustom)) : NULL;
 }
 
 const Theme *theme_auto(int dark) {
@@ -183,13 +186,8 @@ const Theme *theme_at(int index) {
 
 int theme_index_of(const char *name) {
     theme_init();
-    if (name) {
-        for (int i = 0; i < NBUILTIN + g_ncustom; i++) {
-            const Theme *t = theme_at(i);
-            if (t && strcmp(t->name, name) == 0) return i;
-        }
-    }
-    return 0;
+    int i = name ? find_theme(name, NBUILTIN + g_ncustom) : 0;
+    return i < 0 ? 0 : i;
 }
 
 const char *theme_default_name(void) { return g_default; }
@@ -234,7 +232,7 @@ static void set_field(Theme *t, const char *key, RGB c) {
     else if (!strcmp(key, "heading4")) t->heading[3] = c;
     else if (!strcmp(key, "heading5")) t->heading[4] = c;
     else if (!strcmp(key, "heading6")) t->heading[5] = c;
-    else if (!strcmp(key, "code_fg"))  t->code_fg = c;
+    else if (!strcmp(key, "code_fg"))  t->code_fg = t->syntax[HL_TEXT] = c;
     else if (!strcmp(key, "code_bg"))  t->code_bg = c;
     else if (!strcmp(key, "link"))     t->link = c;
     else if (!strcmp(key, "accent"))   t->accent = c;
@@ -320,7 +318,7 @@ int theme_load_config(const char *text) {
             continue;
         }
         if (!strcmp(key, "base")) {
-            const Theme *b = theme_by_name(val);
+            const Theme *b = theme_at(find_theme(val, NBUILTIN + g_ncustom - 1));   /* not itself */
             if (b) {
                 const char *keep = cur->name;             /* preserve our own name */
                 *cur = *b;
@@ -351,6 +349,10 @@ int theme_config_set_default(const char *existing, const char *name,
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         int is_theme = 0;
+        if (!replaced && p[strspn(p, " \t")] == '[') {      /* a block starts: past it the key is not ours */
+            PUT(line, ln); PUTC('\n');
+            replaced = 1;
+        }
         if (!replaced) {                       /* a top-level `theme = …` line? */
             const char *s = p; size_t l = len;
             while (l && (*s == ' ' || *s == '\t')) { s++; l--; }

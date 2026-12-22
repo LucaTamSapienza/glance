@@ -62,3 +62,10 @@ def run(t):
     after = {k: [l.strip(" │") for l in plain(t.render("-w", 60, stdin=v + "\n\nthen ** bold ** text\n").out).split("\n") if l.strip(" │")]
              for k, v in held.items()}
     t.check("RND-CODE-10", all(l[-1] == "then bold text" and (k == "inline" or l[-5:-1] == code.split("\n")) for k, l in after.items()), after)
+
+    config = t.note("home/.config/glance/config", "theme = nord\n[theme:nord]\nbase = nord\ncode_fg = #010203\nheading1 = #040506\n")
+    mine = t.glance(stdin="# Head\n\n```c\nplain;\n```\n").out
+    config.path.unlink()
+    nord = t.render("--theme", "nord", stdin="# Head\n\n```c\nplain;\n```\n").out
+    t.check("RND-CODE-11", "38;2;1;2;3" in (style_of(mine, "plain;") or "") and "38;2;4;5;6" in style_of(mine, "Head")
+            and style_of(mine, "plain;").split(";48;")[1] == style_of(nord, "plain;").split(";48;")[1], mine)
