@@ -1,12 +1,13 @@
 ---
 name: verify-glance
-description: Drive glance's TUI in a real pseudo-terminal and read the screen it paints. Use after any change to src/tui.c, src/render.c, the editor, themes, navigation, live reload or key handling, to run the [manual] checks in review/RDR-*.md, or to reproduce a bug someone saw in the terminal. Not for the CLI or MCP commands, which `make test` covers.
+description: Drive glance's TUI in a real pseudo-terminal and read the screen it paints. Use after any change to src/tui.c, src/render.c, the editor, themes, navigation, live reload or key handling, to see it, to run the [manual] checks in review/RDR-*.md, or to reproduce a bug someone saw in the terminal. Not for the CLI or MCP commands, which `make test` covers.
 ---
 
 # Verify glance on screen
 
-`make test` never opens the TUI, so a green suite says nothing about the Reader,
-Insert or Split. This driver opens a scratch copy of a note, sends keys, and
+`make test` drives the TUI too: `tests/e2e/RDR-*.py`, through `tests/e2e/tui.py`, on
+this driver's terminal emulator. It checks what someone thought to assert; only a look
+at the screen shows what nobody did. This driver opens a scratch copy of a note, sends keys, and
 prints the screen. It never touches the real note, config, clipboard or browser,
 and refuses a vault with symlinks that lead out of it. It cannot stop glance from
 following a link that leaves the scratch copy (an absolute path, or enough `../`):
@@ -50,7 +51,20 @@ and anything it left on in the terminal.
 | RDR-RELOAD | `'@sh:echo "# New" > t; mv t note.md'`, with and without `i x` before it |
 | RDR-THEME | `T j '<enter>' '@sh:cat ~/.config/glance/config'`; `--theme`, `--config`, `--background light` |
 
+## From a look to a check
+
+A behaviour you had to look at twice belongs in `tests/e2e/RDR-<X>.py`: open the note
+with `Tui(t, text)`, send the same steps with `keys`, and wait for the screen with
+`until`, never for a time. See the check fail on a build without the change:
+`GLANCE_TUI_PATIENCE=2 GLANCE_BIN_DIR=DIR python3 tests/e2e/run.py RDR-X`, where DIR
+holds that `glance`.
+
 ## Gotchas
+
+- `r`, `k` and `<esc>` answer the conflict prompt only after 300 ms without a key: put
+  `@wait:0.4` before them.
+- Colours name what a cell is: in the automatic dark theme `#ebebeb` is the Reader
+  cursor, `#ffaa28` the focused match, `#ffc85a` a panel's selection.
 
 - Letters in one step arrive at once (`lll`); use separate steps when the order of
   screens matters. `<esc>` is always its own key.

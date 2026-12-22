@@ -19,28 +19,45 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
-/* Read dir/rel into a NUL-terminated buffer; *len gets the byte length, or NULL
- * on failure. Shared by the vault-scanning exports below. */
-static char *read_rel(const char *dir, const char *rel, size_t *len) {
-    char path[4096];
-    snprintf(path, sizeof path, "%s/%s", dir, rel);
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    char *s = read_file(f, len);
-    fclose(f);
-    return s;
+/* Report a vault folder that cannot be opened. Returns the exit status, 1. */
+static int no_vault(void) {
+    puts("{\"ok\":false,\"error\":\"cannot read vault directory\"}");
+    return 1;
 }
 
-/* Write s to f as a JSON string literal, escaping as needed. */
+/* Length of the valid UTF-8 sequence at s, or 0 if the bytes there are not one. */
+static int utf8_len(const char *s) {
+    static const unsigned min_cp[5] = { 0, 0, 0x80, 0x800, 0x10000 };
+    const unsigned char *b = (const unsigned char *)s;
+    int n = u8_runelen(b[0]);
+    if (n == 1) return b[0] < 0x80;
+    unsigned cp = b[0] & (0x7F >> n);
+    for (int k = 1; k < n; k++) {
+        if (!u8_cont(b[k])) return 0;
+        cp = (cp << 6) | (b[k] & 0x3F);
+    }
+    return cp < min_cp[n] || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : n;
+}
+
+/* Write s to f as a JSON string literal, escaping as needed. A byte that is not UTF-8
+ * becomes U+FFFD: a note in another encoding must not break the answer it is in. */
 static void json_str_to(FILE *f, const char *s) {
     fputc('"', f);
     for (; *s; s++) {
         unsigned char c = (unsigned char)*s;
+        if (c >= 0x80) {
+            int n = utf8_len(s);
+            if (n) { fwrite(s, 1, (size_t)n, f); s += n - 1; }
+            else fputs("\xEF\xBF\xBD", f);
+            continue;
+        }
         if (c == '"' || c == '\\') { fputc('\\', f); fputc((char)c, f); }
         else if (c == '\n') fputs("\\n", f);
         else if (c == '\t') fputs("\\t", f);
@@ -133,7 +150,7 @@ void agent_links(const char *src, size_t len) {
 
 int agent_graph(const char *dir) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;                          /* unreadable root */
+    if (!probe) return no_vault();
     closedir(probe);
 
     Graph g;
@@ -156,7 +173,7 @@ int agent_graph(const char *dir) {
 
 int agent_neighbors(const char *dir, const char *note, int depth) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
     if (depth <= 0) depth = 1;
 
@@ -212,96 +229,76 @@ int agent_neighbors(const char *dir, const char *note, int depth) {
 
 /* ---- backlinks & recency -------------------------------------------------- */
 
-/* ASCII case-insensitive string equality. */
-static int ci_eq(const char *a, const char *b) {
-    for (; *a && *b; a++, b++) {
-        unsigned char ca = (unsigned char)*a, cb = (unsigned char)*b;
-        if (ca >= 'A' && ca <= 'Z') ca += 32;
-        if (cb >= 'A' && cb <= 'Z') cb += 32;
-        if (ca != cb) return 0;
-    }
-    return *a == *b;
-}
-
-/* The first source line of `src` that mentions `needle` (case-insensitive),
- * trimmed of surrounding whitespace, copied into out[cap]; out is emptied if no
- * line matches. This is the "why it links here" snippet for a backlink. */
-static void mention_line(const char *src, const char *needle, char *out, size_t cap) {
+/* Copy the source line around byte `pos`, trimmed of surrounding whitespace, into
+ * out[cap]. This is the "why it links here" snippet for a backlink. */
+static void line_around(const char *src, size_t len, size_t pos, char *out, size_t cap) {
     out[0] = '\0';
-    size_t nl = strlen(needle);
-    if (nl == 0) return;
-    const char *line = src;
-    while (*line) {
-        const char *eol = strchr(line, '\n');
-        size_t llen = eol ? (size_t)(eol - line) : strlen(line);
-        for (size_t i = 0; i + nl <= llen; i++) {
-            if (strncasecmp(line + i, needle, nl) == 0) {
-                const char *s = line; size_t e = llen;
-                while (s < line + e && (*s == ' ' || *s == '\t')) s++;
-                while (e > (size_t)(s - line) && (line[e-1] == ' ' || line[e-1] == '\t' || line[e-1] == '\r')) e--;
-                size_t len = (size_t)(line + e - s);
-                if (len >= cap) len = cap - 1;
-                memcpy(out, s, len); out[len] = '\0';
-                return;
-            }
-        }
-        if (!eol) break;
-        line = eol + 1;
+    if (pos >= len) return;
+    size_t a = pos, b = pos;
+    while (a > 0 && src[a-1] != '\n') a--;
+    while (b < len && src[b] != '\n') b++;
+    while (a < b && strchr(" \t", src[a])) a++;
+    while (b > a && strchr(" \t\r", src[b-1])) b--;
+    if (b - a >= cap) {
+        b = a + cap - 1;
+        while (b > a && u8_cont((unsigned char)src[b])) b--;   /* keep the last character whole */
     }
+    memcpy(out, src + a, b - a);
+    out[b - a] = '\0';
 }
 
 int agent_backlinks(const char *dir, const char *note, int want_context) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
-    char target[512];
-    vault_stem(note, target, sizeof target);
-
-    VFiles files = {0};
-    vault_scan(dir, &files);
+    Graph g;
+    graph_build(dir, &g);
+    /* A bare name stands for every note called that; one with a folder for one note. A
+     * name no note has can still be linked to: those links are listed, found or not. */
+    int target = graph_find(&g, note), any = !strchr(note, '/');
 
     printf("{\"note\":");
     json_str(note);
-    printf(",\"backlinks\":[");
+    printf(",\"found\":%s,\"backlinks\":[", target >= 0 ? "true" : "false");
     int first = 1;
-    for (int k = 0; k < files.n; k++) {
+    for (int k = 0; k < g.nn; k++) {
         size_t len;
-        char *src = read_rel(dir, files.v[k], &len);
+        char *src = vault_read(dir, g.node[k], &len);
         if (!src) continue;
 
         VLinks l = {0};
         vault_links(src, len, &l);
-        int linked = 0;
-        for (int i = 0; i < l.n && !linked; i++) {
-            char stem[512];
-            vault_stem(l.v[i].target, stem, sizeof stem);
-            if (ci_eq(stem, target)) linked = 1;
+        int hit = -1;
+        for (int i = 0; i < l.n && hit < 0; i++) {
+            int to = graph_resolve(&g, k, l.v[i].target, l.v[i].wiki);
+            if (target < 0 ? vault_match(l.v[i].target, note)
+                           : to == target || (any && to >= 0 && vault_match(g.node[to], note))) hit = i;
         }
-        vlinks_free(&l);
 
-        if (linked) {
+        if (hit >= 0) {
             printf("%s{\"note\":", first ? "" : ",");
-            json_str(files.v[k]);
+            json_str(g.node[k]);
             if (want_context) {
                 char snippet[512];
-                mention_line(src, target, snippet, sizeof snippet);
+                line_around(src, len, vault_link_pos(src, len, hit), snippet, sizeof snippet);
                 printf(",\"context\":");
                 json_str(snippet);
             }
             putchar('}');
             first = 0;
         }
+        vlinks_free(&l);
         free(src);
     }
     puts("]}");
-    vfiles_free(&files);
+    graph_free(&g);
     return 0;
 }
 
 int agent_since(const char *dir, long since) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     VFiles files = {0};
@@ -337,10 +334,7 @@ int agent_since(const char *dir, long since) {
 
 int agent_doctor(const char *dir, long now) {
     DoctorReport rep;
-    if (doctor_scan(dir, &rep) != 0) {
-        printf("{\"ok\":false,\"error\":\"cannot read vault directory\"}\n");
-        return 1;
-    }
+    if (doctor_scan(dir, &rep) != 0) return no_vault();
 
     int oversized = 0, stale = 0, orphans = 0, with_dangling = 0, with_todos = 0,
         unreadable = 0;
@@ -451,7 +445,7 @@ int agent_seed(const char *dir, long now) {
         char path[4352];
         snprintf(path, sizeof path, "%s/%s", vault, notes[i].name);
         struct stat st;
-        if (stat(path, &st) == 0) continue;
+        if (lstat(path, &st) == 0) continue;   /* a broken link is still someone's */
         if (!notes[i].text ||
             atomic_write(path, notes[i].text, strlen(notes[i].text)) != 0) {
             printf("{\"ok\":false,\"error\":\"cannot write note\",\"file\":");
@@ -673,7 +667,7 @@ static CtxPlan pack_bundle(const CtxCand *cand, int ncand, const size_t *list_co
 
 int agent_context(const char *dir, const char *query, size_t budget, int semantic) {
     DIR *probe = opendir(dir);
-    if (!probe) return 1;
+    if (!probe) return no_vault();
     closedir(probe);
 
     VFiles files = {0};
@@ -688,7 +682,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
      * each section's full text for BM25. */
     for (int k = 0; k < files.n; k++) {
         size_t len;
-        char *src = read_rel(dir, files.v[k], &len);
+        char *src = vault_read(dir, files.v[k], &len);
         if (!src) continue;
         raw_tokens += receipt_estimate_tokens(src, len);
 
@@ -849,47 +843,71 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
 
 /* ---- surgical writes ------------------------------------------------------ */
 
-/* Read a whole file by path into a NUL-terminated buffer; *len gets the length. */
-static char *read_path(const char *path, size_t *len) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    char *s = read_file(f, len);
-    fclose(f);
-    return s;
+/* A note being changed: where it really is, and its content. */
+typedef struct { char *path; char *src; size_t len; int fd; } Note;
+
+/* Let go of a note opened by note_open, saved or not. */
+static void note_close(Note *n) {
+    if (n->fd >= 0) close(n->fd);                  /* gives the lock up */
+    free(n->path);
+    free(n->src);
+}
+
+/* Open `file` to change it: follow links to the real file, so that saving replaces the
+ * note and not the link, and lock it, so that a second glance editing it waits and then
+ * reads what this one wrote. Saving swaps in a new file, so a lock on one that is no
+ * longer at the path is worth nothing and is taken again. Returns NULL when the note
+ * is open, else why it cannot be changed. */
+static const char *note_open(const char *file, Note *n) {
+    *n = (Note){ .path = realpath(file, NULL), .fd = -1 };
+    while (n->path) {
+        struct stat locked, now;
+        n->fd = open(n->path, O_RDONLY);
+        if (n->fd < 0) break;
+        if (flock(n->fd, LOCK_EX) != 0 && errno != EINTR) break;   /* no locks on this disk */
+        if (fstat(n->fd, &locked) == 0 && stat(n->path, &now) == 0 &&
+            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) break;
+        close(n->fd);
+    }
+    if (n->fd >= 0) n->src = vault_read(NULL, n->path, &n->len);
+    if (!n->src) return "cannot read file";
+    return access(n->path, W_OK) == 0 ? NULL : "file is read-only";
+}
+
+/* Print {ok:false,error} for a write that did not happen. Returns the exit status, 1. */
+static int no_edit(const char *why) {
+    printf("{\"ok\":false,\"error\":\"%s\"}\n", why);
+    return 1;
 }
 
 int agent_edit(const char *file, const char *anchor, int op, const char *text) {
-    size_t len;
-    char *src = read_path(file, &len);
-    if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
+    Note n;
+    const char *why = note_open(file, &n);
+    if (why) { note_close(&n); return no_edit(why); }
 
     EditMatch m;
-    char *out = edit_section(src, len, anchor, (EditOp)op, text ? text : "", &m);
-    free(src);
+    size_t len = 0;
+    char *out = edit_section(n.src, n.len, anchor, (EditOp)op, text ? text : "", &len, &m);
+    int saved = out && atomic_write(n.path, out, len) == 0;
+    note_close(&n);
     if (m.n > 1) {
         printf("{\"ok\":false,\"error\":\"heading is ambiguous\",\"matches\":%d,\"lines\":[", m.n);
         for (int i = 0; i < m.n && i < EDIT_MATCH_LINES; i++) printf("%s%d", i ? "," : "", m.lines[i]);
         puts("]}");
         return 1;
     }
-    if (!out) {
-        printf("{\"ok\":false,\"error\":\"%s\"}\n", m.n == 0 ? "heading not found" : "out of memory");
-        return 1;
-    }
-
-    if (atomic_write(file, out, strlen(out)) != 0) {
-        puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
-    }
+    if (!out) return no_edit(m.n == 0 ? "heading not found" : "out of memory");
+    if (!saved) { free(out); return no_edit("write failed"); }
 
     /* Confirm by echoing the updated section back. */
-    Doc *d = render_doc(out, strlen(out), 100000, 1);
+    Doc *d = render_doc(out, len, 100000, 1);
     Section s = section_find(d, anchor);
     char *sectext = s.found ? section_text(d, s.start, s.end) : NULL;
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"anchor\":");
     json_str(anchor ? anchor : "");
-    printf(",\"bytes\":%zu,\"section\":", strlen(out));
+    printf(",\"bytes\":%zu,\"section\":", len);
     json_str(sectext ? sectext : "");
     puts("}");
     free(sectext); doc_free(d); free(out);
@@ -897,24 +915,24 @@ int agent_edit(const char *file, const char *anchor, int op, const char *text) {
 }
 
 int agent_frontmatter(const char *file, const char *key, const char *value) {
-    size_t len;
-    char *src = read_path(file, &len);
-    if (!src) { puts("{\"ok\":false,\"error\":\"cannot read file\"}"); return 1; }
+    Note n;
+    const char *why = note_open(file, &n);
+    if (why) { note_close(&n); return no_edit(why); }
 
-    char *out = edit_frontmatter(src, len, key, value);
-    free(src);
-    if (!out) { puts("{\"ok\":false,\"error\":\"out of memory\"}"); return 1; }
+    size_t len = 0;
+    char *out = edit_frontmatter(n.src, n.len, key, value, &len, &why);
+    int saved = out && atomic_write(n.path, out, len) == 0;
+    note_close(&n);
+    free(out);
+    if (!out) return no_edit(why);
+    if (!saved) return no_edit("write failed");
 
-    if (atomic_write(file, out, strlen(out)) != 0) {
-        puts("{\"ok\":false,\"error\":\"write failed\"}"); free(out); return 1;
-    }
     printf("{\"ok\":true,\"file\":");
     json_str(file);
     printf(",\"key\":");
     json_str(key);
     printf(",\"value\":");
     json_str(value);
-    printf(",\"bytes\":%zu}\n", strlen(out));
-    free(out);
+    printf(",\"bytes\":%zu}\n", len);
     return 0;
 }

@@ -1,11 +1,7 @@
-/* tui.c — notcurses front-end. Slice 2 added Reader mode; slice 3 adds Insert.
- *
- * Two modes share one standard plane:
- *   Reader  — the rendered Doc, scrollable (slice 2).
- *   Insert  — the raw Markdown in our line-array editor, with a live cursor.
- * 'e' enters Insert, Esc returns to Reader and re-renders from the edited text.
- * The app owns a mutable copy of the source; the editor syncs back into it on
- * exit from Insert. Runs blit to cells directly — no ANSI round-trip.
+/* tui.c — notcurses front-end: Reader (the rendered Doc), Insert (the raw Markdown in
+ * our line-array editor) and Split (both), on one standard plane, plus the panels and
+ * prompts over them. The app owns a mutable copy of the source; the editor syncs back
+ * into it on save and on leaving. Runs blit to cells directly, with no ANSI round-trip.
  */
 #include "tui.h"
 #include "render.h"
@@ -14,6 +10,7 @@
 #include "toc.h"
 #include "fs_save.h"
 #include "fswatch.h"
+#include "tty_feed.h"
 #include "clipboard.h"
 #include "completion.h"
 #include "vault.h"
@@ -42,7 +39,6 @@
 #include <dirent.h>
 #include <unistd.h>
 #include <sys/stat.h>
-#include <time.h>
 
 /* First effective codepoint of a key. notcurses < 3.0.8 has no eff_text, so
  * fall back to the key's own id when it is a Unicode scalar (not an NCKEY_*). */
@@ -79,16 +75,22 @@ typedef struct {
     TOC    toc;
     int    toc_sel;              /* selected TOC entry */
     char  *path;                 /* current file (owned), or NULL for stdin */
-    char  *back[64];             /* navigation back-stack of file paths (owned) */
-    int    nback;
+    struct { char *path; int line, col, top; } back[64];   /* where Enter left each note, */
+    int    nback;                                          /* oldest first (paths owned) */
     Watch  watch;                /* file watcher for the current file's dir */
     int    wfd;                  /* watcher kqueue fd, or -1 */
+    Feed   feed;                 /* paces the terminal's input (see tty_feed.h) */
     int    dirty;                /* unsaved changes since the last write */
     int    reload_pending;       /* a disk change awaits an [r]eload/[k]eep choice */
-    char  *pending_src;          /* the disk bytes held while the conflict is open */
+    char  *pending_src;          /* the disk bytes of the conflict, kept after "keep yours"
+                                  * so the same version is not asked about twice */
     size_t pending_len;          /* length of pending_src */
+    long long last_key_ms;       /* when the last key, or the conflict prompt, arrived */
+    int    deleted;              /* the note was on disk and is gone: only we have the text */
+    int    on_disk;              /* the note has been read from, or written to, a.path */
     char   msg[160];             /* transient status message (one keypress) */
     Doc   *preview;              /* Split mode: live render of the editor text */
+    int    preview_old;          /* the editor text changed since that render */
     int    preview_top;          /* Split mode: preview's first visible line (scroll) */
     int    helpmode;             /* help overlay open (narrow-terminal fallback) */
     int    legend;               /* Reader keybinding sidebar open (reflows text) */
@@ -123,7 +125,8 @@ typedef struct {
     int    pixel;                /* terminal supports pixel graphics (sixel/kitty/iterm) */
 } App;
 
-#define TOC_W 30                 /* table-of-contents panel width */
+#define TOC_W 30                 /* list panel width */
+#define FUZZY_W 64               /* file-switcher palette width (clamped to cols) */
 
 /* Rows available for content: every terminal row except the bottom status bar. */
 static int content_rows(App *a) { return a->rows - 1; }
@@ -137,6 +140,7 @@ static int content_cols(App *a) {
 #define SCROLL_STEP     1     /* lines moved per trackpad/wheel scroll event */
 #define SPIN_FRAME_MS  80     /* spin-down frame interval */
 #define SPIN_SETTLE_MS 320    /* how long the spinner keeps spinning after a scroll */
+#define ANSWER_PAUSE_MS 300   /* a conflict answer comes after this long without typing */
 
 /* Monotonic milliseconds, for the scroll spin-down timing. */
 static long long now_ms(void) {
@@ -159,7 +163,9 @@ static const char *doc_dir(App *a, char *buf, size_t cap);/* defined below */
 static int doc_src_line(const Doc *d, int line);          /* defined below */
 static int src_doc_line(const Doc *d, int srcline);       /* defined below */
 static void open_graph(App *a);                           /* defined below */
+static void open_toc(App *a);                             /* defined below */
 static void resolve_reload_conflict(App *a, int reload);  /* defined below */
+static void ask_reload(App *a);                           /* defined below */
 static void load_theme_config(void);                      /* defined below */
 
 /* ---- terminal teardown (kitty keyboard protocol, see slice-2 fix) --------- */
@@ -173,8 +179,9 @@ static struct notcurses *g_nc = NULL;
  * Cmd +/- font zoom). This self-pipe is the classic fix: the handler just writes
  * one byte (async-signal-safe); the poll loop drains it and re-queries geometry. */
 static int g_winch_w = -1;                   /* self-pipe write end, or -1 */
-static void on_sigwinch(int sig) {
-    (void)sig;
+static volatile sig_atomic_t g_hangup;       /* SIGHUP arrived: leave, restoring the terminal */
+static void on_signal(int sig) {
+    if (sig == SIGHUP) g_hangup = 1;
     if (g_winch_w >= 0) { char b = 1; ssize_t n = write(g_winch_w, &b, 1); (void)n; }
 }
 
@@ -218,8 +225,8 @@ static int kbd_enhanced(void) {
  * land a few milliseconds after notcurses initialises. If they reach the input
  * loop they are misread as a burst of keystrokes — e.g. the ':' in an
  * "rgb:ffff/d7d7/8787" report opens the command line and the rest fills it. A
- * brief drain at startup keeps the first frame clean; the user has not typed
- * anything yet, so no real key is lost. */
+ * brief drain before the first frame swallows them; nobody types at a note that
+ * is not on the screen yet, so no real key is lost. */
 static void drain_startup_responses(struct notcurses *nc) {
     struct timespec deadline;
     if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return;
@@ -231,8 +238,7 @@ static void drain_startup_responses(struct notcurses *nc) {
         if (id == 0 || id == (uint32_t)-1) break;  /* 0 = deadline reached, nothing pending */
     }
 }
-/* Decide dark vs light from the terminal's reported background colour. Falls
- * back to dark when the terminal doesn't tell us (the common, safe default). */
+/* Whether the terminal's reported background is dark; dark when it reports none. */
 static int detect_dark(struct notcurses *nc) {
     uint32_t bg;
     if (notcurses_default_background(nc, &bg) != 0) return 1;
@@ -241,15 +247,16 @@ static int detect_dark(struct notcurses *nc) {
     return luma < 128;
 }
 
-/* notcurses leaves XON/XOFF flow control and line signals on, so Ctrl-S would
- * freeze or do nothing and Ctrl-C would kill us, unsaved edits included, instead of
- * arriving as keys. Turn both off; notcurses_stop restores the termios. */
-static void tty_keys_raw(struct notcurses *nc) {
+/* notcurses leaves the terminal driver's own keys on: Ctrl-S would freeze the output,
+ * Ctrl-C kill us, unsaved edits included, and Ctrl-O and Ctrl-V be swallowed, instead of
+ * arriving as keys. Turn them all off; notcurses_stop restores the termios. */
+static void tty_keys_raw(struct notcurses *nc, int tty) {
     notcurses_linesigs_disable(nc);
     struct termios t;
-    if (tcgetattr(STDIN_FILENO, &t) == 0) {
+    if (tcgetattr(tty, &t) == 0) {
         t.c_iflag &= ~(tcflag_t)IXON;
-        tcsetattr(STDIN_FILENO, TCSANOW, &t);
+        t.c_lflag &= ~(tcflag_t)IEXTEN;
+        tcsetattr(tty, TCSANOW, &t);
     }
 }
 
@@ -479,43 +486,67 @@ static void reader_bottom(App *a) {
     status_bar(a, status);
 }
 
-/* Draw the table-of-contents panel over the left edge of the view. */
-static void draw_toc(App *a) {
+/* Cut s to at most `cols` terminal columns, in place. */
+static void clip_cols(char *s, int cols) {
+    s[cols > 0 ? ed_row_end(s, strlen(s), 0, cols, NULL) : 0] = '\0';
+}
+
+/* Draw a list panel `w` columns wide over the left edge: a bold title, then the entries,
+ * scrolled so that the selected one shows, on a bar. `label` writes entry i into buf. */
+static void draw_list(App *a, int w, const char *title, int n, int sel,
+                      void (*label)(App *, int i, char *buf, size_t cap)) {
     struct ncplane *p = a->plane;
+    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
     int h = content_rows(a);
-    RGB panel = a->theme->panel_bg;
-    RGB fg    = a->theme->panel_fg;
-    int first = a->toc_sel - h / 2 + 1;        /* scroll so the selection shows */
-    if (first > a->toc.n - (h - 1)) first = a->toc.n - (h - 1);
+    int first = sel - h / 2 + 1;
+    if (first > n - (h - 1)) first = n - (h - 1);
     if (first < 0) first = 0;
-
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Contents");
-
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < a->toc.n && idx == a->toc_sel);
-        /* Set this row's colours before the fill so the selection bar covers the
-         * whole row and no stale background bleeds onto the next one. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
+    for (int row = 0; row < h; row++) {
+        int idx = first + row - 1, on = row > 0 && idx < n;
+        int bar = on && idx == sel;
+        /* Colours before the fill, so the bar covers its whole row and no other. */
+        ncplane_set_styles(p, row == 0 || bar ? NCSTYLE_BOLD : NCSTYLE_NONE);
+        if (bar) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
         else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= a->toc.n) continue;
-        TOCItem *it = &a->toc.v[idx];
-        char buf[TOC_W * 4];
-        int indent = (it->level - 1) * 2;
-        snprintf(buf, sizeof buf, "%*s%s", indent + 1, "", it->title);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);   /* clip to panel */
-        buf[cut] = '\0';
+        for (int x = 0; x < w; x++) ncplane_putchar_yx(p, row, x, ' ');
+        char buf[1024] = "";
+        if (row == 0) snprintf(buf, sizeof buf, " %s", title);
+        else if (on)  label(a, idx, buf, sizeof buf);
+        clip_cols(buf, w - 1);
         ncplane_putstr_yx(p, row, 0, buf);
     }
     ncplane_set_styles(p, NCSTYLE_NONE);
     ncplane_set_fg_default(p);
     ncplane_set_bg_default(p);
+}
+
+/* The base name of a path. */
+static const char *node_base(const char *rel) {
+    const char *s = strrchr(rel, '/');
+    return s ? s + 1 : rel;
+}
+
+/* Table of contents: headings indented by level. */
+static void toc_label(App *a, int i, char *buf, size_t cap) {
+    snprintf(buf, cap, "%*s%s", (a->toc.v[i].level - 1) * 2 + 1, "", a->toc.v[i].title);
+}
+
+/* Backlinks: the file name of each note that links here. */
+static void backlink_label(App *a, int i, char *buf, size_t cap) {
+    snprintf(buf, cap, " %s", node_base(a->bl[i]));
+}
+
+/* File switcher: the file name, then its folder. */
+static void fuzzy_label(App *a, int i, char *buf, size_t cap) {
+    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = node_base(rel);
+    if (base == rel) snprintf(buf, cap, " %s", rel);
+    else snprintf(buf, cap, " %s  (%.*s)", base, (int)(base - rel - 1), rel);
+}
+
+/* Theme picker: every theme, the on-disk default marked '*'. */
+static void theme_label(App *a, int i, char *buf, size_t cap) {
+    const char *deflt = theme_default_name(), *name = theme_at(i)->name;
+    snprintf(buf, cap, " %s%s", name, deflt && !strcmp(name, deflt) ? "  *" : "");
 }
 
 /* Draw one rendered Doc line at screen (row, x0): a code/quote background fill
@@ -550,92 +581,6 @@ static void draw_doc_line(struct ncplane *p, const Line *L, int row, int x0, int
     }
 }
 
-/* Draw the backlinks panel: files that link to the current one. */
-static void draw_backlinks(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a);
-    RGB panel = a->theme->panel_bg;
-    RGB fg    = a->theme->panel_fg;
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Backlinks");
-    for (int row = 1; row < h; row++) {
-        int idx = row - 1;
-        int sel = (idx < a->nbl && idx == a->bl_sel);
-        /* Colours first, then the fill: keeps the selection bar full-width and
-         * stops it bleeding onto the row below. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx >= a->nbl) continue;
-        const char *slash = strrchr(a->bl[idx], '/');   /* show the base name */
-        char buf[TOC_W * 4];
-        snprintf(buf, sizeof buf, " %s", slash ? slash + 1 : a->bl[idx]);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
-#define FUZZY_W 64               /* file-switcher palette width (clamped to cols) */
-
-/* Draw the fuzzy file-open palette: a left panel with the live query on the
- * header row and the ranked matches below, the selection on a bar. */
-static void draw_fuzzy(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a);
-    int w = a->cols < FUZZY_W ? a->cols : FUZZY_W;
-    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
-
-    int first = a->fuzzy_sel - (h - 2) / 2;          /* scroll to keep sel visible */
-    if (first > a->fuzzy_nfilt - (h - 1)) first = a->fuzzy_nfilt - (h - 1);
-    if (first < 0) first = 0;
-
-    /* Header row: the prompt + the typed query. */
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < w; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    char head[FUZZY_W * 4];
-    snprintf(head, sizeof head, " Open ▸ %s", a->fuzzy_query);
-    size_t hcut = ed_col_to_byte(head, strlen(head), w - 1);
-    head[hcut] = '\0';
-    ncplane_putstr_yx(p, 0, 0, head);
-
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < a->fuzzy_nfilt && idx == a->fuzzy_sel);
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < w; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= a->fuzzy_nfilt) continue;
-        const char *rel = a->fuzzy_files.v[a->fuzzy_filt[idx]];
-        const char *slash = strrchr(rel, '/');
-        char buf[FUZZY_W * 4];
-        if (slash) snprintf(buf, sizeof buf, " %s  (%.*s)", slash + 1, (int)(slash - rel), rel);
-        else       snprintf(buf, sizeof buf, " %s", rel);
-        size_t cut = ed_col_to_byte(buf, strlen(buf), w - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
-/* The base name of a node's relative path. */
-static const char *node_base(const char *rel) {
-    const char *s = strrchr(rel, '/');
-    return s ? s + 1 : rel;
-}
-
 /* Collect the deduplicated backlink and outbound neighbours of the focus node. */
 static void graph_neighbors(App *a, int *back, int *nb, int *out, int *no) {
     *nb = *no = 0;
@@ -661,6 +606,15 @@ static void graph_name(App *a, int y, int x, const char *name, int selected) {
     ncplane_putstr_yx(p, y, x, name);
 }
 
+/* The row of the first of n neighbours: centred, or when they are more than fit,
+ * scrolled so that the selected one (sel < 0: none here) shows. */
+static int graph_top(App *a, int n, int sel) {
+    int fit = a->rows - 2, first = sel - fit / 2;
+    if (n <= fit) return a->rows / 2 - n / 2;
+    if (first > n - fit) first = n - fit;
+    return 1 - (first > 0 ? first : 0);
+}
+
 /* The interactive graph explorer: the focused note in the centre, the notes
  * that link to it on the left, the notes it links to on the right. */
 static void draw_graph(App *a) {
@@ -677,17 +631,22 @@ static void draw_graph(App *a) {
     int centerx = a->cols / 3 + 2;
 
     /* backlinks down the left, each with an arrow pointing at the focus */
+    int top = graph_top(a, nb, a->graph_sel < nb ? a->graph_sel : -1);
     for (int i = 0; i < nb; i++) {
-        int y = midy - nb / 2 + i;
+        int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
-        graph_name(a, y, leftx, node_base(a->graph.node[back[i]]), a->graph_sel == i);
+        char name[1024];
+        snprintf(name, sizeof name, "%s", node_base(a->graph.node[back[i]]));
+        clip_cols(name, centerx - 5 - leftx);          /* short of the arrow */
+        graph_name(a, y, leftx, name, a->graph_sel == i);
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
         ncplane_putstr_yx(p, y, centerx - 4, "──→");
     }
     /* outbound on the right, the focus pointing at each */
+    top = graph_top(a, no, a->graph_sel - nb);
     for (int i = 0; i < no; i++) {
-        int y = midy - no / 2 + i;
+        int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
@@ -716,7 +675,6 @@ static void draw_graph(App *a) {
     notcurses_render(a->nc);
 }
 
-/* Render the visible Doc lines, overlay the block cursor, and the status. */
 /* Destroy the image planes from the previous frame. */
 static void clear_images(App *a) {
     for (int i = 0; i < a->nimgpl; i++) ncplane_destroy(a->imgpl[i]);
@@ -753,7 +711,8 @@ static void blit_image(App *a, const char *src, int row, int rows) {
     }
     int x = (content_cols(a) - w) / 2;                  /* centre horizontally */
 
-    struct ncvisual *v = ncvisual_from_file(path);
+    struct stat st;                                     /* a pipe would block us */
+    struct ncvisual *v = stat(path, &st) == 0 && S_ISREG(st.st_mode) ? ncvisual_from_file(path) : NULL;
     free(path);
     if (!v) return;
 
@@ -870,46 +829,6 @@ static void draw_progress(App *a) {
     ncplane_set_fg_default(p);
 }
 
-/* The theme picker: a left panel listing every theme, the highlighted one
- * (previewed live in the reader) inverted, the on-disk default marked '*'. */
-static void draw_themepick(App *a) {
-    struct ncplane *p = a->plane;
-    int h = content_rows(a), n = theme_count();
-    RGB panel = a->theme->panel_bg, fg = a->theme->panel_fg;
-    int first = a->theme_sel - h / 2 + 1;
-    if (first > n - (h - 1)) first = n - (h - 1);
-    if (first < 0) first = 0;
-
-    ncplane_set_styles(p, NCSTYLE_BOLD);
-    ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b);
-    ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b);
-    for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, 0, x, ' ');
-    ncplane_putstr_yx(p, 0, 1, "Themes");
-
-    const char *deflt = theme_default_name();
-    for (int row = 1; row < h; row++) {
-        int idx = first + row - 1;
-        int sel = (idx >= 0 && idx < n && idx == a->theme_sel);
-        /* Colours before the fill so the highlight spans the whole row and the
-         * orange does not bleed onto the line beneath it. */
-        ncplane_set_styles(p, sel ? NCSTYLE_BOLD : NCSTYLE_NONE);
-        if (sel) { ncplane_set_fg_rgb8(p, 0, 0, 0); ncplane_set_bg_rgb8(p, 255, 200, 90); }
-        else     { ncplane_set_fg_rgb8(p, fg.r, fg.g, fg.b); ncplane_set_bg_rgb8(p, panel.r, panel.g, panel.b); }
-        for (int x = 0; x < TOC_W; x++) ncplane_putchar_yx(p, row, x, ' ');
-        if (idx < 0 || idx >= n) continue;
-        const Theme *t = theme_at(idx);
-        char buf[TOC_W * 4];
-        snprintf(buf, sizeof buf, " %s%s", t->name,
-                 (deflt && !strcmp(t->name, deflt)) ? "  *" : "");
-        size_t cut = ed_col_to_byte(buf, strlen(buf), TOC_W - 1);
-        buf[cut] = '\0';
-        ncplane_putstr_yx(p, row, 0, buf);
-    }
-    ncplane_set_styles(p, NCSTYLE_NONE);
-    ncplane_set_fg_default(p);
-    ncplane_set_bg_default(p);
-}
-
 /* Draw the Reader screen: the visible Doc lines, selection and search overlays,
  * the block cursor, any inline images, plus the TOC/backlinks panel and status
  * bar. The whole frame is composed here and pushed with one notcurses_render. */
@@ -951,49 +870,40 @@ static void draw_reader(App *a) {
 
     if (a->legend) draw_legend(a);
     draw_progress(a);
-    if (a->themepick) draw_themepick(a);
-    if (a->tocmode) draw_toc(a);
-    if (a->blmode)  draw_backlinks(a);
-    if (a->fuzzymode) draw_fuzzy(a);
+    if (a->themepick) draw_list(a, TOC_W, "Themes", theme_count(), a->theme_sel, theme_label);
+    if (a->tocmode)   draw_list(a, TOC_W, "Contents", a->toc.n, a->toc_sel, toc_label);
+    if (a->blmode)    draw_list(a, TOC_W, "Backlinks", a->nbl, a->bl_sel, backlink_label);
+    if (a->fuzzymode) {
+        char head[sizeof a->fuzzy_query + 16];
+        snprintf(head, sizeof head, "Open ▸ %s", a->fuzzy_query);
+        draw_list(a, a->cols < FUZZY_W ? a->cols : FUZZY_W, head, a->fuzzy_nfilt, a->fuzzy_sel, fuzzy_label);
+    }
     reader_bottom(a);
     notcurses_render(a->nc);
 }
 
 /* ---- Insert / Split editing ---------------------------------------------- */
 
-/* Visual rows a logical line occupies when soft-wrapped to `width` columns
- * (always at least one, so an empty line still takes a row). */
-static int eline_rows(const ELine *L, int width) {
-    if (width < 1) width = 1;
-    return ed_byte_to_col(L->b ? L->b : "", L->len) / width + 1;
-}
-
-/* The cursor's visual position relative to the first visible line `top` in a
- * pane `width` columns wide: how many wrapped rows down, and the column within. */
-static void editor_vcursor(Editor *e, int top, int width, int *vrow, int *vcol) {
-    if (width < 1) width = 1;
-    int r = 0;
-    for (int li = top; li < e->cy; li++) r += eline_rows(&e->lines[li], width);
-    int ccol = editor_cursor_col(e);
-    *vrow = r + ccol / width;
-    *vcol = ccol % width;
-}
-
-/* Keep the editor cursor visible in a pane `width` columns wide. Lines soft-wrap
- * (no horizontal scroll), so scrolling counts wrapped visual rows: advance the
- * top line until the cursor's visual row fits within the body. */
-static void editor_scroll(App *a, int width) {
-    int body = content_rows(a);
+/* Keep the editor cursor visible in a pane `width` columns wide, and return where it is
+ * in the pane. Lines soft-wrap, so a line can be taller than the screen and the first
+ * visible row may be in the middle of one (Editor.sub). */
+static void editor_scroll(App *a, int width, int *vrow, int *vcol) {
+    int body = content_rows(a), crow;
     Editor *e = &a->ed;
-    e->xoff = 0;                       /* wrapping replaces horizontal scroll */
-    if (e->cy < e->top) e->top = e->cy;
-    if (e->top < 0) e->top = 0;
-    for (;;) {
-        int vrow, vcol;
-        editor_vcursor(e, e->top, width, &vrow, &vcol);
-        if (vrow < body || e->top >= e->cy) break;
-        e->top++;
+    ed_locate(&e->lines[e->cy], e->cx, width, &crow, vcol);
+    if (e->top >= (int)e->n) e->top = (int)e->n - 1;
+    int max = ed_rows(&e->lines[e->top], width) - 1;
+    if (e->sub > max) e->sub = max;                    /* the line got shorter */
+    if (e->cy < e->top || (e->cy == e->top && crow < e->sub)) { e->top = e->cy; e->sub = crow; }
+    int row = crow - e->sub;
+    for (int li = e->top; li < e->cy; li++) row += ed_rows(&e->lines[li], width);
+    for (int over = row - (body > 1 ? body : 1) + 1; over > 0; ) {   /* rows to scroll by */
+        int left = ed_rows(&e->lines[e->top], width) - e->sub;
+        int step = left <= over ? left : over;
+        if (step == left) { e->top++; e->sub = 0; } else e->sub += step;
+        over -= step; row -= step;
     }
+    *vrow = row;
 }
 
 /* Draw the editor's visible lines into a pane at x0, soft-wrapped to `width`:
@@ -1002,31 +912,31 @@ static void editor_scroll(App *a, int width) {
 static void draw_editor_pane(App *a, int x0, int width) {
     struct ncplane *p = a->plane;
     Editor *e = &a->ed;
-    int body = content_rows(a);
-    if (width < 1) width = 1;
+    int body = content_rows(a), row = 0;
     ncplane_set_styles(p, NCSTYLE_NONE);
     ncplane_set_fg_default(p);
     ncplane_set_bg_default(p);
-    int row = 0;
     for (size_t li = (size_t)e->top; li < e->n && row < body; li++) {
         ELine *L = &e->lines[li];
-        int nrows = eline_rows(L, width);
-        for (int sub = 0; sub < nrows && row < body; sub++, row++) {
-            if (!L->b || L->len == 0) continue;                 /* empty: blank row */
-            size_t s  = ed_col_to_byte(L->b, L->len, sub * width);
-            size_t en = ed_col_to_byte(L->b, L->len, (sub + 1) * width);
-            if (en <= s) continue;
-            char save = L->b[en]; L->b[en] = '\0';              /* clip one row in place */
-            ncplane_putstr_yx(p, row, x0, L->b + s);
-            L->b[en] = save;
-        }
+        int skip = li == (size_t)e->top ? e->sub : 0, cols = 0;
+        size_t from = 0, end;
+        do {
+            end = ed_row_end(L->b, L->len, from, width, &cols);
+            if (skip-- > 0) continue;
+            char *t = ed_visible(L->b, from, end);
+            if (t) ncplane_putstr_yx(p, row, x0, t);
+            free(t);
+            row++;
+        } while (from = end, end < L->len && row < body);
+        if (cols >= width) row++;                      /* the cursor's row after a full one */
     }
 }
 
 /* Full-screen editor (Insert mode): pane + status + hardware cursor. */
 static void draw_editor(App *a) {
     Editor *e = &a->ed;
-    editor_scroll(a, a->cols);
+    int vrow, vcol;
+    editor_scroll(a, a->cols, &vrow, &vcol);
     ncplane_erase(a->plane);
     draw_editor_pane(a, 0, a->cols);
 
@@ -1038,7 +948,6 @@ static void draw_editor(App *a) {
                   e->cy + 1, editor_cursor_col(e) + 1);
     status_bar(a, status);
 
-    int vrow, vcol; editor_vcursor(e, e->top, a->cols, &vrow, &vcol);
     notcurses_cursor_enable(a->nc, vrow, vcol);
     notcurses_render(a->nc);
 }
@@ -1053,6 +962,7 @@ static const char *doc_dir(App *a, char *buf, size_t cap) {
 
 /* Re-render the live preview from the editor text at the right-pane width. */
 static void render_preview(App *a) {
+    a->preview_old = 0;
     if (a->preview) { doc_free(a->preview); a->preview = NULL; }
     int rw = a->cols - a->cols / 2 - 1;
     if (rw < 4) rw = 4;
@@ -1067,10 +977,11 @@ static void render_preview(App *a) {
 static void draw_split(App *a) {
     struct ncplane *p = a->plane;
     Editor *e = &a->ed;
-    int leftw = a->cols / 2, rightw = a->cols - leftw - 1, body = content_rows(a);
-    editor_scroll(a, leftw);
+    int leftw = a->cols / 2, rightw = a->cols - leftw - 1, body = content_rows(a), vrow, vcol;
+    if (a->preview_old || !a->preview) render_preview(a);
+    editor_scroll(a, leftw > 0 ? leftw : 1, &vrow, &vcol);
     ncplane_erase(p);
-    draw_editor_pane(a, 0, leftw);
+    draw_editor_pane(a, 0, leftw > 0 ? leftw : 1);
 
     /* divider */
     RGB d = a->theme->divider;
@@ -1107,7 +1018,6 @@ static void draw_split(App *a) {
                   a->title, e->dirty ? " *" : "");
     status_bar(a, status);
 
-    int vrow, vcol; editor_vcursor(e, e->top, leftw, &vrow, &vcol);
     notcurses_cursor_enable(a->nc, vrow, vcol);
     notcurses_render(a->nc);
 }
@@ -1137,14 +1047,48 @@ static int rerender(App *a) {
         search_doc(a->doc, a->searchbuf, &a->hits);
         if (a->cur_hit >= a->hits.n) a->cur_hit = a->hits.n - 1;
     }
+    if (a->tocmode) {                       /* the panel lists lines of the old Doc */
+        int sel = a->toc_sel;
+        a->tocmode = 0;
+        open_toc(a);
+        if (sel < a->toc.n) a->toc_sel = sel;
+    }
+    int last = a->doc->nline ? (int)a->doc->nline - 1 : 0;
+    if (a->visual_anchor > last) a->visual_anchor = last;
+    reader_clamp_cursor(a);
     clamp_top(a);
     return 0;
 }
 
-/* Map a line index between the rendered Doc and the source proportionally.
- * md4c exposes no source offsets, so an exact rendered<->source line map isn't
- * available yet; this keeps the cursor roughly in place across mode switches
- * (the same approach the Go app uses). from in [0,nfrom), result in [0,nto). */
+/* Where line `line` of `from` is in `to`, the same source at another width: the
+ * rendered line of the same source line, as far into it as before. */
+static int same_place(const Doc *from, int line, const Doc *to) {
+    int src = doc_src_line(from, line), lo = line, hi = line, first = -1, last = -1;
+    if (src < 0) return map_line(line, (int)from->nline, (int)to->nline);
+    while (lo > 0 && doc_src_line(from, lo - 1) == src) lo--;
+    while (hi + 1 < (int)from->nline && doc_src_line(from, hi + 1) == src) hi++;
+    for (int i = 0; i < (int)to->nline; i++)
+        if (doc_src_line(to, i) == src) { last = i; if (first < 0) first = i; }
+    if (first < 0) return map_line(line, (int)from->nline, (int)to->nline);
+    return first + (line - lo) * (last - first + 1) / (hi - lo + 1);
+}
+
+/* Re-render the unchanged source at a new width, leaving the cursor, a selection
+ * and the scroll offset on the text they were on. */
+static void reflow(App *a) {
+    Doc *old = a->doc;
+    int row = a->rcur_line - a->top, line = a->rcur_line, anchor = a->visual_anchor;
+    a->doc = NULL;
+    if (rerender(a) != 0) { a->doc = old; return; }
+    a->rcur_line = same_place(old, line, a->doc);
+    a->visual_anchor = same_place(old, anchor, a->doc);
+    a->top = a->rcur_line - row;
+    reader_clamp_cursor(a);
+    doc_free(old);
+}
+
+/* Map a line index proportionally, for a Doc that carries no source lines (see
+ * doc_src_line). from in [0,nfrom), result in [0,nto). */
 static int map_line(int from, int nfrom, int nto) {
     if (nfrom <= 1 || nto <= 1) return 0;
     int r = (from * (nto - 1)) / (nfrom - 1);
@@ -1154,8 +1098,7 @@ static int map_line(int from, int nfrom, int nto) {
 }
 
 /* 0-based source line a rendered Doc line came from (nearest tagged line at or
- * above it), or -1 if the Doc carries no source tags. render.c fills the tags
- * by content matching; this turns them into an exact reader->editor map. */
+ * above it), or -1 if the Doc carries no source tags. render.c fills the tags. */
 static int doc_src_line(const Doc *d, int line) {
     if (d->nline == 0) return -1;                       /* empty doc (new file) */
     if (line >= (int)d->nline) line = (int)d->nline - 1;
@@ -1194,7 +1137,7 @@ static void seed_editor(App *a) {
 static void enter_insert(App *a) { seed_editor(a); a->mode = MODE_INSERT; }
 
 /* Enter Split mode (editor + live preview). */
-static void enter_split(App *a) { seed_editor(a); a->mode = MODE_SPLIT; a->preview_top = 0; render_preview(a); }
+static void enter_split(App *a) { seed_editor(a); a->mode = MODE_SPLIT; a->preview_top = 0; }
 
 /* Copy the editor's buffer back into the app source (editor stays alive). */
 static void sync_source(App *a) {
@@ -1288,8 +1231,9 @@ static void redraw(App *a) {
  * laid out). The caller redraws once, so a burst of resizes coalesces to one. */
 static void handle_resize(App *a) {
     notcurses_refresh(a->nc, NULL, NULL);
-    if (a->mode == MODE_READER) rerender(a);
+    if (a->mode == MODE_READER) reflow(a);
     else update_dims(a);
+    a->preview_old = 1;             /* Split: the preview wraps at the new width */
 }
 
 /* ---- input ---------------------------------------------------------------- */
@@ -1327,16 +1271,15 @@ static int try_insert_text(Editor *e, const ncinput *ni) {
  * the dirty flag. Returns 0 on success. */
 static int save_file(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no file name — can't write (reading stdin)"); return -1; }
+    if (a->reload_pending) return -1;       /* saving would drop the disk version unasked */
     if (atomic_write(a->path, a->src, a->srclen) != 0) {
         snprintf(a->msg, sizeof a->msg, "write failed: %s", strerror(errno));
         return -1;
     }
     a->dirty = 0;
     a->ed.dirty = 0;                /* or leaving the editor would mark the note unsaved again */
-    if (a->reload_pending) {        /* our write wins the conflict; drop the held copy */
-        free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
-        a->reload_pending = 0;
-    }
+    a->on_disk = 1; a->deleted = 0;
+    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
     snprintf(a->msg, sizeof a->msg, "\"%s\" %zuB written", a->title, a->srclen);
     return 0;
 }
@@ -1344,8 +1287,9 @@ static int save_file(App *a) {
 /* Quit unless edits would be lost: 0 to quit, 1 to stay with a message. In
  * Insert/Split the latest edits are only in the editor buffer. */
 static int try_quit(App *a) {
-    if (!a->dirty && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
-    snprintf(a->msg, sizeof a->msg, "unsaved changes — %s:w to save or :q! to discard",
+    if (!a->dirty && !a->deleted && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
+    snprintf(a->msg, sizeof a->msg, "%s — %s:w to save or :q! to discard",
+             a->deleted ? "file deleted on disk" : "unsaved changes",
              a->mode == MODE_READER ? "" : "Esc, then ");
     return 1;
 }
@@ -1372,22 +1316,30 @@ static int run_command(App *a) {
     return ret;
 }
 
+/* Edit the text of a prompt: a character is added, Backspace takes the last one away.
+ * Returns 1 if the text changed, 0 if not, -1 for a Backspace in an empty prompt. */
+static int prompt_key(char *buf, int *len, size_t cap, uint32_t id, const ncinput *ni) {
+    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
+        if (*len == 0) return -1;
+        do --*len; while (*len > 0 && u8_cont((unsigned char)buf[*len]));
+        buf[*len] = '\0';
+        return 1;
+    }
+    uint32_t cp = NI_EFF0(ni);
+    if (ncinput_ctrl_p(ni) || id > 0x10FFFF || cp < 0x20 || cp > 0x10FFFF) return 0;   /* not text: an arrow, a click */
+    char ch[8];
+    int k = u8_encode(cp, ch);
+    if (*len + k >= (int)cap) return 0;
+    memcpy(buf + *len, ch, (size_t)k);
+    buf[*len += k] = '\0';
+    return 1;
+}
+
 /* Edit the ':' command line: type, backspace, Enter to run, Esc to cancel. */
 static int handle_command(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) { a->cmdmode = 0; a->cmdbuf[0] = '\0'; a->cmdlen = 0; return 1; }
     if (id == NCKEY_ENTER || id == '\r' || id == '\n') return run_command(a);
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->cmdlen > 0) a->cmdbuf[--a->cmdlen] = '\0';
-        else a->cmdmode = 0;            /* backspace past ':' exits command mode */
-        return 1;
-    }
-    /* command text is ASCII (q, w, ...); take the effective codepoint */
-    uint32_t cp = NI_EFF0(ni) ? NI_EFF0(ni) : id;
-    if (!ncinput_ctrl_p(ni) && cp >= 0x20 && cp < 0x7f &&
-        a->cmdlen < (int)sizeof(a->cmdbuf) - 1) {
-        a->cmdbuf[a->cmdlen++] = (char)cp;
-        a->cmdbuf[a->cmdlen] = '\0';
-    }
+    if (prompt_key(a->cmdbuf, &a->cmdlen, sizeof a->cmdbuf, id, ni) < 0) a->cmdmode = 0;
     return 1;
 }
 
@@ -1420,20 +1372,9 @@ static void clear_search(App *a) {
 
 /* Edit the '/' search prompt: type, backspace, Enter to run, Esc to cancel. */
 static int handle_search(App *a, uint32_t id, const ncinput *ni) {
-    if (id == NCKEY_ESC) { a->searchmode = 0; a->searchbuf[0] = '\0'; a->searchlen = 0; return 1; }
+    if (id == NCKEY_ESC) { a->searchmode = 0; clear_search(a); return 1; }
     if (id == NCKEY_ENTER || id == '\r' || id == '\n') { run_search(a); return 1; }
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->searchlen > 0) a->searchbuf[--a->searchlen] = '\0';
-        else a->searchmode = 0;
-        return 1;
-    }
-    if (!ncinput_ctrl_p(ni) && NI_EFF0(ni) >= 0x20) {
-        char buf[8]; int k = u8_encode(NI_EFF0(ni), buf);
-        if (a->searchlen + k < (int)sizeof(a->searchbuf) - 1) {
-            memcpy(a->searchbuf + a->searchlen, buf, k);
-            a->searchlen += k; a->searchbuf[a->searchlen] = '\0';
-        }
-    }
+    if (prompt_key(a->searchbuf, &a->searchlen, sizeof a->searchbuf, id, ni) < 0) { a->searchmode = 0; clear_search(a); }
     return 1;
 }
 
@@ -1455,7 +1396,7 @@ static int handle_toc(App *a, uint32_t id, const ncinput *ni) {
     else if (id == 'g' || id == NCKEY_HOME) a->toc_sel = 0;
     else if (id == 'G' || id == NCKEY_END)  a->toc_sel = a->toc.n - 1;
     else if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
-        a->rcur_line = a->toc.v[a->toc_sel].line;
+        a->rcur_line = a->top = a->toc.v[a->toc_sel].line;    /* the section below it shows */
         a->rcur_col = 0; a->rcur_goal = 0;
         reader_clamp_cursor(a);
         a->tocmode = 0;
@@ -1551,15 +1492,6 @@ static void set_title(App *a, const char *path) {
     snprintf(a->title, sizeof a->title, "%s", basename(tmp));
 }
 
-/* Resolve `rel` against the directory of `base`; returns an owned path. */
-static char *resolve_path(const char *base, const char *rel) {
-    if (rel[0] == '/' || !base) return strdup(rel);
-    char tmp[1024], out[2048];
-    snprintf(tmp, sizeof tmp, "%s", base);
-    snprintf(out, sizeof out, "%s/%s", dirname(tmp), rel);
-    return strdup(out);
-}
-
 /* Point the file watcher at the current file's directory. */
 static void rewatch(App *a) {
     watch_close(&a->watch);
@@ -1573,15 +1505,17 @@ static int load_into(App *a, const char *path) {
     if (!f) { snprintf(a->msg, sizeof a->msg, "can't open %s", path); return -1; }
     size_t nlen; char *ns = read_file(f, &nlen);
     fclose(f);
-    if (!ns) return -1;
+    if (!ns) { snprintf(a->msg, sizeof a->msg, "can't read %s", path); return -1; }
+    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
+    a->on_disk = 1; a->deleted = 0;
     free(a->src); a->src = ns; a->srclen = nlen;
     free(a->path); a->path = strdup(path);
     set_title(a, a->path);
     a->dirty = 0;
     clear_search(a);
     a->rcur_line = a->rcur_col = a->rcur_goal = a->top = 0;
-    rerender(a);
     rewatch(a);
+    rerender(a);
     return 0;
 }
 
@@ -1591,49 +1525,82 @@ static int is_external(const char *u) {
            strncmp(u, "mailto:", 7) == 0 || strncmp(u, "ftp://", 6) == 0;
 }
 
-/* Load `full` into the app, pushing the current file onto the back-stack. */
+/* Load `full` into the app, pushing the current file and place onto the back-stack; a
+ * full stack forgets its oldest entry. */
 static void navigate_to(App *a, const char *full) {
     char *cur = a->path ? strdup(a->path) : NULL;
-    if (load_into(a, full) == 0) {
-        if (cur && a->nback < 64) a->back[a->nback++] = cur; else free(cur);
-        snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
-    } else {
-        free(cur);
+    int line = a->rcur_line, col = a->rcur_col, top = a->top, max = (int)(sizeof a->back / sizeof *a->back);
+    if (load_into(a, full) != 0) { free(cur); return; }
+    if (cur && a->nback == max) {
+        free(a->back[0].path);
+        memmove(a->back, a->back + 1, (size_t)--a->nback * sizeof *a->back);
     }
+    if (cur) {
+        a->back[a->nback].path = cur; a->back[a->nback].top = top;
+        a->back[a->nback].line = line; a->back[a->nback++].col = col;
+    }
+    snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
 }
 
-/* Follow a link: external URLs open in the browser; a relative .md path resolves
- * against the current file; a bare [[wikilink]] name is searched across the
- * whole vault (recursively) — the way Obsidian resolves links. */
+/* The path of the note that link target `u` names, owned, or NULL when there is none. A
+ * bare name is looked up across the vault. A path is taken from the current note's
+ * folder, as written and then with %XX decoded; without ".md" it is a wikilink, which
+ * Obsidian writes from the vault's root, so it is tried from there too. */
+static char *link_path(App *a, const char *u) {
+    size_t n = strcspn(u, "#");                 /* note.md#heading addresses the note */
+    char name[4096], dir[4096], root[4096];
+    if (n == 0 || n + 4 > sizeof name) return NULL;
+    vault_root(a->path, root, sizeof root);
+    for (int decode = 0; decode < 2; decode++) {
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            unsigned hex;
+            if (decode && u[i] == '%' && i + 2 < n && isxdigit((unsigned char)u[i + 1]) &&
+                isxdigit((unsigned char)u[i + 2]) && sscanf(u + i + 1, "%2x", &hex) == 1 && hex) {
+                name[k++] = (char)hex; i += 2;
+            } else name[k++] = u[i];
+        }
+        name[k] = '\0';
+        int is_md = k > 3 && strcasecmp(name + k - 3, ".md") == 0;
+        char *full = NULL;
+        if (!is_md && !strchr(name, '/')) full = vault_find(root, name);
+        else {
+            if (!is_md) strcpy(name + k, ".md");
+            const char *from[] = { doc_dir(a, dir, sizeof dir), is_md ? NULL : root };
+            for (int i = 0; i < 2 && from[i] && !full; i++) {
+                full = path_resolve(from[i], name);
+                if (full && access(full, F_OK) != 0) { free(full); full = NULL; }
+            }
+        }
+        if (full || !memchr(u, '%', n)) return full;
+    }
+    return NULL;
+}
+
+/* Follow a link: external URLs open in the browser, anything else is a note. */
 static void open_link_target(App *a, const char *u) {
-    if (is_external(u)) { open_url(u); snprintf(a->msg, sizeof a->msg, "opening %s", u); return; }
+    if (is_external(u)) { snprintf(a->msg, sizeof a->msg, open_url(u) == 0 ? "opening %s" : "can't open %s", u); return; }
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "can't follow links from stdin"); return; }
     if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
-
-    size_t ul = strlen(u);
-    int is_md = ul > 3 && strcasecmp(u + ul - 3, ".md") == 0;
-    if (strchr(u, '/') || is_md) {                 /* a path: resolve relatively */
-        char file[1024];
-        snprintf(file, sizeof file, is_md ? "%s" : "%s.md", u);
-        char *full = resolve_path(a->path, file);
-        navigate_to(a, full);
-        free(full);
-    } else {                                        /* a wikilink name: vault-wide */
-        char root[4096]; vault_root(a->path, root, sizeof root);
-        char *full = vault_find(root, u);
-        if (!full) { snprintf(a->msg, sizeof a->msg, "not found in vault: [[%s]]", u); return; }
-        navigate_to(a, full);
-        free(full);
-    }
+    char *full = link_path(a, u);
+    if (full) navigate_to(a, full);
+    else snprintf(a->msg, sizeof a->msg, "dead link, no such note: %s", u);
+    free(full);
 }
 
-/* Return to the previously viewed file. */
+/* Return to the previously viewed file, at the place it was left. One that is gone is
+ * dropped, so the next press goes further back. */
 static void go_back(App *a) {
     if (a->nback == 0) { snprintf(a->msg, sizeof a->msg, "no file to go back to"); return; }
     if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return; }
-    char *prev = a->back[--a->nback];
-    if (load_into(a, prev) == 0) snprintf(a->msg, sizeof a->msg, "← %s", a->title);
-    free(prev);
+    int i = --a->nback;
+    if (load_into(a, a->back[i].path) == 0) {
+        a->rcur_line = a->back[i].line; a->rcur_col = a->rcur_goal = a->back[i].col;
+        a->top = a->back[i].top;
+        reader_clamp_cursor(a);
+        snprintf(a->msg, sizeof a->msg, "← %s", a->title);
+    }
+    free(a->back[i].path);
 }
 
 /* Scan the whole vault (recursively) for .md files that link to the current
@@ -1643,29 +1610,18 @@ static void open_backlinks(App *a) {
     a->nbl = a->bl_sel = 0;
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no vault (reading stdin)"); return; }
 
-    char root[4096]; vault_root(a->path, root, sizeof root);
-    char self[256]; vault_stem(a->path, self, sizeof self);
-    char selfreal[4096]; if (!realpath(a->path, selfreal)) selfreal[0] = '\0';
-
-    VFiles files = {0};
-    vault_scan(root, &files);
-    for (int i = 0; i < files.n && a->nbl < 256; i++) {
-        char full[8192];
-        snprintf(full, sizeof full, "%s/%s", root, files.v[i]);
-        char freal[4096];
-        if (realpath(full, freal) && selfreal[0] && strcmp(freal, selfreal) == 0)
-            continue;                                        /* skip the file itself */
-        FILE *f = fopen(full, "rb"); if (!f) continue;
-        size_t len; char *s = read_file(f, &len); fclose(f); if (!s) continue;
-        VLinks vl = {0}; vault_links(s, len, &vl);
-        for (int k = 0; k < vl.n; k++) {
-            char t[256]; vault_stem(vl.v[k].target, t, sizeof t);
-            if (strcasecmp(t, self) == 0) { a->bl[a->nbl++] = strdup(full); break; }
-        }
-        vlinks_free(&vl);
-        free(s);
+    char root[4096], full[8192]; vault_root(a->path, root, sizeof root);
+    Graph g;
+    graph_build(root, &g);
+    int self = graph_find(&g, a->path), last = -1;
+    for (int e = 0; self >= 0 && e < g.ne && a->nbl < 256; e++) {
+        int from = g.edge[e].from;                      /* a note's links stand together */
+        if (g.edge[e].to != self || from == self || from == last) continue;
+        snprintf(full, sizeof full, "%s/%s", root, g.node[from]);
+        a->bl[a->nbl++] = strdup(full);
+        last = from;
     }
-    vfiles_free(&files);
+    graph_free(&g);
     if (a->nbl == 0) { snprintf(a->msg, sizeof a->msg, "no backlinks to %s", a->title); return; }
     a->blmode = 1;
 }
@@ -1768,33 +1724,17 @@ static int handle_fuzzy(App *a, uint32_t id, const ncinput *ni) {
         navigate_to(a, full);
         return 1;
     }
-    if (id == NCKEY_BACKSPACE || id == 0x08 || id == 0x7f) {
-        if (a->fuzzy_qlen > 0) { a->fuzzy_query[--a->fuzzy_qlen] = '\0'; fuzzy_refilter(a); }
-        else a->fuzzymode = 0;
-        return 1;
-    }
-    if (!ncinput_ctrl_p(ni) && NI_EFF0(ni) >= 0x20) {
-        char buf[8]; int k = u8_encode(NI_EFF0(ni), buf);
-        if (a->fuzzy_qlen + k < (int)sizeof(a->fuzzy_query) - 1) {
-            memcpy(a->fuzzy_query + a->fuzzy_qlen, buf, k);
-            a->fuzzy_qlen += k; a->fuzzy_query[a->fuzzy_qlen] = '\0';
-            a->fuzzy_sel = 0;
-            fuzzy_refilter(a);
-        }
-    }
+    int changed = prompt_key(a->fuzzy_query, &a->fuzzy_qlen, sizeof a->fuzzy_query, id, ni);
+    if (changed < 0) a->fuzzymode = 0;
+    if (changed > 0) { a->fuzzy_sel = 0; fuzzy_refilter(a); }
     return 1;
 }
 
 /* Open or close the Reader sidebar, re-wrapping the document to the new width
- * and keeping the cursor on roughly the same line across the reflow. */
+ * and keeping the cursor on the same text across the reflow. */
 static void toggle_legend(App *a) {
-    int old_n = a->doc ? (int)a->doc->nline : 0;
-    int old_line = a->rcur_line;
     a->legend = !a->legend;
-    rerender(a);
-    int new_n = a->doc ? (int)a->doc->nline : 0;
-    a->rcur_line = map_line(old_line, old_n, new_n);
-    reader_clamp_cursor(a);
+    reflow(a);
 }
 
 /* Persist `name` as the default theme in ~/.config/glance/config, preserving the
@@ -1810,12 +1750,18 @@ static int save_default_theme(const char *name) {
 
     char *existing = NULL; size_t elen = 0;
     FILE *f = fopen(path, "rb");
-    if (f) { existing = read_file(f, &elen); fclose(f); }
-    char out[8192];
-    int n = theme_config_set_default(existing ? existing : "", name, out, sizeof out);
-    free(existing);
-    if (n < 0) return -1;
-    return atomic_write(path, out, (size_t)n);
+    if (!f && errno != ENOENT) return -1;    /* there, but unreadable: do not replace it */
+    if (f) {
+        existing = read_file(f, &elen);
+        fclose(f);
+        if (!existing) return -1;
+    }
+    size_t cap = elen + 256;
+    char *out = malloc(cap);
+    int n = out ? theme_config_set_default(existing ? existing : "", name, out, cap) : -1;
+    int rc = n < 0 ? -1 : atomic_write(path, out, (size_t)n);
+    free(existing); free(out);
+    return rc;
 }
 
 /* Open the theme picker, remembering the current theme so Esc can revert. */
@@ -1968,11 +1914,9 @@ static void apply_edit_key(Editor *e, uint32_t id, const ncinput *ni) {
     else insert_with_pairing(e, id, ni);
 }
 
-/* Paste an image from the system clipboard: save it into a per-document folder
- * (<stem>_media/ beside the file, so the document's directory stays clean) and
- * insert a Markdown reference at the cursor. Bound to Ctrl-V because the terminal
- * consumes Cmd-V and only ever delivers clipboard text, never image bytes. Needs
- * a saved file, so the image has a folder to live in. */
+/* Paste the clipboard's image: save it in <stem>_media/ beside the note, which must have
+ * a path, and insert a Markdown reference at the cursor. On Ctrl-V because the terminal
+ * keeps Cmd-V and only ever delivers text. */
 static void paste_image(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "save the file first to paste an image"); return; }
 
@@ -2022,14 +1966,15 @@ static int handle_insert(App *a, uint32_t id, const ncinput *ni) {
     return 1;
 }
 
-/* Split-mode keys: same editing as Insert, plus a live preview refresh. */
+/* Split-mode keys: same editing as Insert, and the next frame refreshes the preview:
+ * rendering it here, once per key, made a paste crawl. */
 static int handle_split(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) leave_editor(a);
     else if (ctrl_is(id, ni, 's')) { sync_source(a); save_file(a); }
-    else if (ctrl_is(id, ni, 'v')) { paste_image(a); render_preview(a); }
+    else if (ctrl_is(id, ni, 'v')) { paste_image(a); a->preview_old = 1; }
     else if (id == NCKEY_SCROLL_UP)   editor_up(&a->ed);     /* trackpad/wheel: pure motion, */
     else if (id == NCKEY_SCROLL_DOWN) editor_down(&a->ed);   /* no preview re-render needed */
-    else { apply_edit_key(&a->ed, id, ni); render_preview(a); }
+    else { apply_edit_key(&a->ed, id, ni); a->preview_old = 1; }
     return 1;
 }
 
@@ -2044,7 +1989,7 @@ int tui_keyprobe(void) {
     struct notcurses *nc = notcurses_init(&opts, NULL);
     if (!nc) return 1;
     g_nc = nc;
-    tty_keys_raw(nc);
+    tty_keys_raw(nc, STDIN_FILENO);
     if (!enh) term_kbd_reset();    /* legacy keyboard mode (see term_kbd_reset) */
     atexit(term_kbd_reset);        /* either way, leave the shell clean on exit */
 
@@ -2103,10 +2048,14 @@ int tui_keyprobe(void) {
 static int dispatch_key(App *a, uint32_t id, ncinput *ni) {
     if (ni->evtype == NCTYPE_RELEASE) return 1;
     a->msg[0] = '\0';                            /* clear the transient message */
-    if (a->reload_pending && id != NCKEY_RESIZE) {  /* resolve a disk/buffer conflict first */
-        if (id == 'r' || id == 'R') { resolve_reload_conflict(a, 1); return 1; }
-        if (id == 'k' || id == 'K' || id == NCKEY_ESC) { resolve_reload_conflict(a, 0); return 1; }
-        resolve_reload_conflict(a, 0);           /* any other real keypress keeps yours, then acts */
+    long long now = now_ms(), pause = now - a->last_key_ms;
+    a->last_key_ms = now;
+    if (a->reload_pending) {
+        /* Only r, k and Esc answer, and only after a pause: in the middle of a word they
+         * are the word. Any other key does its job and leaves the question open. */
+        int keep = id == 'k' || id == 'K' || id == NCKEY_ESC;
+        if (pause >= ANSWER_PAUSE_MS && (keep || id == 'r' || id == 'R')) { resolve_reload_conflict(a, !keep); return 1; }
+        ask_reload(a);
     }
     if (a->helpmode) { a->helpmode = 0; return 1; }   /* any key closes help */
     if (id == NCKEY_RESIZE) { handle_resize(a); return 1; }  /* if notcurses still emits it */
@@ -2149,7 +2098,7 @@ static void editor_reseed_clamped(App *a) {
 static void apply_reloaded_source(App *a) {
     if (a->mode == MODE_INSERT || a->mode == MODE_SPLIT) {
         editor_reseed_clamped(a);
-        if (a->mode == MODE_SPLIT) render_preview(a);
+        a->preview_old = 1;
     } else {
         rerender(a);
         reader_clamp_cursor(a);
@@ -2158,17 +2107,20 @@ static void apply_reloaded_source(App *a) {
     snprintf(a->msg, sizeof a->msg, "reloaded from disk");
 }
 
-/* Resolve an open reload conflict: 'r' adopts the disk version, anything else
- * keeps the local edits. */
+/* Put the conflict question in the status bar. */
+static void ask_reload(App *a) {
+    snprintf(a->msg, sizeof a->msg, "file changed on disk — r: reload (lose your edits)   k: keep yours");
+}
+
+/* Resolve an open reload conflict: 'r' adopts the disk version, 'k' keeps the local
+ * edits. */
 static void resolve_reload_conflict(App *a, int reload) {
-    if (!a->reload_pending) return;
     if (reload) {
         free(a->src); a->src = a->pending_src; a->srclen = a->pending_len;
         a->pending_src = NULL; a->pending_len = 0;
         a->reload_pending = 0;
         apply_reloaded_source(a);
     } else {
-        free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
         a->reload_pending = 0;
         snprintf(a->msg, sizeof a->msg, "kept your version (disk change ignored)");
     }
@@ -2182,10 +2134,18 @@ static void resolve_reload_conflict(App *a, int reload) {
 static void reload_file(App *a) {
     if (!a->path) return;
     FILE *f = fopen(a->path, "rb");
-    if (!f) return;
+    if (!f) {
+        if (errno == ENOENT && a->on_disk && !a->deleted) {
+            a->deleted = 1;
+            snprintf(a->msg, sizeof a->msg, "file deleted on disk — :w writes it back");
+        }
+        return;
+    }
     size_t nlen; char *ns = read_file(f, &nlen);
     fclose(f);
-    if (!ns) return;
+    if (!ns) return;                        /* a folder there now, or an I/O error */
+    if (a->deleted) a->msg[0] = '\0';        /* it is back */
+    a->on_disk = 1; a->deleted = 0;
     int differs = !(nlen == a->srclen && memcmp(ns, a->src, nlen) == 0);
     /* In Insert/Split the live edits live in the editor buffer; a->dirty is only
      * synced on leave/save, so fold in ed.dirty or a clean-looking reload would
@@ -2195,13 +2155,18 @@ static void reload_file(App *a) {
     switch (watch_reload_action(differs, dirty)) {
         case RELOAD_NONE:
             free(ns);
+            if (a->reload_pending) { a->reload_pending = 0; a->msg[0] = '\0'; }
             return;
         case RELOAD_CONFLICT:
+            if (a->pending_src && nlen == a->pending_len && memcmp(ns, a->pending_src, nlen) == 0) {
+                free(ns);                   /* already asked about this very version */
+                return;
+            }
             free(a->pending_src);
             a->pending_src = ns; a->pending_len = nlen;
             a->reload_pending = 1;
-            snprintf(a->msg, sizeof a->msg,
-                     "file changed on disk — r: reload (lose your edits)   k: keep yours");
+            a->last_key_ms = now_ms();      /* a key already on its way is not an answer */
+            ask_reload(a);
             return;
         case RELOAD_APPLY:
             free(a->src); a->src = ns; a->srclen = nlen;
@@ -2237,11 +2202,10 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             const char *theme_name) {
     load_theme_config();           /* needed first: the keyboard= key picks the mode */
     int enh = kbd_enhanced();
-    if (!enh) term_kbd_reset();    /* normalize before notcurses probes (slice-2 fix) */
 
     notcurses_options opts;
     memset(&opts, 0, sizeof opts);
-    /* Own SIGWINCH ourselves (see on_sigwinch); notcurses still owns quit-signal
+    /* Own SIGWINCH ourselves (see on_signal); notcurses still owns quit-signal
      * cleanup. Banners suppressed. */
     opts.flags = NCOPTION_SUPPRESS_BANNERS | NCOPTION_NO_WINCH_SIGHANDLER;
 
@@ -2249,14 +2213,27 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     memset(&a, 0, sizeof a);
     a.mode = MODE_READER;
     a.path = path ? strdup(path) : NULL;
+    a.on_disk = path && access(path, F_OK) == 0;
     snprintf(a.title, sizeof a.title, "%s", title ? title : "stdin");
     a.src = malloc(len + 1);
     if (!a.src) { free(a.path); return 1; }
     memcpy(a.src, src, len); a.src[len] = '\0'; a.srclen = len;
 
+    if (!isatty(STDIN_FILENO)) {   /* a file was named and stdin is a pipe: read the keys elsewhere */
+        const char *dev = ttyname(STDOUT_FILENO);      /* macOS cannot poll /dev/tty itself */
+        int tty = dev ? open(dev, O_RDWR | O_CLOEXEC) : -1;
+        if (tty < 0 || dup2(tty, STDIN_FILENO) < 0) {
+            fprintf(stderr, "glance: no terminal to open %s in\n", a.title);
+            free(a.src); free(a.path);
+            return 1;
+        }
+        close(tty);
+    }
+    if (!enh) term_kbd_reset();    /* normalize before notcurses probes (slice-2 fix) */
+    feed_open(&a.feed);
     a.nc = notcurses_init(&opts, NULL);
-    if (!a.nc) { free(a.src); return 1; }
-    tty_keys_raw(a.nc);
+    if (!a.nc) { feed_close(&a.feed); free(a.src); free(a.path); return 1; }
+    tty_keys_raw(a.nc, a.feed.tty >= 0 ? a.feed.tty : STDIN_FILENO);
     a.plane = notcurses_stdplane(a.nc);
     a.dark = detect_dark(a.nc);   /* terminal background polarity */
     /* CLI flag wins, else the config default, else "auto" (detected polarity). */
@@ -2271,17 +2248,12 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     if (!enh) term_kbd_reset();    /* default: run in legacy keyboard mode (see above) */
     atexit(term_kbd_reset);        /* either way, restore/pop on any normal exit path */
 
-    if (rerender(&a) != 0) { shutdown_tui(); free(a.src); return 1; }
-    redraw(&a);
-    drain_startup_responses(a.nc);   /* discard stray terminal query replies */
-
-    /* Watch the file for external edits, and poll it alongside terminal input.
-     * The watcher fd lives in the App so cross-file navigation can re-point it. */
+    /* Before the first frame, so that nothing is missed while it is drawn: watch the file
+     * for external edits (its fd is in the App, for navigation to re-point) and signals. */
     a.watch.kq = a.watch.dir = -1;
     a.wfd = watch_open(&a.watch, a.path);
     int infd = notcurses_inputready_fd(a.nc);
-
-    /* Own SIGWINCH via a self-pipe polled alongside input (see on_sigwinch). */
+    /* Own SIGWINCH via a self-pipe polled alongside input (see on_signal). */
     int winchfd = -1, winch_wpipe = -1;
     { int wp[2];
       if (pipe(wp) == 0) {
@@ -2291,55 +2263,68 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
           }
           winchfd = wp[0]; winch_wpipe = wp[1]; g_winch_w = wp[1];
           struct sigaction sa; memset(&sa, 0, sizeof sa);
-          sa.sa_handler = on_sigwinch; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
+          sa.sa_handler = on_signal; sigemptyset(&sa.sa_mask); sa.sa_flags = SA_RESTART;
           sigaction(SIGWINCH, &sa, NULL);
+          struct sigaction hup;             /* notcurses cleans up after the others */
+          if (sigaction(SIGHUP, NULL, &hup) == 0 && hup.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, NULL);
       } }
 
-    int running = 1;
+    if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
+    drain_startup_responses(a.nc);   /* before the first frame: once it shows, keys count */
+    redraw(&a);
+    feed_throttle(&a.feed);
+
+    int running = 1, stale = 0;              /* stale: the screen lags behind the state */
+    int reload = 1;                          /* look: the note may have changed since main read it */
+    long long drawn = now_ms();
     ncinput ni; uint32_t id;
-    while (running) {
-        if (infd < 0) {                          /* no pollable fd: just block */
-            id = notcurses_get_blocking(a.nc, &ni);
-            if (id == (uint32_t)-1) break;
-            running = dispatch_key(&a, id, &ni);
-            if (running) redraw(&a);
-            continue;
+    for (;;) {
+        /* In this order: feed_pump may only follow "all read", then "queue empty". */
+        int taken = feed_taken(&a.feed);
+        while (running && (id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
+            running = id != NCKEY_EOF && dispatch_key(&a, id, &ni);   /* EOF repeats for ever */
+            stale = 1;
         }
-        struct pollfd fds[3];
-        int i_watch = -1, i_winch = -1, nfds = 0;
-        fds[nfds].fd = infd;   fds[nfds].events = POLLIN; fds[nfds].revents = 0; int i_in = nfds++;
-        if (a.wfd >= 0)   { fds[nfds].fd = a.wfd;   fds[nfds].events = POLLIN; fds[nfds].revents = 0; i_watch = nfds++; }
-        if (winchfd >= 0) { fds[nfds].fd = winchfd; fds[nfds].events = POLLIN; fds[nfds].revents = 0; i_winch = nfds++; }
+        if (!running || g_hangup) break;
+        if (reload && taken && poll(&(struct pollfd){ .fd = a.feed.tty, .events = POLLIN }, 1, 0) == 0) {
+            reload_file(&a);
+            reload = 0; stale = 1;
+        }
+
+        enum { IN, TTY, WATCH, WINCH, NFDS };    /* poll skips an fd of -1 */
+        struct pollfd fds[NFDS] = {
+            [IN]    = { .fd = infd,                       .events = POLLIN },
+            [TTY]   = { .fd = taken ? a.feed.tty : -1,    .events = POLLIN },
+            [WATCH] = { .fd = a.wfd,                      .events = POLLIN },
+            [WINCH] = { .fd = winchfd,                    .events = POLLIN },
+        };
+        /* Draw once the waiting input is consumed, or every 100 ms of a long paste. */
+        if (stale && (now_ms() - drawn > 100 || (taken && poll(&fds[TTY], 1, 0) == 0))) {
+            redraw(&a);
+            stale = 0; drawn = now_ms();
+        }
         /* While the scroll spinner is settling, poll with a short timeout so we
          * can tick its frames; otherwise block until input or a file event. */
         int timeout = -1;
-        long long now = now_ms();
-        if (a.spin_until_ms > now) {
-            long long rem = a.spin_until_ms - now;
-            timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
-            if (timeout < 1) timeout = 1;
-        }
-        int pr = poll(fds, nfds, timeout);
+        long long rem = a.spin_until_ms - now_ms();
+        if (rem > 0) timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
+        if (stale || reload || !taken) timeout = 1;
+        int pr = poll(fds, NFDS, timeout);
         if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0) {                       /* spin-down tick: advance and redraw */
+        if (pr == 0 && !stale && !reload && taken) {        /* spin-down tick: advance and redraw */
             a.spin_frame++;
-            redraw(&a);
-            continue;
+            stale = 1;
         }
-        if (i_winch >= 0 && (fds[i_winch].revents & POLLIN)) {   /* terminal resized */
+        if (fds[TTY].revents && feed_pump(&a.feed) != 0) break;   /* the terminal is gone */
+        if (fds[WINCH].revents & POLLIN) {       /* terminal resized */
             char drainw[64]; while (read(winchfd, drainw, sizeof drainw) > 0) { }
-            handle_resize(&a); redraw(&a);
+            handle_resize(&a);
+            stale = 1;
         }
-        if (i_watch >= 0 && (fds[i_watch].revents & POLLIN)) {
-            watch_drain(&a.watch); reload_file(&a); redraw(&a);
+        if (fds[WATCH].revents & POLLIN) {
+            watch_drain(&a.watch);
+            reload = 1;                          /* once the keys typed meanwhile are in */
         }
-        if (!(fds[i_in].revents & POLLIN)) continue;
-        /* drain all available key events, then redraw once */
-        while ((id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
-            running = dispatch_key(&a, id, &ni);
-            if (!running) break;
-        }
-        if (running) redraw(&a);
     }
     watch_close(&a.watch);
     /* Stop the handler before closing the pipe so it can't write to a reused fd. */
@@ -2360,12 +2345,14 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     toc_free(&a.toc);
     doc_free(a.doc);
     shutdown_tui();
+    feed_close(&a.feed);
     for (int i = 0; i < a.nbl; i++) free(a.bl[i]);
-    for (int i = 0; i < a.nback; i++) free(a.back[i]);
+    for (int i = 0; i < a.nback; i++) free(a.back[i].path);
     graph_free(&a.graph);
     vfiles_free(&a.fuzzy_files);
     free(a.fuzzy_filt);
     free(a.path);
     free(a.src);
+    if (g_hangup) { signal(SIGHUP, SIG_DFL); raise(SIGHUP); }
     return 0;
 }

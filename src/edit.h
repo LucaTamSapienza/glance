@@ -9,14 +9,14 @@
  * these functions return a NEW document string with the change applied and all
  * other formatting preserved. They work on the raw source — not the rendered
  * Doc — so the round-trip is exact. Writing the result to disk atomically is the
- * caller's job (agent.c -> atomic_write). Pure and unit-tested. */
+ * caller's job (agent.c -> atomic_write). */
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 
 /* Where an anchor resolved: how many headings match it (-1 when memory ran out
  * before that was known) and the 1-based source lines of the first of them. */
 #define EDIT_MATCH_LINES 8
-typedef struct { int n; int lines[EDIT_MATCH_LINES]; } EditMatch;
+typedef struct { int n; int lines[EDIT_MATCH_LINES]; int how; /* see section_title_matches */ } EditMatch;
 
 /* Apply `op` to the section under heading `anchor` (matched by text or slug) in
  * the `len`-byte Markdown `src`, with `text` as the payload:
@@ -27,14 +27,18 @@ typedef struct { int n; int lines[EDIT_MATCH_LINES]; } EditMatch;
  *                  insert a new sibling section into a dated, ordered log)
  * The anchor matches the headings glance shows (`--outline`), plus dash- or
  * equals-underlined ones, so a `#` line inside a code block or an HTML comment is
- * not a heading. Returns a malloc'd new document (caller frees) only when exactly
- * one heading matches; NULL otherwise and on OOM, with the reason in *m. */
+ * not a heading. `text` gets the document's line endings. Returns a malloc'd new
+ * document of *out_len bytes (caller frees; it may hold NUL bytes the source had) only
+ * when exactly one heading matches; NULL otherwise and on OOM, with the reason in *m. */
 char *edit_section(const char *src, size_t len, const char *anchor, EditOp op, const char *text,
-                   EditMatch *m);
+                   size_t *out_len, EditMatch *m);
 
 /* Set YAML frontmatter key `key` to `value` in `src`: update the key if present,
  * add it to an existing leading `---` block, or create a new frontmatter block
- * at the top. Returns a malloc'd new document (caller frees), or NULL on OOM. */
-char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value);
+ * at the top. The old value goes whole, the lines it continues on included. Returns a
+ * malloc'd new document of *out_len bytes (caller frees), or NULL with the reason, a
+ * key or value YAML cannot hold on one line or OOM, in *why. */
+char *edit_frontmatter(const char *src, size_t len, const char *key, const char *value,
+                       size_t *out_len, const char **why);
 
 #endif /* GLANCE_EDIT_H */

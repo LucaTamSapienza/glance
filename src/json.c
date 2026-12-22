@@ -120,8 +120,9 @@ static Json *parse_number(P *s) {
     if (n == 0) return NULL;
     double v = strtod(s->p, NULL);
     if (!isfinite(v)) return NULL;        /* e.g. 1e9999 overflows to inf */
-    s->p += n;
     Json *j = node(JSON_NUM);
+    if (j && !(j->str = strndup(s->p, (size_t)n))) { free(j); return NULL; }
+    s->p += n;
     if (j) j->num = v;
     return j;
 }

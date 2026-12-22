@@ -323,7 +323,7 @@ int seed_facts(const char *root, SeedFacts *out) {
         if (all[nall]) nall++;
     }
     closedir(d);
-    qsort(all, (size_t)nall, sizeof *all, name_cmp);
+    if (nall) qsort(all, (size_t)nall, sizeof *all, name_cmp);
     for (int i = 0; i < nall; i++) {
         if (i < SEED_MAX_TOP) out->top[out->ntop++] = all[i];
         else free(all[i]);
@@ -333,7 +333,7 @@ int seed_facts(const char *root, SeedFacts *out) {
     /* Dominant file extensions across the whole tree. */
     ExtTally t = {0};
     tally_walk(root, 0, &t);
-    qsort(t.v, (size_t)t.n, sizeof *t.v, lang_cmp);
+    if (t.n) qsort(t.v, (size_t)t.n, sizeof *t.v, lang_cmp);
     for (int i = 0; i < t.n && i < SEED_MAX_LANG; i++) {
         snprintf(out->lang[out->nlang].ext, sizeof out->lang[out->nlang].ext,
                  "%s", t.v[i].ext);

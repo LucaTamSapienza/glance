@@ -25,4 +25,12 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-7  Well-formed nesting 100000 deep, a lone high and a lone low surrogate, an interior NUL, `1e9999` and non-JSON each get -32700, and the following request is answered; the process exits 0. ("send garbage")
 - AGT-MCP-8  Non-ASCII note titles come back intact in valid JSON.
 - AGT-MCP-9  A tool called with missing arguments answers with a message, not a crash, and the server keeps serving.
-- AGT-MCP-10 [gap]  `vault_context` on a missing folder is flagged `isError`. ("a failure comes back looking like a success")
+- AGT-MCP-10  `vault_context` on a missing folder is flagged `isError`. ("a failure comes back looking like a success")
+- AGT-MCP-11  Every tool flags its failure with `isError` and a reason: a missing folder, a missing file, a missing heading. A doctor that finds something is not a failure. ("a failure comes back looking like a success")
+- AGT-MCP-12  A write with a missing, null or mistyped argument is flagged, names the argument and leaves the note byte-identical. ("a failure comes back looking like a success")
+- AGT-MCP-13  A number that is negative, fractional, too large or sent as text is refused where the tool cannot use it; a null optional argument means the default.
+- AGT-MCP-14  The id comes back exactly as it was sent, also a number too large for a double.
+- AGT-MCP-15  A message without an id, whatever its method, gets no answer and runs nothing; a blank line is ignored.
+- AGT-MCP-16  A batch, or JSON that is not a request, answers -32600 and a line with a NUL byte -32700, so the client is never left waiting.
+- AGT-MCP-17  A `file` that is a pipe or a folder is refused at once instead of blocking the server. ("the server dies")
+- AGT-MCP-18  When no temporary file can be made, the tool does not run, the call gets an error and nothing else reaches the protocol stream.

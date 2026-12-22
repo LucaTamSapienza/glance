@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -85,9 +86,11 @@ class Scenario:
         report, or exits other than `code`, aborts the scenario, so partial output
         from a crashed child can never satisfy a check. `code=None` accepts any
         exit status for a check that asserts the exit code itself, by ID."""
-        proc = subprocess.run([str(bin_dir() / binary), *map(str, args)], input=stdin,
-                              capture_output=True, text=True, timeout=timeout,
-                              cwd=str(self.dir), env=self.env())
+        data = stdin.encode("utf-8") if isinstance(stdin, str) else stdin
+        proc = subprocess.run([str(bin_dir() / binary), *map(str, args)], input=data, capture_output=True,
+                              timeout=timeout, cwd=str(self.dir), env=self.env())
+        # Decoded here: text mode would turn a stray carriage return into a newline and hide it.
+        proc.stdout, proc.stderr = proc.stdout.decode("utf-8"), proc.stderr.decode("utf-8", "replace")
         label = "%s %s" % (binary, " ".join(map(str, args)))
         if SANITIZER_REPORT.search(proc.stderr):
             raise RuntimeError("sanitizer report from `%s`:\n%s" % (label, proc.stderr[-2000:]))
@@ -140,6 +143,11 @@ def style_of(text, word):
         if s == word:
             return params
     return None
+
+
+def columns(text):
+    """Terminal columns of a line without emoji sequences: two for a wide character, none for a mark."""
+    return sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in text)
 
 
 def png(width, height):

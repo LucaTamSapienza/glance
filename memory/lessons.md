@@ -19,12 +19,11 @@ clang 20; `MallocNanoZone=0` doesn't help; UBSan is unaffected (no shadow
 memory). It looks exactly like an infinite build/test loop. Mitigation: the
 Makefile probe ([[decisions]]).
 
-## A backgrounded ./glance spins at 100% CPU
+## notcurses drops input it cannot queue
 
-With no controlling tty (`&`, some sandboxes) the TUI event loop can't block
-on input. The rule (run every glance invocation synchronously) lives in
-AGENTS.md; this is the mechanism. Agent subcommands all finish in well under
-a second.
+Its input thread reads the terminal at full speed into 1,024 events (macOS) and drops
+the rest, so a 3,000-character paste kept half. Reading faster does not fix it:
+`tty_feed.c` holds the bytes back instead. *(2026-12-22)*
 
 ## notcurses' NCKEY_RESIZE is unreliable behind an external poll loop
 
@@ -103,8 +102,8 @@ On 2026-11-05, porting to Ubuntu 24.04: notcurses 3.0.7 has no `eff_text`
 IXON and ISIG on — Ctrl-S froze output (XOFF) and Ctrl-C killed the process
 instead of arriving as keys. notcurses 3.0.17 on macOS does the same (seen
 2026-12-21), so `tty_keys_raw` clears both on every version. 3.0.7
-also holds a lone Esc until the next byte and then drops it (Esc Esc yields
-one Esc) — a library bug, not patched. Found with the PTY harness (`glance
+also holds a lone Esc until the next byte and then drops it, so `tty_feed.c`
+sends it as `CSI 27 u` (2026-12-22). Found with the PTY harness (`glance
 --keys` under `pty.fork`), which also showed asan's leak checker works on
 Linux: it caught a leak in `json_test.c` that macOS never could.
 
@@ -115,3 +114,11 @@ On 2026-12-21 `--edit` started finding headings through `Line.source_line`, whic
 ## Rewriting a file in place empties it first
 
 On 2026-12-22 live reload on macOS learned to see in-place writes (kqueue reports them only on the file itself, not on its folder, so `fswatch.c` watches both and looks the file up again after each event). Reading at the first event is a trap: `open(path, "w")` empties the note before the new text arrives, so the view would flash blank and the reader would land at the top. `watch_drain` waits for a 40 ms pause, up to 320 ms.
+
+## What the platforms hide from each other
+
+Found on 2026-12-22. glibc hides POSIX under `-std=c11`, so plain `make` failed on Linux while macOS built (`-D_GNU_SOURCE` in the Makefile). macOS swallows Ctrl-O and Ctrl-V while the terminal's IEXTEN is on. A folder opens with `fopen` and fails only on read. ASan and notcurses each install a signal stack: run with `use_sigaltstack=0`. md4c 0.4.8 (Ubuntu) wants more than one dash in a table separator, and 0.5.2 delivers a NUL twice.
+
+## Ask the parser where a block starts
+
+Guessing Markdown blocks line by line lost text in the audit of 2026-12-22: `--edit` wrote inside tables, lists and quoted headings. Any code that decides where a section begins or ends must take it from md4c.

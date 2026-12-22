@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-22 — A write never loses text silently
+
+From the audit. Edits to one note take turns on a lock (two agents both got "ok" while half the edits vanished); a save follows a symlink, refuses a read-only file and reports a failed write; MCP checks arguments against the schema it advertises, because a mistyped `vault_edit` erased a section, and refuses batches. glance now sits between the terminal and notcurses (`tty_feed.c`), as draining faster still lost pasted text. Raw HTML shows dimmed, as written: hiding it made words vanish.
+
 ## 2026-12-22 — Frontmatter shows as dimmed lines, one per field
 
 Luca's answer to the other open question. Hidden would keep the person from auditing what agents write there; a table would need a YAML parser and could not show every value as written. Before, md4c read the block as Markdown: the fields ran together between two rules, and a `# comment` in it became a heading. `frontmatter.c` accepts only a closed block of key lines, so a note that opens with a rule stays Markdown.
@@ -59,17 +63,7 @@ Import `net.daringfireball.markdown` (plain text; `.md`/`.markdown`) and declare
 
 ## 2026-07-11 — Doctor's contract set by dogfood: measure meaning, gate on clean
 
-An adversarial-vault pass plus executing seed's fill plan settled doctor's
-semantics. A marker needs `:`/`(` and sits outside code fences (prose,
-quotes and samples don't flag — the third self-flag incarnation in two
-days). Dangling covers `#anchor` targets (stripped in vault_stem — also
-fixes the graph edge, backlinks and TUI follow), attachments by file
-existence, and dead relative `.md` Markdown links; URLs aren't ours. Degree
-counts distinct notes; unreadable notes get their own flag and no
-judgement. `summary.clean` + exit 0/2/1 turn doctor into a CI gate and
-seed's done-check. `--edit` gained `before` (insert above a heading):
-history's backfill was otherwise impossible surgically; decisions backfill
-appends under the seeded entry — both in chronological insertion order.
+An adversarial-vault pass plus executing seed's fill plan settled doctor's semantics. A marker needs `:`/`(` and sits outside code fences (prose, quotes and samples don't flag — the third self-flag incarnation in two days). Dangling covers `#anchor` targets (stripped in vault_stem — also fixes the graph edge, backlinks and TUI follow), attachments by file existence, and dead relative `.md` Markdown links; URLs aren't ours. Degree counts distinct notes; unreadable notes get their own flag and no judgement. `summary.clean` + exit 0/2/1 turn doctor into a CI gate and seed's done-check. `--edit` gained `before` (insert above a heading): history's backfill was otherwise impossible surgically; decisions backfill appends under the seeded entry — both in chronological insertion order.
 
 ## 2026-07-10 — --seed: the brain scaffold is a command; structure ≠ knowledge
 

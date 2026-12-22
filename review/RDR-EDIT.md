@@ -14,13 +14,20 @@ Basis: feedback note on fence completion (asked twice); commits `565aadb`, `d026
 
 ## Checks
 
-Not in `make test`: run the ones a change could affect with the `verify-glance` skill (PRV-UI needs a graphical session: `make test-ui` for [ui], by hand for the rest).
+`make test` asserts these on the built TUI in a pseudo-terminal; to look at one yourself, use the `verify-glance` skill.
 
-- RDR-EDIT-1 [manual]  Typed text appears at the cursor in Insert and long lines soft-wrap to the pane width.
-- RDR-EDIT-2 [manual]  Typing `[`, `(` or `{` inserts the pair; typing the closing character steps over it. Typing a backtick or fence inserts a single character. ("nothing must be added")
-- RDR-EDIT-3 [manual]  In Split the preview updates as I type.
-- RDR-EDIT-4 [manual]  `:w` writes the buffer to disk and the file contents equal the buffer; `:wq` and `:x` write then quit; `:q!` quits without writing. ("the file holds exactly what I typed")
-- RDR-EDIT-5 [manual]  `:q` with unsaved edits refuses and stays open. ("drops my changes without refusing")
-- RDR-EDIT-6 [manual]  After a save the file keeps its original permissions and no temporary file is left in the folder.
-- RDR-EDIT-7 [manual]  `Alt`/`Ctrl` + arrows jump by word and stop at punctuation; `Ctrl-A` and `Ctrl-E` go to line start and end.
-- RDR-EDIT-8 [manual]  `Ctrl-S` saves in Insert and Split on a default macOS terminal, as the status bar promises; then `Esc` and `:q` quit without a warning. ("a key promised on screen does nothing")
+- RDR-EDIT-1  Typed text appears at the cursor in Insert and long lines soft-wrap to the pane width.
+- RDR-EDIT-2  Typing `[`, `(` or `{` inserts the pair; typing the closing character steps over it. Typing a backtick or fence inserts a single character. ("nothing must be added")
+- RDR-EDIT-3  In Split the preview updates as I type.
+- RDR-EDIT-4  `:w` writes the buffer to disk and the file contents equal the buffer; `:wq` and `:x` write then quit; `:q!` quits without writing. ("the file holds exactly what I typed")
+- RDR-EDIT-5  `:q` with unsaved edits refuses and stays open. ("drops my changes without refusing")
+- RDR-EDIT-6  After a save the file keeps its original permissions and no temporary file is left in the folder.
+- RDR-EDIT-7  `Alt`/`Ctrl` + arrows jump by word and stop at punctuation; `Ctrl-A` and `Ctrl-E` go to line start and end.
+- RDR-EDIT-8  `Ctrl-S` saves in Insert and Split on a default macOS terminal, as the status bar promises; then `Esc` and `:q` quit without a warning. ("a key promised on screen does nothing")
+- RDR-EDIT-9  A long paste in Insert or Split reaches the file whole. ("the file holds exactly what I typed")
+- RDR-EDIT-10  A note with CRLF line endings keeps them: text typed at the end of a line goes before the ending, and a new line gets the same one. ("nothing I didn't")
+- RDR-EDIT-11  At the end of a paragraph taller than the screen the cursor and the text around it are visible, in Insert and in Split.
+- RDR-EDIT-12  The cursor sits on the character it edits after tabs, CJK, emoji and combining marks, on the first row and on wrapped ones.
+- RDR-EDIT-13  Bytes that are not UTF-8 (a Latin-1 note, a NUL) show as one mark each, the rest of the line stays visible, and a save keeps every byte I did not touch.
+- RDR-EDIT-14  Random typing, splitting, joining, deleting and moving, at several sizes and in both editors, saves exactly what the same keys do to a plain text model. ("the file holds exactly what I typed")
+- RDR-EDIT-15  `Ctrl-V` saves the clipboard image beside the note and inserts its reference; with no image it says so. ("a key promised on screen does nothing")

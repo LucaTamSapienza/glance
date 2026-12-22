@@ -9,6 +9,7 @@ Exit status is non-zero on any failed check, any lint error, or a crashed
 scenario. Notes the owner has not confirmed (`intent:` other than `owner`) and
 checks marked [gap] (wanted, not true yet) only print a warning.
 """
+import faulthandler
 import importlib.util
 import re
 import sys
@@ -22,6 +23,7 @@ sys.path.insert(0, str(HERE))
 import e2e  # noqa: E402
 
 ROOT = e2e.ROOT
+STUCK = 300          # seconds after which a run that hangs ends, printing where each thread is
 SECTION = re.compile(r"^## ([A-Z]+-[A-Z]+)\b", re.M)
 CHECK = re.compile(r"^- ([A-Z]+-[A-Z]+-\d+)(?: \[(manual|ui|gap)\])?", re.M)
 QUOTE = re.compile(r'^- ([A-Z]+-[A-Z]+-\d+)\b.*\("(.+)"\)[ \t]*$', re.M)
@@ -111,7 +113,7 @@ def run_scenario(fid):
     try:
         spec.loader.exec_module(mod)
         mod.run(t)
-    except Exception:
+    except (Exception, SystemExit):     # a scenario that exits must not end the run as a success
         crash = traceback.format_exc()
     finally:
         t.close()
@@ -146,6 +148,7 @@ def main(argv):
         errors.append("%s: not a feature in feature/MAP.md" % bad)
     wanted = [w for w in wanted if w in features and (HERE / (w + ".py")).exists()]
 
+    faulthandler.dump_traceback_later(STUCK, exit=True)
     start = time.time()
     failed = 0
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -171,6 +174,7 @@ def main(argv):
                 print("     " + line.replace("\n", "\n     "))
             failed += bool(bad)
 
+    faulthandler.cancel_dump_traceback_later()
     for w in warnings:
         print("warning: " + w)
     for e in errors:

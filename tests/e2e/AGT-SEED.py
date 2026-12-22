@@ -44,3 +44,9 @@ def run(t):
     t.check("AGT-SEED-6", out["ok"] is True and out["marker"] is None
             and (bare / "memory" / "MEMORY.md").is_file()
             and r.code == 1 and r.json()["ok"] is False)
+
+    linked = t.dir / "linked"
+    (linked / "memory").mkdir(parents=True)
+    (linked / "memory" / "status.md").symlink_to("../elsewhere/status.md")
+    out = t.glance("--seed", linked).json()
+    t.check("AGT-SEED-7", (linked / "memory" / "status.md").is_symlink() and out["skipped"] == ["memory/status.md"])

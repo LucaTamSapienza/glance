@@ -1,6 +1,7 @@
 /* clipboard.c — system clipboard (pbcopy) and link opening (open), macOS. */
 #include "clipboard.h"
 
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -9,28 +10,20 @@
 #include <sys/wait.h>
 
 int clip_copy(const char *text, size_t len) {
-    FILE *p = popen("pbcopy", "w");
-    if (!p) return -1;
-    fwrite(text, 1, len, p);
-    return pclose(p) == 0 ? 0 : -1;
+    /* A pbcopy that is missing or stops reading must cost a message, not the program:
+     * writing to its closed pipe raises SIGPIPE, which kills. */
+    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
+    FILE *p = popen("pbcopy >/dev/null 2>&1", "w");
+    int ok = p && fwrite(text, 1, len, p) == len;
+    if (p && pclose(p) != 0) ok = 0;
+    signal(SIGPIPE, old);
+    return ok ? 0 : -1;
 }
 
-int open_url(const char *url) {
+/* Run argv to completion with stdout/stderr sent to /dev/null; its exit status, or -1. */
+static int run_quiet(char *const argv[]) {
     pid_t pid = fork();
     if (pid < 0) return -1;
-    if (pid == 0) {                       /* child: exec `open <url>` */
-        execlp("open", "open", url, (char *)NULL);
-        _exit(127);                       /* exec failed */
-    }
-    int status;
-    waitpid(pid, &status, 0);             /* `open` returns promptly */
-    return 0;
-}
-
-/* Run argv to completion with stdout/stderr sent to /dev/null. */
-static void run_quiet(char *const argv[]) {
-    pid_t pid = fork();
-    if (pid < 0) return;
     if (pid == 0) {
         int dn = open("/dev/null", O_WRONLY);
         if (dn >= 0) { dup2(dn, 1); dup2(dn, 2); close(dn); }
@@ -38,7 +31,12 @@ static void run_quiet(char *const argv[]) {
         _exit(127);
     }
     int status;
-    waitpid(pid, &status, 0);
+    return waitpid(pid, &status, 0) == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+int open_url(const char *url) {
+    char *argv[] = { "open", (char *)url, NULL };
+    return run_quiet(argv) == 0 ? 0 : -1;     /* `open` returns promptly */
 }
 
 /* Size of a file in bytes, or -1 if it doesn't exist. */

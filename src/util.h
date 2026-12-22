@@ -30,11 +30,26 @@ int u8_width(const char *s, size_t n);
  * sequence (✔️, 👍🏽, 👨‍👩‍👧) counts as the one two-column glyph it draws. */
 int u8_display_width(const char *s, size_t n);
 
+/* Bytes of the longest start of s that takes at most `cols` terminal columns, never
+ * cutting a glyph; its width goes to *width when that is not NULL. */
+size_t u8_fit(const char *s, size_t n, int cols, int *width);
+
+/* Decode a character reference (`&amp;`, `&#8212;`) of n bytes into out as UTF-8;
+ * returns the bytes written, or 0 for a name glance does not know. */
+size_t u8_entity(const char *s, size_t n, char out[4]);
+
+/* A copy of s safe to draw: a control character becomes a visible picture (ESC is ␛),
+ * a NUL or a byte that is not UTF-8 becomes U+FFFD, and a byte order mark at the start
+ * is dropped. Newlines, carriage returns and tabs stay. Returns a malloc'd,
+ * NUL-terminated string (length in *out_len), or NULL on allocation failure. */
+char *u8_clean(const char *s, size_t n, size_t *out_len);
+
 /* Encode codepoint cp as UTF-8 into out (>= 4 bytes); returns bytes written. */
 int u8_encode(uint32_t cp, char *out);
 
 /* Read all of stream f into a malloc'd, NUL-terminated buffer; *len gets the
- * byte length. Returns NULL on allocation failure. */
+ * byte length. Returns NULL when it cannot be read to its end (errno says why) or on
+ * allocation failure. */
 char *read_file(FILE *f, size_t *len);
 
 /* Resolve `src` against directory `basedir`: an absolute path is copied as-is,

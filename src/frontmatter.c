@@ -51,14 +51,10 @@ const char *frontmatter_line(const char *src, size_t fm, size_t *pos, size_t *n)
 }
 
 size_t frontmatter_cut(const char *s, size_t n, int width) {
-    size_t fit = 0, space = 0, i = 0;
-    for (int col = 0; i < n && col < width; col++) {
-        i += (size_t)u8_runelen((unsigned char)s[i]);
-        if (i > n) i = n;
-        fit = i;
-        if (s[i-1] == ' ') space = i;
-    }
-    if (fit == n) return n;
-    if (s[fit] == ' ') return fit;
+    size_t fit = 0;
+    while (n && !(fit = u8_fit(s, n, width, NULL))) width++;   /* narrower than one glyph */
+    if (fit == n || s[fit] == ' ') return fit;
+    size_t space = fit;
+    while (space > 0 && s[space-1] != ' ') space--;
     return space && strspn(s, " ") < space ? space : fit;
 }

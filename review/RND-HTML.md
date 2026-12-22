@@ -31,4 +31,13 @@ Basis: STRATEGY.md "One renderer" (the person and the agent cannot see different
 - RND-HTML-10  A local image is inside the page as a `data:` URI holding the file's exact bytes, written as Markdown or as a raw `<img>`, with a space or `&` in its name, its path taken from the note's folder; its other attributes stay. ("The page carries its images inside it")
 - RND-HTML-11  A remote or missing image, or a file that is not an image whatever its name says, keeps its URL, is named on stderr, and the export still succeeds.
 - RND-HTML-12  The frontmatter comes first in the page, one line per field, escaped and muted, and the text below renders as it does without it. ("It should be the same document")
-- RND-HTML-9 [gap]  The sloppy Markdown the terminal repairs means the same in the page: text over `---` stays a paragraph and `**bold **` is bold. ("a construct means one thing in the terminal and another in the page")
+- RND-HTML-9  The sloppy Markdown the terminal repairs means the same in the page: text over `---` stays a paragraph and `**bold **` is bold. ("a construct means one thing in the terminal and another in the page")
+- RND-HTML-13  A character reference in a link address, an image address or an alt text means its character, not its source text.
+- RND-HTML-14  A NUL byte anywhere in the note becomes U+FFFD and the rest of the page follows it. ("It should be the same document")
+- RND-HTML-15  With a `theme` in the config, `--export` and `--html` use it, custom palettes included. ("my theme")
+- RND-HTML-16  An export whose output is the note itself, by default, by name or through a symlink, exits 1 and leaves the note as it was.
+- RND-HTML-17  A folder as the note or as the output exits 1 and creates no file. ("says it wrote a file that is not there")
+- RND-HTML-18  A PDF is delivered whole even when the converter writes it slowly, to a name that starts with a dash too, and replaces the old one leaving nothing beside it.
+- RND-HTML-19 [manual]  When the converter fails, an older PDF of that name survives, the HTML is written as `OUT.pdf.html` and the exit status is 1; not in the suite because an installed Chrome would take over from the stand-in converter. ("I want the HTML and a clear message")
+- RND-HTML-20  When the page cannot be written in full, `glance-render --html > FILE` exits 1 and says so. ("says it wrote a file that is not there")
+- RND-HTML-21  A control character, a byte that is not UTF-8 or a byte order mark in the note shows in the page as it does in the terminal. ("It should be the same document")

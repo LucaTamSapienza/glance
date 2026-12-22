@@ -11,6 +11,10 @@
 CC      ?= cc
 CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter
 CFLAGS  += $(shell pkg-config --cflags md4c notcurses)
+# glibc hides POSIX behind -std=c11, and an undeclared strdup returns a cut pointer.
+ifeq ($(shell uname -s),Linux)
+CFLAGS  += -D_GNU_SOURCE
+endif
 
 MD4C_LIBS := $(shell pkg-config --libs md4c)
 NC_LIBS   := $(shell pkg-config --libs notcurses)
@@ -19,10 +23,15 @@ SRC := src
 
 # Install the CLIs and native companion under PREFIX (e.g. PREFIX=~/.local).
 PREFIX ?= /usr/local
+# zsh and sh leave the ~ of PREFIX=~/.local alone, and quoted below it would name a real folder.
+ifneq ($(filter ~ ~/%,$(firstword $(PREFIX))),)
+override PREFIX := $(HOME)$(patsubst ~%,%,$(firstword $(PREFIX)))$(if $(word 2,$(PREFIX)), $(wordlist 2,$(words $(PREFIX)),$(PREFIX)))
+endif
 BINDIR := $(DESTDIR)$(PREFIX)/bin
 APPDIR := $(DESTDIR)$(PREFIX)/libexec/glance
 PREVIEW_APP := build/Glance.app
-PREVIEW_CORE := $(SRC)/preview.c $(SRC)/doc_html.c $(SRC)/frontmatter.c $(SRC)/theme.c $(SRC)/highlight.c $(SRC)/util.c
+PREVIEW_CORE := $(SRC)/preview.c $(SRC)/doc_html.c $(SRC)/frontmatter.c $(SRC)/theme.c $(SRC)/highlight.c \
+                $(SRC)/preprocess.c $(SRC)/user_config.c $(SRC)/util.c
 ifeq ($(shell uname -s),Darwin)
 NATIVE_APP := $(PREVIEW_APP)/Contents/MacOS/Glance \
               $(PREVIEW_APP)/Contents/Info.plist \
@@ -40,14 +49,14 @@ endif
 # renderer + shared helpers, linked into both binaries
 CORE := $(SRC)/render.c $(SRC)/doc_ansi.c $(SRC)/doc_html.c $(SRC)/html_images.c $(SRC)/preprocess.c $(SRC)/theme.c \
         $(SRC)/search.c $(SRC)/toc.c $(SRC)/fs_save.c $(SRC)/vault.c $(SRC)/graph.c \
-        $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/frontmatter.c $(SRC)/util.c
+        $(SRC)/highlight.c $(SRC)/image_size.c $(SRC)/frontmatter.c $(SRC)/user_config.c $(SRC)/util.c
 HDRS := $(wildcard $(SRC)/*.h)   # rebuild on any header change
 
 .PHONY: all check warnings test test-ui clean install uninstall
 
 all: glance glance-render $(NATIVE_APP)
 
-GUI := $(SRC)/main.c $(SRC)/tui.c $(SRC)/editor.c $(SRC)/fswatch.c \
+GUI := $(SRC)/main.c $(SRC)/tui.c $(SRC)/editor.c $(SRC)/fswatch.c $(SRC)/tty_feed.c \
        $(SRC)/clipboard.c $(SRC)/completion.c $(SRC)/agent.c $(SRC)/legend.c $(SRC)/doc_cols.c \
        $(SRC)/progress.c $(SRC)/section.c $(SRC)/receipt.c $(SRC)/bm25.c \
        $(SRC)/context.c $(SRC)/embed.c $(SRC)/edit.c $(SRC)/json.c $(SRC)/mcp.c \
@@ -102,7 +111,8 @@ SANDIR := build/san
 SANITIZE := $(shell sh tests/e2e/sanitizers.sh "$(CC)")
 SANFLAGS := -g -fno-omit-frame-pointer -fsanitize=$(SANITIZE) -fno-sanitize-recover=undefined
 TEST_BINS := $(SANDIR)/glance $(SANDIR)/glance-render
-TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)"
+# notcurses installs its own signal stack, and ASan aborts when it unmaps "its" one.
+TEST_ENV := GLANCE_BIN_DIR="$(CURDIR)/$(SANDIR)" ASAN_OPTIONS=use_sigaltstack=0
 
 # Rewritten only when the compiler, its flags or the link libraries change, so a different probe
 # result or CFLAGS rebuilds both sanitizer binaries instead of reusing stale ones.

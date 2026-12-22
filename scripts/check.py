@@ -23,7 +23,7 @@ MAX_LINES = 1000            # of one source file
 GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
 
 # Files over MAX_LINES, with the length they may not exceed.
-OVERSIZED = {"tui.c": 2371}
+OVERSIZED = {"tui.c": 2358}
 # Static functions without the comment the conventions ask for.
 UNCOMMENTED = {
     "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},
@@ -39,6 +39,12 @@ FENCES = {
     "md4c.h": ({"render.c", "doc_html.c", "vault.c"},
                "read the Doc that render.c builds; add rendering features in render.c"),
 }
+# The one test built with the sources: it needs a real WebKit window (make test-ui).
+GUI_TEST = "tests/preview_ui_test.m"
+C_FAMILY = {".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp"}
+REACHES_IN = re.compile(r"#\s*include\b.*|\bsrc/|\$\(?SRC\)?|\bcffi\b|CDLL\((?!None\))|\bLoadLibrary\b")
+# A line of a commit message that credits anyone but the author.
+CREDIT = re.compile(r"^\s*(co-authored-by:|claude-session:|\W*generated (with|by) .*(claude|codex|gpt|copilot)).*$", re.I | re.M)
 DRIVER = ".agents/skills/verify-glance/drive.py"
 FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;{]*(\{.*)?$")
 
@@ -140,11 +146,29 @@ def check_fences():
     for p in sources():
         for n, line in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
             for header, (allowed, instead) in FENCES.items():
-                if re.match(r"\s*#\s*include\s*<%s" % re.escape(header), line) and p.name not in allowed:
+                if re.match(r"\s*#\s*include\s*[<\"]%s" % re.escape(header), line) and p.name not in allowed:
                     bad.append("src/%s:%d includes %s; %s" % (p.name, n, header, instead))
-    for p in sorted((ROOT / "tests").rglob("*.c")):
-        bad.append("%s: tests are end-to-end only; drive a built binary from tests/e2e instead"
-                   % p.relative_to(ROOT))
+    return bad
+
+
+def check_endtoend():
+    """No test compiles, links or includes the code it tests: each drives a built binary."""
+    ok, out = run("git", "ls-files", "--cached", "--others", "--exclude-standard")
+    if not ok:
+        return tail(out)
+    why = "tests are end-to-end only; drive a built binary from tests/e2e instead"
+    bad = []
+    for name in sorted(n for n in out.splitlines() if n != GUI_TEST and (ROOT / n).is_file()):
+        path = Path(name)
+        if path.suffix in C_FAMILY and ("tests" in path.parts or re.search(r"(^|_)tests?(_|$)", path.stem)):
+            bad.append("%s: %s" % (name, why))
+        elif path.parts[0] == "tests":
+            text = (ROOT / name).read_text(encoding="utf-8", errors="replace")
+            bad += ["%s:%d reaches into src/ (%s); %s" % (name, n, m.group().strip(), why)
+                    for n, line in enumerate(text.split("\n"), 1) for m in [REACHES_IN.search(line)] if m]
+    recipes = (ROOT / "Makefile").read_text(encoding="utf-8").replace("\\\n", " ").split("\n")
+    bad += ["Makefile builds a test from source (%s); %s" % (line.strip()[:60], why) for line in recipes
+            if line.startswith("\t") and re.search(r"\btests/\S+\.\w+", line.replace(GUI_TEST, "")) and "$(CC)" in line]
     return bad
 
 
@@ -195,18 +219,18 @@ def check_comments():
 
 def check_commits():
     """Commits not yet on main credit the author only."""
-    ok, out = run("git", "log", "--no-merges", "--format=%h%x09%s%x09%(trailers:key=Co-Authored-By,separator=%x2C)",
-                  "origin/main..HEAD")
+    ok, out = run("git", "log", "--no-merges", "--format=%h%x09%s%n%b%x00", "origin/main..HEAD")
     if not ok:
         return ["cannot compare with origin/main; fetch it first: git fetch origin main"]
-    return ["commit %s (%s) carries a Co-Authored-By trailer; amend it out" % tuple(line.split("\t")[:2])
-            for line in out.splitlines() if line.split("\t")[2].strip()]
+    return ["commit %s credits an assistant or a co-author (%s); amend it out"
+            % (entry.strip().split("\n")[0].replace("\t", " "), m.group().strip())
+            for entry in out.split("\0") for m in [CREDIT.search(entry)] if m]
 
 
 FIRST = {"build": check_build}      # the others need its binaries
 CHECKS = {"warnings": check_warnings, "tests": check_tests, "sanitizers": check_sanitizers, "tui": check_tui,
-          "memory": check_memory, "guide": check_guide, "fences": check_fences, "sizes": check_sizes, "comments": check_comments,
-          "commits": check_commits}
+          "memory": check_memory, "guide": check_guide, "fences": check_fences, "endtoend": check_endtoend, "sizes": check_sizes,
+          "comments": check_comments, "commits": check_commits}
 
 
 def timed(item):

@@ -2,8 +2,7 @@
  *
  * The notcurses drawing, the mouse wiring, and the spin-down timing live in
  * tui.c; the parts that can be reasoned about without a terminal — the percent
- * readout, the ride-along scroll step, and the spinner frame table — live here
- * so they can be unit tested. */
+ * readout, the ride-along scroll step, and the spinner frame table — live here. */
 #ifndef PROGRESS_H
 #define PROGRESS_H
 

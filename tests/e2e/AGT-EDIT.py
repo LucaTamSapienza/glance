@@ -1,4 +1,6 @@
 """AGT-EDIT: surgical section edits through glance --edit and --set-frontmatter."""
+import os
+from concurrent.futures import ThreadPoolExecutor
 
 DOC = ("# Title\n\nintro\n\n## Tasks\n\n- one\n- two\n\n## Notes\n\nnote body\n\n"
        "Setext Sec\n----------\n\nsetext body\n")
@@ -120,3 +122,80 @@ def run(t):
     op = t.note("op.md", DOC)
     r = t.glance("--edit", op, "frobnicate", "Notes", "- x", code=None)
     t.check("AGT-EDIT-13", r.code == 2 and "OP must be" in r.err and op.read() == DOC)
+
+    raw = t.dir / "raw.md"
+
+    def after(before, *cmd):
+        """The bytes of a file holding `before` once the command has run, and its result."""
+        raw.write_bytes(before)
+        r = t.glance(cmd[0], raw, *cmd[1:], code=None)
+        return raw.read_bytes(), r
+
+    nul = b"# A\n\nx\0y\n\n## B\n\nkeep\n\n## C\n\nc\n"
+    t.check("AGT-EDIT-17", after(nul, "--edit", "append", "B", "new")[0] == nul.replace(b"keep\n", b"keep\n\nnew\n")
+            and after(nul, "--set-frontmatter", "k", "v")[0] == b"---\nk: v\n---\n\n" + nul)
+
+    # Each of these belongs to section A whole, whatever a line of it looks like alone.
+    inside = ["| a | b |\n|---|---|\n| 1 | 2 |\n---", "> quote\n---", "- item\n  goes on\n---", "<div>\n## Not\n</div>",
+              "- ```\n  ## Not\n  ```", "```x``` inline"]
+    # And these start the next one: replacing A must leave them alone.
+    follows = ["## B\n\nb\n", "B\n---\n\nb\n", "two\nlines\n---\n\nb\n", "##B\n\nb\n"]
+    wrong = [(i, f) for i in inside for f in follows
+             if after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "replace", "A", "new")[0] != ("## A\n\nnew\n\n" + f).encode()
+             or after(("## A\n\n%s\n\n%s" % (i, f)).encode(), "--edit", "append", "A", "new")[0]
+             != ("## A\n\n%s\n\nnew\n\n%s" % (i, f)).encode()]
+    t.check("AGT-EDIT-18", not wrong, wrong[:2])
+
+    langs = "## C\n\nc\n\n## C++\n\ncpp\n\n## \u7b2c1\u7ae0\n\nchapter\n".encode()
+    exact, _ = after(langs, "--edit", "replace", "C++", "new")
+    others = [after(langs, "--edit", "replace", a, "new") for a in ("C#", "\u7b2c1\u7bc0", "1")]
+    t.check("AGT-EDIT-19", exact == langs.replace(b"cpp", b"new")
+            and all(b == langs and r.code == 1 and r.json()["error"] == "heading not found" for b, r in others)
+            and after(langs, "--edit", "replace", "## C++", "new")[0] == exact)
+
+    real = t.note("real/note.md", "# A\n\nx\n")
+    link = t.dir / "via.md"
+    (t.dir / "hop.md").symlink_to("real/note.md")
+    link.symlink_to(t.dir / "hop.md")                  # a chain: each link stays one
+    t.glance("--edit", link, "append", "A", "one")
+    t.glance("--set-frontmatter", link, "k", "v")
+    t.check("AGT-EDIT-20", link.is_symlink() and (t.dir / "hop.md").is_symlink() and real.read() == "---\nk: v\n---\n\n# A\n\nx\n\none\n\n")
+
+    # Long enough that the writers overlap.
+    log = t.note("log.md", "# Log\n\n## Items\n\n- start\n\n" + "## Other\n\ntext\n\n" * 3000)
+    with ThreadPoolExecutor(12) as pool:
+        said = list(pool.map(lambda i: t.glance("--edit", log, "append", "Items", "- item%d." % i).json()["ok"], range(12)))
+    t.check("AGT-EDIT-21", all(said) and all("- item%d." % i in log.read() for i in range(12)))
+
+    locked = t.note("locked.md", "# A\n\nx\n", mode=0o444)
+    r = t.glance("--edit", locked, "append", "A", "new", code=None)
+    r2 = t.glance("--set-frontmatter", locked, "k", "v", code=None)
+    t.check("AGT-EDIT-22", os.geteuid() == 0 or (locked.read() == "# A\n\nx\n" and r.code == r2.code == 1
+            and r.json() == r2.json() == {"ok": False, "error": "file is read-only"}))
+
+    crlf = b"## A\r\n\r\nx\r\n\r\n## B\r\n"
+    fm = b"---\r\ntitle: x\r\n---\r\n\r\nb\r\n"
+    t.check("AGT-EDIT-23", after(crlf, "--edit", "append", "A", "one\ntwo")[0] == b"## A\r\n\r\nx\r\n\r\none\r\ntwo\r\n\r\n## B\r\n"
+            and after(fm, "--set-frontmatter", "title", "y")[0] == fm.replace(b": x", b": y"))
+
+    block = "---\ntags:\n%s\ntitle: x\n---\n\nbody\n"
+    values = ["  - a\n  - b", "- a\n- b", "  one\n\n  two", "  [a,\n  b\n]"]
+    t.check("AGT-EDIT-24", all(after((block % v).encode(), "--set-frontmatter", "tags", "z")[0]
+                               == b"---\ntags: z\ntitle: x\n---\n\nbody\n" for v in values))
+
+    rules = b"---\n\nIntro text\n\n---\n\n# T\n"
+    bom = b"\xef\xbb\xbf---\ntitle: x\n---\n\n# T\n"
+    t.check("AGT-EDIT-25", after(rules, "--set-frontmatter", "k", "v")[0] == b"---\nk: v\n---\n\n" + rules
+            and after(bom, "--set-frontmatter", "k", "v")[0] == bom.replace(b"x\n", b"x\nk: v\n"))
+
+    bad = [after(b"# T\n", "--set-frontmatter", k, "v") for k in ("", "# k", "- k", "a: b")]
+    t.check("AGT-EDIT-26", all(b == b"# T\n" and r.code == 1 and "key" in r.json()["error"] for b, r in bad)
+            and "single line" in after(b"# T\n", "--set-frontmatter", "k", "a\nb")[1].json()["error"])
+
+    long = t.note("a" * 252 + ".md", "# N\n")
+    r = t.glance("--edit", long, "append", "N", "more", code=None)
+    t.check("AGT-EDIT-27", r.code == 0 and "more" in long.read())
+
+    marked = "\ufeff# T\n\nbody\n\n## B\n\nb\n".encode()
+    t.check("AGT-EDIT-28", after(marked, "--edit", "replace", "T", "new")[0] == "\ufeff# T\n\nnew\n\n".encode()
+            and after(marked, "--edit", "before", "T", "new")[0] == "\ufeffnew\n\n".encode() + marked[3:])

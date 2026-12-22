@@ -12,8 +12,10 @@
  */
 #include "doc_html.h"
 #include "frontmatter.h"
+#include "preprocess.h"
 #include "render.h"
 #include "highlight.h"
+#include "util.h"
 
 #include <md4c.h>
 
@@ -86,9 +88,15 @@ typedef struct {
     int   p_suppress;      /* the <p> currently open was suppressed (skip </p>) */
 } Ctx;
 
-/* Append an md4c attribute (href/src/target …) escaped for an HTML attribute. */
+/* Append an md4c attribute (href/src/target …) escaped for an HTML attribute. An
+ * entity in it is HTML already: escaping its & would change the address. */
 static void put_attr(SB *sb, const MD_ATTRIBUTE *a) {
-    if (a->text && a->size) sb_esc_attr(sb, a->text, a->size);
+    for (int i = 0; a->text && a->substr_offsets[i] < a->size; i++) {
+        const char *s = a->text + a->substr_offsets[i];
+        size_t n = a->substr_offsets[i+1] - a->substr_offsets[i];
+        if (a->substr_types[i] == MD_TEXT_ENTITY) sb_putn(sb, s, n);
+        else sb_esc_attr(sb, s, n);
+    }
 }
 
 /* One highlighted span of code -> a coloured <span> (or bare escaped text for
@@ -326,12 +334,13 @@ static int cb_text(MD_TEXTTYPE type, const MD_CHAR *text, MD_SIZE size, void *ud
     /* In an <img> alt, everything is plain attribute text. */
     if (c->img_depth) {
         if (type == MD_TEXT_BR || type == MD_TEXT_SOFTBR) sb_puts(o, " ");
+        else if (type == MD_TEXT_ENTITY) sb_putn(o, text, size);
         else sb_esc_attr(o, text, size);
         return 0;
     }
     switch (type) {
         case MD_TEXT_NORMAL: sb_esc_text(o, text, size); break;
-        case MD_TEXT_NULLCHAR: sb_puts(o, "\xEF\xBF\xBD"); break;  /* U+FFFD */
+        case MD_TEXT_NULLCHAR: break;                              /* u8_clean replaced them */
         case MD_TEXT_BR:     sb_puts(o, "<br>\n"); break;
         case MD_TEXT_SOFTBR: sb_puts(o, "\n"); break;
         case MD_TEXT_ENTITY: sb_putn(o, text, size); break;        /* already an entity */
@@ -414,7 +423,27 @@ static void emit_style(SB *o, const Theme *t) {
     sb_puts(o, "</style>\n");
 }
 
-char *md_to_html(const char *src, size_t len, const Theme *theme, const char *title) {
+/* The source as md4c should see it (caller frees; NULL on OOM): the clean copy and
+ * the fix-ups the terminal renderer applies, so a note means one thing in both. *body
+ * gets where the text below the frontmatter starts. */
+static char *prepare(const char *src, size_t len, size_t *body, size_t *out_len) {
+    SB s = {0};
+    size_t n;
+    char *clean = u8_clean(src, len, &len);
+    size_t fm = clean ? frontmatter_len(clean, len) : 0;
+    char *fixed = clean ? preprocess(clean + fm, len - fm, &n) : NULL;
+    if (fixed) { sb_putn(&s, clean, fm); sb_putn(&s, fixed, n); }
+    free(clean);
+    free(fixed);
+    *body = fm;
+    *out_len = s.len;
+    return s.data;
+}
+
+char *md_to_html(const char *raw, size_t raw_len, const Theme *theme, const char *title) {
+    size_t fm, len, pos = 0, n;
+    char *src = prepare(raw, raw_len, &fm, &len);
+    if (!src) return NULL;
     Ctx c; memset(&c, 0, sizeof c);
     c.code_lang = -1;
 
@@ -428,16 +457,16 @@ char *md_to_html(const char *src, size_t len, const Theme *theme, const char *ti
     parser.leave_span  = cb_leave_span;
     parser.text        = cb_text;
 
-    size_t fm = frontmatter_len(src, len), pos = 0, n;
     if (fm) {                                          /* shown as written, not parsed */
         const char *s;
         sb_puts(&c.out, "<pre class=\"frontmatter\">");
         while ((s = frontmatter_line(src, fm, &pos, &n))) { sb_esc_text(&c.out, s, n); sb_puts(&c.out, "\n"); }
         sb_puts(&c.out, "</pre>\n");
-        src += fm; len -= fm;
     }
 
-    if (md_parse(src, (MD_SIZE)len, &parser, &c) != 0) {
+    int bad = md_parse(src + fm, (MD_SIZE)(len - fm), &parser, &c);
+    free(src);
+    if (bad) {
         free(c.out.data); free(c.code.data);
         return NULL;
     }

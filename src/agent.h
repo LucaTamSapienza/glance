@@ -5,7 +5,8 @@
 
 /* Agent-facing structured exports. These print JSON to stdout so tools and LLM
  * agents can consume a Markdown file's structure (or a whole vault's link graph)
- * without rendering or a server — just `glance --graph .`. */
+ * without rendering or a server — just `glance --graph .`. The ones over a vault print
+ * {ok:false,error} and return 1 when its folder cannot be read. */
 
 /* Print the heading outline of `src` as a JSON array of {level,title,line}. */
 void agent_outline(const char *src, size_t len);
@@ -31,8 +32,9 @@ void agent_section(const char *src, size_t len, const char *anchor);
 void agent_links(const char *src, size_t len);
 
 /* Print the notes in the vault at `dir` that link to `note` (resolved by stem)
- * as {note,backlinks:[{note[,context]}]}; with `want_context`, each backlink
- * carries the source line that mentions the note. Returns 0 on success,
+ * as {note,found,backlinks:[{note[,context]}]}; with `want_context`, each backlink
+ * carries the source line that holds the link. `found` is false when no note has that
+ * name, so a mistyped one does not look like a note nobody links to. Returns 0 on success,
  * non-zero if dir is unreadable. */
 int agent_backlinks(const char *dir, const char *note, int want_context);
 
@@ -59,7 +61,8 @@ int agent_doctor(const char *dir, long now);
 int agent_seed(const char *dir, long now);
 
 /* Surgically edit the section under heading `anchor` in `file` and write it back
- * atomically. `op` is an EditOp (0=append, 1=insert, 2=replace, 3=before).
+ * atomically, through a symlink to the note it leads to; another glance writing the same
+ * note waits its turn, and a read-only note is refused. `op` is an EditOp (0=append, 1=insert, 2=replace, 3=before).
  * Prints {ok,file,anchor,bytes,section} (the updated section) or
  * {ok:false,error} as JSON. Returns 0 on success, non-zero on failure. */
 int agent_edit(const char *file, const char *anchor, int op, const char *text);

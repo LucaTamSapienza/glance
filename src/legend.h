@@ -2,8 +2,7 @@
  *
  * The notcurses drawing lives in tui.c; everything that can be reasoned about
  * without a terminal (the panel/content width split, the too-narrow fallback,
- * and formatting one aligned key->action row) lives here so it can be unit
- * tested. Content is ASCII, so a display column equals a byte throughout. */
+ * and formatting one aligned key->action row) lives here. Content is ASCII, so a display column equals a byte throughout. */
 #ifndef LEGEND_H
 #define LEGEND_H
 

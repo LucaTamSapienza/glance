@@ -58,3 +58,57 @@ def run(t):
             and t.glance("--since", 99_999_999_999, v).json()["changed"] == [])
 
     t.check("AGT-READS-10", t.glance("--outline", t.dir / "no-such.md", code=None).code == 1)
+
+    gone = t.glance("--backlinks", "zzz", v).json()
+    folders = [t.glance(*a, code=None) for a in (("--backlinks", "c", t.dir / "nodir"), ("--neighbors", "c", t.dir / "nodir"),
+               ("--graph", t.dir / "nodir"), ("--since", 0, t.dir / "nodir"), ("--context", "x", t.dir / "nodir"))]
+    t.check("AGT-READS-11", gone == {"note": "zzz", "found": False, "backlinks": []} and back["found"] is True
+            and all(r.code == 1 and r.json() == {"ok": False, "error": "cannot read vault directory"} for r in folders))
+
+    lang = t.note("lang.md", "# T\n\n## C\n\nplain c\n\n## C++\n\nplus plus\n\n## Citt\u00e0 \u2014 UNO\n\nurbs\n")
+    got = {a: t.glance("--section", "%s#%s" % (lang, a)).json() for a in ("C++", "C-", "C&", "citt\u00e0-uno", "citt-uno")}
+    t.check("AGT-READS-12", "plus plus" in got["C++"].get("text", "") and "plain c" in got["C-"].get("text", "")
+            and not got["C&"]["found"] and "urbs" in got["citt\u00e0-uno"].get("text", "") and not got["citt-uno"]["found"])
+
+    t.note("m/api.md", "# API\n")
+    t.note("m/x.md", "# X\n\na rapid therapist\n\nsee [[api]] here\n")
+    t.note("m/y.md", "# Y\n\napi first\n\nread [the docs][d] now\n\n[d]: api.md\n")
+    m = t.glance("--backlinks", "api", t.dir / "m", "--context").json()["backlinks"]
+    t.check("AGT-READS-13", {b["note"]: b["context"] for b in m} == {"x.md": "see [[api]] here", "y.md": "read [the docs][d] now"})
+
+    t.note("n/README.md", "# R\n\n[site](https://example.com/a/plan.md) [d](docs/README.md) [s](my%20plan.md)\n")
+    t.note("n/docs/README.md", "# D\n\n[up](../README.md)\n")
+    t.note("n/docs/use.md", "# U\n\n[here](README.md)\n")
+    t.note("n/plan.md", "# P\n")
+    t.note("n/my plan.md", "# M\n")
+    n = t.dir / "n"
+    edges = {(e["from"], e["to"]) for e in t.glance("--graph", n).json()["edges"]}
+    linking = {q: {b["note"] for b in t.glance("--backlinks", q, n).json()["backlinks"]} for q in ("plan", "docs/README.md")}
+    t.check("AGT-READS-14", edges == {("README.md", "docs/README.md"), ("README.md", "my plan.md"),
+                                      ("docs/README.md", "README.md"), ("docs/use.md", "docs/README.md")}
+            and linking == {"plan": set(), "docs/README.md": {"README.md", "docs/use.md"}})
+
+    latin = t.dir / "latin.md"
+    latin.write_bytes(b"# Caf\xe9\n\n\xc3\xa8 \xff\n")
+    t.check("AGT-READS-15", t.glance("--outline", latin).json()[0]["title"] == "Caf\ufffd"
+            and "\u00e8 \ufffd" in t.glance("--section", latin).json()["text"])
+
+    # Command lines that ask for nothing glance knows end at once with status 2; none opens the editor.
+    doc = t.note("cli/doc.md", "# C# notes\n\nsharp\n\n## Q #1\n\none\n")
+    wrong = [["--outline"], ["--section"], ["--links"], ["--context"], ["--backlinks", "a"], ["--neighbors", "a"], ["--since", "5"],
+             ["--graph"], ["--edit", doc, "append", "x"], ["--set-frontmatter", doc, "k"], ["--export"], ["--theme"],
+             ["--version"], ["--outlin", doc], [doc, "--outline"],
+             ["--outline", doc, "--dept", "1"], ["--context", "q", t.dir, "--budgte", "9"]]
+    got = [t.glance(*a, code=None) for a in wrong]
+    t.check("AGT-READS-16", all(r.code == 2 and not r.out and ("usage: " in r.err or "unknown option" in r.err) for r in got))
+    numbers = [["--context", "sharp", t.dir, "--budget", n] for n in ("abc", "4k", "-1", "9" * 30, "")]
+    numbers += [["--context", "sharp", t.dir, "--budget"], ["--outline", doc, "--depth", "x"], ["--neighbors", "doc", t.dir, "--depth", "1.5"],
+                ["--since", "2026-12-01", t.dir]]
+    got = [t.glance(*a, code=None) for a in numbers]
+    t.check("AGT-READS-17", all(r.code == 2 and not r.out and "needs a whole number" in r.err for r in got))
+    got = [t.glance(flag, t.dir / "cli", code=None) for flag in ("--outline", "--section", "--links")]
+    t.check("AGT-READS-18", all(r.code == 1 and not r.out and "cli" in r.err for r in got))
+    hashed = t.note("cli/a#b.md", "# H\n")
+    t.check("AGT-READS-19", all(t.glance("--section", a, code=None).out.startswith('{"anchor":"%s","found":true' % anchor)
+                                for a, anchor in (("%s#C# notes" % doc, "C# notes"), ("%s#Q #1" % doc, "Q #1"),
+                                                  (hashed, ""), ("%s#H" % hashed, "H"))))
