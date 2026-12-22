@@ -8,9 +8,9 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 7 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 254 checks run by themselves (98 before), ten stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
+Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 12 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 269 checks run by themselves (98 before), ten stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
 
-Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: unsaved text that survives, `glance mcp --root`, releases behind the gate, splitting `tui.c`. The first, one reading of a note (`source.c`), is done, and with it a title underlined with `===` is a heading everywhere while `---` is only a rule.
+Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: `glance mcp --root`, releases behind the gate, splitting `tui.c`. Done: one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
@@ -94,7 +94,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 ## Open
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open.
-- **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; the Reader's save does not take the lock that `--edit` takes; hard links break on save; unsaved text is lost when the terminal closes, and there is no undo; `vault_*` tools reach any file the user can (no `--root`).
+- **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; hard links break on save; `vault_*` tools reach any file the user can (no `--root`).
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent
   planes are the right fix); flip enhanced keyboard on by default only after

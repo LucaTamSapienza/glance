@@ -1,5 +1,7 @@
-/* fs_save.c — atomic file writes (temp + rename), see fs_save.h. */
+/* fs_save.c — saving a note: the lock around it and the atomic write (temp + rename),
+ * see fs_save.h. */
 #include "fs_save.h"
+#include "util.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -8,13 +10,14 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <time.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #ifdef __APPLE__
 #include <copyfile.h>
 #endif
 
-/* Write the whole buffer to fd, retrying short writes. Returns 0 on success. */
-static int write_all(int fd, const char *data, size_t len) {
+int write_all(int fd, const char *data, size_t len) {
     size_t off = 0;
     while (off < len) {
         ssize_t w = write(fd, data + off, len - off);
@@ -91,4 +94,82 @@ int atomic_write(const char *path, const char *data, size_t len) {
         return -1;
     }
     return 0;
+}
+
+char *note_real(const char *path) {
+    char at[PATH_MAX], out[2 * PATH_MAX];
+    if (follow_links(path, at) != 0) return NULL;
+    char *real = realpath(at, NULL);
+    if (real || errno != ENOENT) return real;
+    char *slash = strrchr(at, '/'), *name = slash ? slash + 1 : at;
+    snprintf(out, sizeof out, "%.*s", slash ? (int)(slash - at) + 1 : 1, slash ? at : ".");
+    if (!(real = realpath(out, NULL))) return NULL;
+    snprintf(out, sizeof out, "%s/%s", strcmp(real, "/") ? real : "", name);
+    free(real);
+    return strdup(out);
+}
+
+/* note_lock, which also creates a missing note, empty, when `made` is given: only one of
+ * two who do it at once can, and the other finds the file there. *made then says whether
+ * the file that is locked now is the one created here. */
+static int lock_note(const char *path, int wait, char **real, int *made) {
+    struct stat mine = {0};
+    *real = NULL;
+    for (int tries = 0;;) {
+        struct stat locked, now;
+        free(*real);
+        if (!(*real = note_real(path))) return -1;     /* again each time: a link may have moved */
+        int fd = open(*real, O_RDONLY | O_CLOEXEC);
+        if (fd < 0 && errno == ENOENT && made) {
+            fd = open(*real, O_RDONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+            if (fd < 0 && errno == EEXIST) continue;
+            if (fd >= 0) fstat(fd, &mine);
+        }
+        if (fd < 0) return -1;
+        if (flock(fd, wait ? LOCK_EX : LOCK_EX | LOCK_NB) != 0) {
+            int err = errno;
+            int none = err == ENOTSUP || err == EOPNOTSUPP || err == ENOLCK || err == EINVAL;
+            if (none && made) *made = fstat(fd, &locked) == 0 && mine.st_ino == locked.st_ino && mine.st_dev == locked.st_dev;
+            if (none) return fd;                       /* no locks on this disk */
+            close(fd);
+            if (err == EINTR) continue;
+            if (err != EWOULDBLOCK || ++tries > 40) { errno = err; return -1; }
+            nanosleep(&(struct timespec){ .tv_nsec = 50 * 1000000L }, NULL);
+            continue;
+        }
+        /* Saving swaps in a new file, so a lock on one that is no longer at the path is
+         * worth nothing and is taken again. */
+        if (fstat(fd, &locked) == 0 && stat(path, &now) == 0 &&
+            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) {
+            if (made) *made = mine.st_ino == locked.st_ino && mine.st_dev == locked.st_dev;
+            return fd;
+        }
+        close(fd);
+    }
+}
+
+int note_lock(const char *path, int wait, char **real) { return lock_note(path, wait, real, NULL); }
+
+int note_save(const char *path, const uint64_t *seen, const char *data, size_t len) {
+    char *real, *now = NULL;
+    size_t n = 0;
+    int made = 0, rc = -1, fd = lock_note(path, 0, &real, &made);
+    FILE *f = fd >= 0 ? fopen(real, "rb") : NULL;
+    if (f) { now = read_file(f, &n); fclose(f); }
+    if (now) {
+        int known = made ? n == 0 : seen && fingerprint(now, n) == *seen;
+        rc = known ? atomic_write(real, data, len) : 1;
+    }
+    int err = errno;
+    if (rc < 0 && made && now && n == 0) unlink(real);   /* ours, locked and still empty */
+    if (fd >= 0) close(fd);
+    free(now); free(real);
+    errno = err;
+    return rc;
+}
+
+uint64_t fingerprint(const char *s, size_t n) {
+    uint64_t h = 14695981039346656037u;
+    for (size_t i = 0; i < n; i++) h = (h ^ (unsigned char)s[i]) * 1099511628211u;
+    return h;
 }

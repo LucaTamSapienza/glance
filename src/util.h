@@ -52,6 +52,12 @@ int u8_encode(uint32_t cp, char *out);
  * allocation failure. */
 char *read_file(FILE *f, size_t *len);
 
+/* Milliseconds on a clock that only goes forward. */
+long long now_ms(void);
+
+/* The part of a path after its last slash. */
+const char *path_base(const char *path);
+
 /* Resolve `src` against directory `basedir`: an absolute path is copied as-is,
  * a relative one is joined onto basedir (or the cwd when basedir is NULL), and a
  * URL (http/https) yields NULL. Returns a malloc'd path the caller frees, or

@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <time.h>
 
 /* True if b is a UTF-8 continuation byte. */
 int u8_cont(unsigned char b) { return (b & 0xC0) == 0x80; }
@@ -249,6 +250,19 @@ char *read_file(FILE *f, size_t *len) {
     buf[n] = '\0';   /* n < cap here: the buffer grows whenever it fills */
     *len = n;
     return buf;
+}
+
+/* Milliseconds on the monotonic clock. */
+long long now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* The part of a path after its last slash. */
+const char *path_base(const char *path) {
+    const char *slash = strrchr(path, '/');
+    return slash ? slash + 1 : path;
 }
 
 /* Resolve a path against a base directory; see util.h. */

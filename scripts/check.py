@@ -23,7 +23,7 @@ MAX_LINES = 1000            # of one source file
 GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
 
 # Files over MAX_LINES, with the length they may not exceed.
-OVERSIZED = {"tui.c": 2321}
+OVERSIZED = {"tui.c": 2310}
 # Static functions without the comment the conventions ask for.
 UNCOMMENTED = {
     "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},

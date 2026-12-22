@@ -72,4 +72,10 @@ void vault_root(const char *path, char *out, size_t cap);
  * NULL if no file matches. */
 char *vault_find(const char *root, const char *name);
 
+/* The path of the note that link target `u`, found in `note`, names: owned, or NULL when
+ * there is none. A bare name is looked up across the vault. A path is taken from the
+ * note's folder, as written and then with %XX decoded; without ".md" it is a wikilink,
+ * which Obsidian writes from the vault's root, so it is tried from there too. */
+char *vault_link(const char *note, const char *u);
+
 #endif /* GLANCE_VAULT_H */

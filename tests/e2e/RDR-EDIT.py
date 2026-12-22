@@ -208,6 +208,80 @@ def random_keys(t, seed, mode, size):
         return same and ui.until(lambda u: "Ln %d, Col %d " % (model.y + 1, model.x + 1) in u.bar)
 
 
+def typed(ui, *steps):
+    """Send steps the way a hand does, not a paste: a pause after each."""
+    for step in steps:
+        ui.keys(step).taken()
+        ui.until(lambda u: True)                           # its frame is painted
+        ui.pump(0.04)
+
+
+def undo_in_editors(t):
+    good = True
+    for mode in "ie":
+        with edit(t, "note\n", mode) as ui:
+            typed(ui, *"one two ", "<bs>", "<bs>", "<enter>", "x")
+            seen = lambda *want: ui.until(lambda u: [r.partition("│")[0].rstrip() for r in u.lines[:2]] == list(want))
+            good = good and seen("one tw", "xnote")
+            for step, want in (("<c-z>", ("one tw", "note")), ("<c-z>", ("one twnote", "")), ("<c-z>", ("one two note", "")),
+                               ("<c-z>", ("one note", "")), ("<c-y>", ("one two note", "")), ("<c-z>", ("one note", ""))):
+                typed(ui, step)
+                good = good and seen(*want)
+            typed(ui, "Z")                                 # a new edit: nothing to redo any more
+            good = good and ui.keys("<c-y>").until(lambda u: "nothing to redo" in u.bar)
+            typed(ui, "<c-s>")
+            good = good and ui.saved("one Znote\n")
+    with edit(t, "note\n") as ui:
+        typed(ui, "<enter>", "<enter>", "<c-z>")
+        good = good and ui.until(lambda u: u.lines[1] == "note")
+        typed(ui, "<c-z>", "(", "<c-z>", "<c-y>", "x", "<c-s>")
+        good = good and ui.saved("(x)note\n")
+    with edit(t, "note\n") as ui:
+        typed(ui, "a ")
+        ui.paste("many words\non two lines ").until(lambda u: "on two lines note" in u.body)
+        typed(ui, "<c-z>", "<c-s>")
+        return good and ui.saved("a note\n")
+
+
+def undo_in_reader(t):
+    with edit(t, "first\n\nlast\n") as ui:
+        typed(ui, *"one two ", "<esc>")
+        ui.until(lambda u: "one two first" in u.body)
+        typed(ui, "G", "u")
+        once = ui.until(lambda u: "one first" in u.body and u.line_number() is None and "undone" in u.bar)
+        typed(ui, "u")
+        none = ui.until(lambda u: "as in the file" in u.bar and u.lines[0] == "first")
+        typed(ui, "u")
+        end = ui.until(lambda u: "nothing to undo" in u.bar)
+        typed(ui, "<c-r>")
+        again = ui.until(lambda u: "one first" in u.body)
+        typed(ui, "u", ":q<enter>")
+        return once and none and end and again and ui.quits() == 0 and ui.file() == "first\n\nlast\n"
+
+
+def undo_everything(t, seed):
+    """Random edits in bursts and one by one: all undone is the note as it was, all redone
+    what it became."""
+    rnd = random.Random(seed)
+    start = "# T\r\n\r\nsome text àè 漢字 [x](y)\r\nplain\n\nlast"
+    moves = ["<enter>", "<bs>", "<bs>", "<del>", "<left>", "<right>", "<up>", "<down>", "<c-a>", "<c-e>", "<tab>"]
+    with edit(t, start.encode()) as ui:
+        for _ in range(8):
+            ui.keys("".join(rnd.choice(moves) if rnd.random() < 0.6 else rnd.choice("ab (é漢") for _ in range(12)))
+            ui.pump(0.04)
+        ui.keys("<c-s>").until(lambda u: "written" in u.bar)
+        became = ui.file()
+        while "nothing to undo" not in ui.bar:
+            ui.keys("<c-z>" * 5).until(lambda u: "undo" in u.bar or "undone" in u.bar)
+        ui.keys("<c-s>")
+        back = ui.saved(start)
+        ui.until(lambda u: "written" in u.bar)
+        while "nothing to redo" not in ui.bar:
+            ui.keys("<c-y>" * 5).until(lambda u: "redo" in u.bar)
+        ui.keys("<c-s>")
+        return became != start and back and ui.saved(became)
+
+
 @scenario
 def run(t):
     t.check("RDR-EDIT-1", wrapping(t))
@@ -226,3 +300,6 @@ def run(t):
     t.check("RDR-EDIT-14", all(random_keys(t, *run) for run in
                                ((1, "i", (80, 24)), (2, "e", (100, 30)), (3, "i", (20, 5)), (4, "e", (13, 4)))))
     t.check("RDR-EDIT-15", paste_image(t))
+    t.check("RDR-EDIT-16", undo_in_editors(t))
+    t.check("RDR-EDIT-17", undo_in_reader(t))
+    t.check("RDR-EDIT-18", all(undo_everything(t, seed) for seed in range(4)))

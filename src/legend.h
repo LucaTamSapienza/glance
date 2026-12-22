@@ -20,6 +20,10 @@ typedef struct { const char *key; const char *action; } LegendRow;
 extern const LegendRow LEGEND_READER[];
 extern const int       LEGEND_READER_N;
 
+/* The lines of the help overlay, which lists the keys of every mode. */
+extern const char *const LEGEND_HELP[];
+extern const int         LEGEND_HELP_N;
+
 /* Columns left for the document: the full width, or width minus the panel when
  * the legend is open. Never negative. */
 int legend_content_cols(int total_cols, int open, int panel_w);

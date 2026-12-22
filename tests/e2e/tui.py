@@ -72,7 +72,7 @@ class Tui:
             self.s.read(0.01)
         if at_first_paint:
             at_first_paint(self)
-        elif not self.until(lambda u: "READER" in u.bar):
+        elif not self.until(lambda u: "READER" in u.bar or "r: restore" in u.bar):
             raise RuntimeError("glance painted no Reader:\n" + "\n".join(self.lines))
 
     def __enter__(self):

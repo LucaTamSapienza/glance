@@ -12,7 +12,7 @@ there. Python standard library only.
 Each STEP is sent, then the driver waits for the screen to go quiet:
   text            typed as is: j  /kiwi  ':w'
   <key>           <esc> <enter> <tab> <bs> <space> <up> <down> <left> <right>
-                  <pgup> <pgdn> <home> <end> <c-X> <a-X> (X also an arrow) <wheel-up> <wheel-down>
+                  <pgup> <pgdn> <del> <home> <end> <c-X> <a-X> (X also an arrow) <wheel-up> <wheel-down>
                   (keys and text mix in one step: '/kiwi<enter>')
   @screen         print the screen now (the final screen is always printed)
   @styles         print every span drawn on a background colour, with its columns
@@ -47,7 +47,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 KEYS = {"esc": "\x1b", "enter": "\r", "tab": "\t", "bs": "\x7f", "space": " ", "lt": "<",
         "up": "\x1b[A", "down": "\x1b[B", "right": "\x1b[C", "left": "\x1b[D",
-        "home": "\x1b[H", "end": "\x1b[F", "pgup": "\x1b[5~", "pgdn": "\x1b[6~",
+        "del": "\x1b[3~", "home": "\x1b[H", "end": "\x1b[F", "pgup": "\x1b[5~", "pgdn": "\x1b[6~",
         "wheel-up": "\x1b[<64;5;5M", "wheel-down": "\x1b[<65;5;5M"}
 # A step waits up to REACT seconds for the first output, then ends once QUIET
 # seconds pass without more, or at LIMIT.
@@ -317,7 +317,9 @@ class Session:
             stub.write_text('#!/bin/sh\nD="%s"\n%s\n' % (self.stubs, body))
             stub.chmod(0o755)
         self.before = self.snapshot()
+        self.state = opts.beside.state if getattr(opts, "beside", None) else scratch / "state"   # drafts
         self.env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+                        XDG_STATE_HOME=str(self.state),
                         PATH="%s:%s" % (bins, os.environ["PATH"]), TERM="xterm-256color",
                         COLORTERM="truecolor", LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8")
         for name in ("GLANCE_KEYBOARD", "TERM_PROGRAM", "TERM_PROGRAM_VERSION", "COLUMNS", "LINES"):

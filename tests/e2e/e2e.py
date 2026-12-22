@@ -69,6 +69,7 @@ class Scenario:
     def env(self):
         env = dict(os.environ)
         env.update(HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                   XDG_STATE_HOME=str(self.home / ".local/state"),
                    NO_COLOR="", TERM="xterm-256color")
         return env
 

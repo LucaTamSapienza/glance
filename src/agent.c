@@ -21,7 +21,6 @@
 #include <string.h>
 #include <dirent.h>
 #include <fcntl.h>
-#include <sys/file.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -851,20 +850,11 @@ static void note_close(Note *n) {
 
 /* Open `file` to change it: follow links to the real file, so that saving replaces the
  * note and not the link, and lock it, so that a second glance editing it waits and then
- * reads what this one wrote. Saving swaps in a new file, so a lock on one that is no
- * longer at the path is worth nothing and is taken again. Returns NULL when the note
- * is open, else why it cannot be changed. */
+ * reads what this one wrote. Returns NULL when the note is open, else why it cannot be
+ * changed. */
 static const char *note_open(const char *file, Note *n) {
-    *n = (Note){ .path = realpath(file, NULL), .fd = -1 };
-    while (n->path) {
-        struct stat locked, now;
-        n->fd = open(n->path, O_RDONLY);
-        if (n->fd < 0) break;
-        if (flock(n->fd, LOCK_EX) != 0 && errno != EINTR) break;   /* no locks on this disk */
-        if (fstat(n->fd, &locked) == 0 && stat(n->path, &now) == 0 &&
-            locked.st_ino == now.st_ino && locked.st_dev == now.st_dev) break;
-        close(n->fd);
-    }
+    *n = (Note){0};
+    n->fd = note_lock(file, 1, &n->path);
     if (n->fd >= 0) n->src = vault_read(NULL, n->path, &n->len);
     if (!n->src) return "cannot read file";
     return access(n->path, W_OK) == 0 ? NULL : "file is read-only";

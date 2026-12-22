@@ -24,7 +24,8 @@ src/
   preprocess.c   tolerant-Markdown fix-ups before parse (bold tighten, `---` under text stays a rule), never in code
   search.c       case-insensitive full-text search over a Doc
   toc.c          table of contents from the headings of a Doc
-  editor.c       rune-aware line-array text buffer
+  editor.c       rune-aware line-array text buffer and its history (undo, redo)
+  draft.c        unsaved text kept outside the vault until it is saved or thrown away
   completion.c   bracket auto-pairing (no backtick/fence pairing)
   fuzzy.c        subsequence fuzzy match + ranking (the Ctrl-P file switcher)
   legend.c       Reader key-sidebar layout (width split, aligned rows)
@@ -32,12 +33,12 @@ src/
   preview.c      launches the native preview (glance FILE --ui)
   preview_macos.m   its macOS window (WebKit)  ·  preview_linux.c   its Linux window (WebKitGTK)
   theme.c        color themes: built-in palettes, chrome derivation, config parser
-  user_config.c  load ~/.config/glance/config and pick the theme, outside the TUI
+  user_config.c  load ~/.config/glance/config, pick the theme, set the default one
   highlight.c    spec-driven per-language code highlighter (token classes)
   frontmatter.c  recognise the YAML block at the top of a note
   html_images.c  put an exported page's images inside it as data: URIs
   image_size.c   pixel dimensions from an image header (aspect-ratio sizing)
-  fs_save.c      atomic write (temp file + rename, preserve mode)
+  fs_save.c      the lock around a change of a note, and the atomic write (temp file + rename)
   fswatch.c      watch the open note: its folder, and on macOS (kqueue) the file too
   tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
@@ -120,5 +121,12 @@ testdata/        sample.md showcase + an example vault/
   (or `GLANCE_KEYBOARD=enhanced`) keeps the protocol active so Option/Cmd
   chords carry real modifier bits; teardown always pops it either way. Don't
   flip the default without testing exit in real terminals (iTerm2 especially).
+- **A note changes only under its lock.** `--edit` holds `note_lock` from reading the file
+  to replacing it; the TUI saves through `note_save`, which also refuses a file that is not
+  the version last seen (`App.seen`), that it cannot read, or that somebody else has just
+  created. Never write a note in another way.
+- **The editor's text is the truth in every mode.** `App.ed` lives as long as the note is
+  open; `App.src` is a copy of it for rendering. A new text enters through `editor_adopt`,
+  so that undo covers it, and `editor_dirty` is the only answer to "is it saved?".
 - **`atomic_write` is never called with an empty path** (stdin input has no
   path; the UI prevents saving in that case).

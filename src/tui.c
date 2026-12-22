@@ -6,6 +6,8 @@
 #include "tui.h"
 #include "render.h"
 #include "editor.h"
+#include "draft.h"
+#include "user_config.h"
 #include "search.h"
 #include "toc.h"
 #include "fs_save.h"
@@ -62,7 +64,7 @@ typedef struct {
     int    rows, cols;
     int    dark;
     int    mode;
-    Editor ed;
+    Editor ed;                   /* the text and its history, also while the Reader shows it */
     int    cmdmode;              /* vi command line (':') active */
     char   cmdbuf[64];
     int    cmdlen;
@@ -80,10 +82,13 @@ typedef struct {
     Watch  watch;                /* file watcher for the current file's dir */
     int    wfd;                  /* watcher kqueue fd, or -1 */
     Feed   feed;                 /* paces the terminal's input (see tty_feed.h) */
-    int    dirty;                /* unsaved changes since the last write */
+    uint64_t seen;               /* fingerprint of the file's bytes when last read or written */
+    Draft  found;                /* text an earlier session left unsaved: a question is open */
+    long   drafted;              /* ed.changes when the draft was last written, -1: there is none */
+    long long draft_due;         /* when the next one is, or 0 */
+    long long quiet_ms;          /* since when no key is waiting, or 0 */
     int    reload_pending;       /* a disk change awaits an [r]eload/[k]eep choice */
-    char  *pending_src;          /* the disk bytes of the conflict, kept after "keep yours"
-                                  * so the same version is not asked about twice */
+    char  *pending_src;          /* the disk bytes of the conflict */
     size_t pending_len;          /* length of pending_src */
     long long last_key_ms;       /* when the last key, or the conflict prompt, arrived */
     long long held_key;          /* last_key_ms when held was taken */
@@ -130,6 +135,9 @@ typedef struct {
 #define TOC_W 30                 /* list panel width */
 #define FUZZY_W 64               /* file-switcher palette width (clamped to cols) */
 
+/* Whether only glance has the text: it was edited, or its file is gone. */
+static int unsaved(App *a) { return editor_dirty(&a->ed) || a->deleted; }
+
 /* Rows available for content: every terminal row except the bottom status bar. */
 static int content_rows(App *a) { return a->rows - 1; }
 
@@ -143,13 +151,9 @@ static int content_cols(App *a) {
 #define SPIN_FRAME_MS  80     /* spin-down frame interval */
 #define SPIN_SETTLE_MS 320    /* how long the spinner keeps spinning after a scroll */
 #define ANSWER_PAUSE_MS 300   /* a conflict answer comes after this long without typing */
-
-/* Monotonic milliseconds, for the scroll spin-down timing. */
-static long long now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
+#define PASTE_GAP_MS    30    /* keys closer than this are a paste: undo takes it back whole */
+#define DRAFT_MS        1000  /* unsaved text is at most this much ahead of its draft */
+#define DRAFT_RETRY_MS  5000  /* when a draft could not be written */
 
 /* True if the event is Ctrl-<c> (c a lowercase letter). Terminals encode such a
  * chord in three ways and we accept all: the raw control code (Ctrl-V = 0x16),
@@ -165,7 +169,9 @@ static void open_graph(App *a);                           /* defined below */
 static void open_toc(App *a);                             /* defined below */
 static void resolve_reload_conflict(App *a, int reload);  /* defined below */
 static void ask_reload(App *a);                           /* defined below */
-static void load_theme_config(void);                      /* defined below */
+static void reload_file(App *a);                          /* defined below */
+static void offer_draft(App *a);                          /* defined below */
+static int keep_draft(App *a, int now);                   /* defined below */
 
 /* ---- terminal teardown (kitty keyboard protocol, see slice-2 fix) --------- */
 
@@ -227,10 +233,8 @@ static int kbd_enhanced(void) {
  * brief drain before the first frame swallows them; nobody types at a note that
  * is not on the screen yet, so no real key is lost. */
 static void drain_startup_responses(struct notcurses *nc) {
-    struct timespec deadline;
-    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0) return;
-    deadline.tv_nsec += 50L * 1000000L;            /* ~50ms from now */
-    if (deadline.tv_nsec >= 1000000000L) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000L; }
+    long long end = now_ms() + 50;
+    struct timespec deadline = { .tv_sec = end / 1000, .tv_nsec = end % 1000 * 1000000 };
     ncinput ni;
     for (;;) {
         uint32_t id = notcurses_get(nc, &deadline, &ni);
@@ -473,14 +477,15 @@ static void reader_bottom(App *a) {
         return;
     }
     char status[320];
+    const char *star = unsaved(a) ? " *" : "";
     if (a->hits.n > 0) {
         snprintf(status, sizeof status,
-                 " READER  %s  —  match %d/%d for \"%s\"   n/N next/prev   Esc clear",
-                 a->title, a->cur_hit + 1, a->hits.n, a->searchbuf);
+                 " READER  %s%s  —  match %d/%d for \"%s\"   n/N next/prev   Esc clear",
+                 a->title, star, a->cur_hit + 1, a->hits.n, a->searchbuf);
     } else {
         snprintf(status, sizeof status,
-                 " READER  %s  —  Ln %d/%d   i insert  e split  / search  t toc  T theme  ? keys  :q quit",
-                 a->title, a->rcur_line + 1, (int)a->doc->nline);
+                 " READER  %s%s  —  Ln %d/%d   i insert  e split  / search  t toc  T theme  ? keys  :q quit",
+                 a->title, star, a->rcur_line + 1, (int)a->doc->nline);
     }
     status_bar(a, status);
 }
@@ -519,12 +524,6 @@ static void draw_list(App *a, int w, const char *title, int n, int sel,
     ncplane_set_bg_default(p);
 }
 
-/* The base name of a path. */
-static const char *node_base(const char *rel) {
-    const char *s = strrchr(rel, '/');
-    return s ? s + 1 : rel;
-}
-
 /* Table of contents: headings indented by level. */
 static void toc_label(App *a, int i, char *buf, size_t cap) {
     snprintf(buf, cap, "%*s%s", (a->toc.v[i].level - 1) * 2 + 1, "", a->toc.v[i].title);
@@ -532,12 +531,12 @@ static void toc_label(App *a, int i, char *buf, size_t cap) {
 
 /* Backlinks: the file name of each note that links here. */
 static void backlink_label(App *a, int i, char *buf, size_t cap) {
-    snprintf(buf, cap, " %s", node_base(a->bl[i]));
+    snprintf(buf, cap, " %s", path_base(a->bl[i]));
 }
 
 /* File switcher: the file name, then its folder. */
 static void fuzzy_label(App *a, int i, char *buf, size_t cap) {
-    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = node_base(rel);
+    const char *rel = a->fuzzy_files.v[a->fuzzy_filt[i]], *base = path_base(rel);
     if (base == rel) snprintf(buf, cap, " %s", rel);
     else snprintf(buf, cap, " %s  (%.*s)", base, (int)(base - rel - 1), rel);
 }
@@ -635,7 +634,7 @@ static void draw_graph(App *a) {
         int y = top + i;
         if (y < 1 || y >= a->rows - 1) continue;
         char name[1024];
-        snprintf(name, sizeof name, "%s", node_base(a->graph.node[back[i]]));
+        snprintf(name, sizeof name, "%s", path_base(a->graph.node[back[i]]));
         clip_cols(name, centerx - 5 - leftx);          /* short of the arrow */
         graph_name(a, y, leftx, name, a->graph_sel == i);
         ncplane_set_styles(p, NCSTYLE_NONE);
@@ -650,14 +649,14 @@ static void draw_graph(App *a) {
         ncplane_set_styles(p, NCSTYLE_NONE);
         ncplane_set_fg_rgb8(p, 110, 110, 110); ncplane_set_bg_default(p);
         ncplane_putstr_yx(p, y, centerx + 14, "──→");
-        graph_name(a, y, rightx, node_base(a->graph.node[out[i]]), a->graph_sel == nb + i);
+        graph_name(a, y, rightx, path_base(a->graph.node[out[i]]), a->graph_sel == nb + i);
     }
     /* the focus node, boxed in the centre */
     ncplane_set_styles(p, NCSTYLE_BOLD);
     ncplane_set_fg_rgb8(p, 20, 20, 20);
     ncplane_set_bg_rgb8(p, 120, 200, 255);
     char box[64];
-    snprintf(box, sizeof box, " %s ", node_base(a->graph.node[a->graph_focus]));
+    snprintf(box, sizeof box, " %s ", path_base(a->graph.node[a->graph_focus]));
     ncplane_putstr_yx(p, midy, centerx, box);
 
     if (nb == 0 && no == 0) {
@@ -942,8 +941,8 @@ static void draw_editor(App *a) {
     char status[320];
     if (a->msg[0]) snprintf(status, sizeof status, " %s", a->msg);
     else snprintf(status, sizeof status,
-                  " INSERT  %s%s  —  Ln %d, Col %d   Esc reader   ^S save",
-                  a->title, e->dirty ? " *" : "",
+                  " INSERT  %s%s  —  Ln %d, Col %d   Esc reader   ^S save   ^Z undo",
+                  a->title, unsaved(a) ? " *" : "",
                   e->cy + 1, editor_cursor_col(e) + 1);
     status_bar(a, status);
 
@@ -1013,8 +1012,8 @@ static void draw_split(App *a) {
     char status[320];
     if (a->msg[0]) snprintf(status, sizeof status, " %s", a->msg);
     else snprintf(status, sizeof status,
-                  " SPLIT  %s%s  —  edit left, preview right   Esc reader   ^S save",
-                  a->title, e->dirty ? " *" : "");
+                  " SPLIT  %s%s  —  edit left, preview right   Esc reader   ^S save   ^Z undo",
+                  a->title, unsaved(a) ? " *" : "");
     status_bar(a, status);
 
     notcurses_cursor_enable(a->nc, vrow, vcol);
@@ -1074,9 +1073,8 @@ static void reflow(App *a) {
     doc_free(old);
 }
 
-/* Seed the editor from the current source, mapping the Reader cursor onto it. */
+/* Put the editor's cursor on the text the Reader's is on. */
 static void seed_editor(App *a) {
-    editor_init(&a->ed, a->src, a->srclen);
     int sl = doc_src_line(a->doc, a->rcur_line);
     if (sl < 0) sl = map_line(a->rcur_line, (int)a->doc->nline, (int)a->ed.n);
     if (sl >= (int)a->ed.n) sl = (int)a->ed.n - 1;
@@ -1085,6 +1083,8 @@ static void seed_editor(App *a) {
     ELine *L = &a->ed.lines[sl];
     a->ed.cx = (int)ed_col_to_byte(L->b ? L->b : "", L->len, a->rcur_col);
     a->ed.goal_col = -1;
+    if (a->found.file) a->msg[0] = '\0';    /* no answer: it is offered again next time */
+    draft_free(&a->found, 0);
 }
 
 /* Enter Insert mode (full-screen editor). */
@@ -1093,22 +1093,17 @@ static void enter_insert(App *a) { seed_editor(a); a->mode = MODE_INSERT; }
 /* Enter Split mode (editor + live preview). */
 static void enter_split(App *a) { seed_editor(a); a->mode = MODE_SPLIT; a->preview_top = 0; }
 
-/* Copy the editor's buffer back into the app source (editor stays alive). */
+/* Copy the editor's text into the app source. */
 static void sync_source(App *a) {
     size_t nlen; char *ns = editor_source(&a->ed, &nlen);
     if (ns) { free(a->src); a->src = ns; a->srclen = nlen; }
-    if (a->ed.dirty) a->dirty = 1;
 }
 
-/* Leave Insert/Split back to Reader: sync the buffer into the source, re-render,
- * and map the editor cursor back onto the rendered view. */
-static void leave_editor(App *a) {
+/* Show the editor's text in the Reader, with the cursor on the text the editor's is on. */
+static void show_edited(App *a) {
     int src_cy = a->ed.cy, src_n = (int)a->ed.n;
     int rcol = editor_cursor_col(&a->ed);
     sync_source(a);
-    editor_free(&a->ed);
-    if (a->preview) { doc_free(a->preview); a->preview = NULL; }
-    a->mode = MODE_READER;
     rerender(a);
     int rl = src_doc_line(a->doc, src_cy);
     a->rcur_line = (rl >= 0) ? rl : map_line(src_cy, src_n, (int)a->doc->nline);
@@ -1117,41 +1112,28 @@ static void leave_editor(App *a) {
     reader_clamp_cursor(a);
 }
 
+/* Leave Insert/Split back to the Reader. */
+static void leave_editor(App *a) {
+    if (a->preview) { doc_free(a->preview); a->preview = NULL; }
+    a->mode = MODE_READER;
+    show_edited(a);
+}
+
+/* Undo the last change, or redo it, in whatever mode shows the text. */
+static void undo(App *a, int redo) {
+    if (!(redo ? editor_redo(&a->ed) : editor_undo(&a->ed))) {
+        snprintf(a->msg, sizeof a->msg, "nothing to %s", redo ? "redo" : "undo");
+        return;
+    }
+    if (a->mode == MODE_READER) show_edited(a);
+    snprintf(a->msg, sizeof a->msg, "%s — %s", redo ? "redone" : "undone",
+             unsaved(a) ? "not saved" : "as in the file");
+    a->preview_old = 1;
+}
+
 /* Draw the help overlay: a centered list of key bindings. */
 static void draw_help(App *a) {
-    static const char *lines[] = {
-        "  glance — key bindings",
-        "",
-        "  Reader",
-        "    h j k l / arrows    move cursor",
-        "    g / G               top / bottom",
-        "    Ctrl-D / Ctrl-U     half page down / up",
-        "    PgDn / PgUp         page down / up",
-        "    i                   insert mode (edit)",
-        "    e                   split: editor + live preview",
-        "    t                   table of contents",
-        "    /                   search    (n / N next / prev)",
-        "    v / V               select chars / lines   (y yanks)",
-        "    Ctrl-S              save",
-        "    :w :wq :q :q!       write / quit",
-        "    ?                   toggle this help",
-        "",
-        "  Vault (linked notes)",
-        "    Enter               follow link / [[wikilink]] under cursor",
-        "    -  / Ctrl-O         back to the previous file",
-        "    b                   backlinks (files that link here)",
-        "    Ctrl-G              graph explorer (links in / out)",
-        "",
-        "  Insert / Split",
-        "    Esc                 back to reader",
-        "    Ctrl-S              save",
-        "    Ctrl-V              paste a clipboard image",
-        "    Alt/Ctrl + arrows   jump word left / right",
-        "    Cmd + arrows        line start / end  (also Ctrl-A / Ctrl-E)",
-        "",
-        "  press any key to close",
-    };
-    int n = (int)(sizeof lines / sizeof lines[0]);
+    int n = LEGEND_HELP_N;
     struct ncplane *p = a->plane;
     RGB bg = a->theme->panel_bg;
     RGB fg = a->theme->panel_fg;
@@ -1161,7 +1143,7 @@ static void draw_help(App *a) {
     ncplane_set_bg_rgb8(p, bg.r, bg.g, bg.b);
     for (int i = 0; i < n && top + i < a->rows; i++) {
         for (int x = 0; x < a->cols; x++) ncplane_putchar_yx(p, top + i, x, ' ');
-        ncplane_putstr_yx(p, top + i, 0, lines[i]);
+        ncplane_putstr_yx(p, top + i, 0, LEGEND_HELP[i]);
     }
     ncplane_set_fg_default(p);
     ncplane_set_bg_default(p);
@@ -1221,27 +1203,35 @@ static int try_insert_text(Editor *e, const ncinput *ni) {
     return 1;
 }
 
-/* Write the current source to disk atomically, updating the status message and
- * the dirty flag. Returns 0 on success. */
+/* Write the current source to disk, taking turns with every other glance: when the file is
+ * not what we last saw of it, what is new there is shown (or asked about) and nothing is
+ * written. Returns 0 on success. */
 static int save_file(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no file name — can't write (reading stdin)"); return -1; }
     if (a->reload_pending) return -1;       /* saving would drop the disk version unasked */
-    if (atomic_write(a->path, a->src, a->srclen) != 0) {
-        snprintf(a->msg, sizeof a->msg, "write failed: %s", strerror(errno));
-        return -1;
-    }
-    a->dirty = 0;
-    a->ed.dirty = 0;                /* or leaving the editor would mark the note unsaved again */
+    int rc = note_save(a->path, a->on_disk ? &a->seen : NULL, a->src, a->srclen);
+    if (rc < 0 && errno == EWOULDBLOCK)
+        snprintf(a->msg, sizeof a->msg, "not saved: another program holds the note, try again");
+    else if (rc < 0) snprintf(a->msg, sizeof a->msg, "write failed: %s", strerror(errno));
+    if (rc > 0) reload_file(a);
+    if (rc) return -1;
+    editor_saved(&a->ed, 1);
+    a->seen = fingerprint(a->src, a->srclen);
     a->on_disk = 1; a->deleted = 0;
-    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
     snprintf(a->msg, sizeof a->msg, "\"%s\" %zuB written", a->title, a->srclen);
     return 0;
+}
+
+/* Notice that the note's file is gone, also before the watcher says so. */
+static void look_for_file(App *a) {
+    if (a->path && a->on_disk && access(a->path, F_OK) != 0 && errno == ENOENT) a->deleted = 1;
 }
 
 /* Quit unless edits would be lost: 0 to quit, 1 to stay with a message. In
  * Insert/Split the latest edits are only in the editor buffer. */
 static int try_quit(App *a) {
-    if (!a->dirty && !a->deleted && !(a->mode != MODE_READER && a->ed.dirty)) return 0;
+    look_for_file(a);
+    if (!unsaved(a)) return 0;
     snprintf(a->msg, sizeof a->msg, "%s — %s:w to save or :q! to discard",
              a->deleted ? "file deleted on disk" : "unsaved changes",
              a->mode == MODE_READER ? "" : "Esc, then ");
@@ -1452,6 +1442,12 @@ static void rewatch(App *a) {
     a->wfd = watch_open(&a->watch, a->path);
 }
 
+/* The disk version we asked about is no longer in question. */
+static void drop_question(App *a) {
+    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
+    a->reload_pending = 0;
+}
+
 /* Load `path` into the app: swap in its content, re-render, reset the view, and
  * rewatch its directory. Returns 0 on success, -1 if it can't be read. */
 static int load_into(App *a, const char *path) {
@@ -1460,16 +1456,21 @@ static int load_into(App *a, const char *path) {
     size_t nlen; char *ns = read_file(f, &nlen);
     fclose(f);
     if (!ns) { snprintf(a->msg, sizeof a->msg, "can't read %s", path); return -1; }
-    free(a->pending_src); a->pending_src = NULL; a->pending_len = 0;
+    drop_question(a);
+    draft_drop();                           /* the note we leave is saved */
+    a->drafted = -1; a->draft_due = 0;
     a->on_disk = 1; a->deleted = 0;
     free(a->src); a->src = ns; a->srclen = nlen;
     free(a->path); a->path = strdup(path);
     set_title(a, a->path);
-    a->dirty = 0;
+    a->seen = fingerprint(ns, nlen);
+    editor_free(&a->ed);
+    editor_init(&a->ed, ns, nlen);
     clear_search(a);
     a->rcur_line = a->rcur_col = a->rcur_goal = a->top = 0;
     rewatch(a);
     rerender(a);
+    offer_draft(a);
     return 0;
 }
 
@@ -1493,50 +1494,15 @@ static void navigate_to(App *a, const char *full) {
         a->back[a->nback].path = cur; a->back[a->nback].top = top;
         a->back[a->nback].line = line; a->back[a->nback++].col = col;
     }
-    snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
-}
-
-/* The path of the note that link target `u` names, owned, or NULL when there is none. A
- * bare name is looked up across the vault. A path is taken from the current note's
- * folder, as written and then with %XX decoded; without ".md" it is a wikilink, which
- * Obsidian writes from the vault's root, so it is tried from there too. */
-static char *link_path(App *a, const char *u) {
-    size_t n = strcspn(u, "#");                 /* note.md#heading addresses the note */
-    char name[4096], dir[4096], root[4096];
-    if (n == 0 || n + 4 > sizeof name) return NULL;
-    vault_root(a->path, root, sizeof root);
-    for (int decode = 0; decode < 2; decode++) {
-        size_t k = 0;
-        for (size_t i = 0; i < n; i++) {
-            unsigned hex;
-            if (decode && u[i] == '%' && i + 2 < n && isxdigit((unsigned char)u[i + 1]) &&
-                isxdigit((unsigned char)u[i + 2]) && sscanf(u + i + 1, "%2x", &hex) == 1 && hex) {
-                name[k++] = (char)hex; i += 2;
-            } else name[k++] = u[i];
-        }
-        name[k] = '\0';
-        int is_md = k > 3 && strcasecmp(name + k - 3, ".md") == 0;
-        char *full = NULL;
-        if (!is_md && !strchr(name, '/')) full = vault_find(root, name);
-        else {
-            if (!is_md) strcpy(name + k, ".md");
-            const char *from[] = { doc_dir(a, dir, sizeof dir), is_md ? NULL : root };
-            for (int i = 0; i < 2 && from[i] && !full; i++) {
-                full = path_resolve(from[i], name);
-                if (full && access(full, F_OK) != 0) { free(full); full = NULL; }
-            }
-        }
-        if (full || !memchr(u, '%', n)) return full;
-    }
-    return NULL;
+    if (!a->found.file) snprintf(a->msg, sizeof a->msg, "→ %s", a->title);
 }
 
 /* Follow a link: external URLs open in the browser, anything else is a note. */
 static void open_link_target(App *a, const char *u) {
     if (is_external(u)) { snprintf(a->msg, sizeof a->msg, open_url(u) == 0 ? "opening %s" : "can't open %s", u); return; }
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "can't follow links from stdin"); return; }
-    if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
-    char *full = link_path(a, u);
+    if (unsaved(a)) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
+    char *full = vault_link(a->path, u);
     if (full) navigate_to(a, full);
     else snprintf(a->msg, sizeof a->msg, "dead link, no such note: %s", u);
     free(full);
@@ -1546,13 +1512,13 @@ static void open_link_target(App *a, const char *u) {
  * dropped, so the next press goes further back. */
 static void go_back(App *a) {
     if (a->nback == 0) { snprintf(a->msg, sizeof a->msg, "no file to go back to"); return; }
-    if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return; }
+    if (unsaved(a)) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return; }
     int i = --a->nback;
     if (load_into(a, a->back[i].path) == 0) {
         a->rcur_line = a->back[i].line; a->rcur_col = a->rcur_goal = a->back[i].col;
         a->top = a->back[i].top;
         reader_clamp_cursor(a);
-        snprintf(a->msg, sizeof a->msg, "← %s", a->title);
+        if (!a->found.file) snprintf(a->msg, sizeof a->msg, "← %s", a->title);
     }
     free(a->back[i].path);
 }
@@ -1612,7 +1578,7 @@ static int handle_graph(App *a, uint32_t id, const ncinput *ni) {
         char full[8192];
         snprintf(full, sizeof full, "%s/%s", a->graph_root, a->graph.node[node]);
         a->graphmode = 0;
-        if (!a->dirty) navigate_to(a, full);
+        if (!unsaved(a)) navigate_to(a, full);
         else snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first");
     } else if (total && id == ' ') {                 /* re-centre on the selection */
         a->graph_focus = a->graph_sel < nb ? back[a->graph_sel] : out[a->graph_sel - nb];
@@ -1630,8 +1596,8 @@ static int handle_backlinks(App *a, uint32_t id, const ncinput *ni) {
     else if (id == 'k' || id == NCKEY_UP)   { if (a->bl_sel > 0) a->bl_sel--; }
     else if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
         a->blmode = 0;
-        if (a->nbl && !a->dirty) navigate_to(a, a->bl[a->bl_sel]);
-        else if (a->dirty) snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first");
+        if (a->nbl && !unsaved(a)) navigate_to(a, a->bl[a->bl_sel]);
+        else if (unsaved(a)) snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first");
     } else if (id == 'b' || id == NCKEY_ESC || id == 'q' ||
                (ctrl_is(id, ni, 'c'))) {
         a->blmode = 0;
@@ -1672,7 +1638,7 @@ static int handle_fuzzy(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
         a->fuzzymode = 0;
         if (a->fuzzy_nfilt <= 0) return 1;
-        if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return 1; }
+        if (unsaved(a)) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w first"); return 1; }
         char full[8192];
         snprintf(full, sizeof full, "%s/%s", a->fuzzy_root, a->fuzzy_files.v[a->fuzzy_filt[a->fuzzy_sel]]);
         navigate_to(a, full);
@@ -1691,33 +1657,6 @@ static void toggle_legend(App *a) {
     reflow(a);
 }
 
-/* Persist `name` as the default theme in ~/.config/glance/config, preserving the
- * rest of the file. Best-effort: returns 0 on success, -1 on failure. */
-static int save_default_theme(const char *name) {
-    const char *home = getenv("HOME");
-    if (!home) return -1;
-    char base[3072], dir[4096], path[4096];
-    snprintf(base, sizeof base, "%s/.config", home);
-    snprintf(dir, sizeof dir, "%s/glance", base);
-    snprintf(path, sizeof path, "%s/config", dir);
-    mkdir(base, 0755); mkdir(dir, 0755);   /* ignore EEXIST */
-
-    char *existing = NULL; size_t elen = 0;
-    FILE *f = fopen(path, "rb");
-    if (!f && errno != ENOENT) return -1;    /* there, but unreadable: do not replace it */
-    if (f) {
-        existing = read_file(f, &elen);
-        fclose(f);
-        if (!existing) return -1;
-    }
-    size_t cap = elen + 256;
-    char *out = malloc(cap);
-    int n = out ? theme_config_set_default(existing ? existing : "", name, out, cap) : -1;
-    int rc = n < 0 ? -1 : atomic_write(path, out, (size_t)n);
-    free(existing); free(out);
-    return rc;
-}
-
 /* Open the theme picker, remembering the current theme so Esc can revert. */
 static void open_themepick(App *a) {
     a->theme_saved = a->theme;
@@ -1734,7 +1673,7 @@ static int handle_themepick(App *a, uint32_t id, const ncinput *ni) {
     else if (id == 'G' || id == NCKEY_END)  a->theme_sel = n - 1;
     else if (id == NCKEY_ENTER || id == '\r' || id == '\n') {
         a->themepick = 0;
-        int ok = save_default_theme(a->theme->name) == 0;
+        int ok = user_config_set_theme(a->theme->name) == 0;
         snprintf(a->msg, sizeof a->msg, "theme: %s%s", a->theme->name,
                  ok ? " (saved as default)" : " (could not save default)");
         return 1;
@@ -1767,6 +1706,8 @@ static int handle_reader(App *a, uint32_t id, const ncinput *ni) {
     }
     else if (id == 'T')                          open_themepick(a);
     else if (ctrl_is(id, ni, 's'))    save_file(a);
+    else if ((id == 'u' && !ncinput_ctrl_p(ni)) || ctrl_is(id, ni, 'z'))               undo(a, 0);
+    else if (ctrl_is(id, ni, 'r') || ctrl_is(id, ni, 'y'))    undo(a, 1);
     else if (id == 'n' && a->hits.n)             focus_hit(a, a->cur_hit + 1);
     else if (id == 'N' && a->hits.n)             focus_hit(a, a->cur_hit - 1);
     else if (id == NCKEY_ESC)                    { if (a->legend) toggle_legend(a); else clear_search(a); }
@@ -1825,7 +1766,7 @@ static void insert_with_pairing(Editor *e, uint32_t id, const ncinput *ni) {
     if (pair_should_skip(cp, next)) { editor_right(e); return; }
     if (!try_insert_text(e, ni)) return;
     char close = pair_closer(cp);
-    if (close) { editor_insert(e, &close, 1); editor_left(e); }
+    if (close) editor_insert_after(e, close);
 }
 
 /* Fast cursor motion from modifier chords, mapping the several encodings macOS
@@ -1902,7 +1843,6 @@ static void paste_image(App *a) {
         char ref[420];
         int rn = snprintf(ref, sizeof ref, "![](%s)", rel);
         editor_insert(&a->ed, ref, (size_t)rn);
-        a->ed.dirty = a->dirty = 1;
         snprintf(a->msg, sizeof a->msg, "pasted image -> %s", rel);
     } else {
         snprintf(a->msg, sizeof a->msg, "no image in clipboard");
@@ -1914,6 +1854,7 @@ static int handle_insert(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) leave_editor(a);
     else if (ctrl_is(id, ni, 's')) { sync_source(a); save_file(a); }
     else if (ctrl_is(id, ni, 'v')) paste_image(a);
+    else if (ctrl_is(id, ni, 'z') || ctrl_is(id, ni, 'y')) undo(a, ctrl_is(id, ni, 'y'));
     else if (id == NCKEY_SCROLL_UP)   editor_up(&a->ed);     /* trackpad/wheel: the */
     else if (id == NCKEY_SCROLL_DOWN) editor_down(&a->ed);   /* viewport follows the cursor */
     else apply_edit_key(&a->ed, id, ni);
@@ -1926,6 +1867,7 @@ static int handle_split(App *a, uint32_t id, const ncinput *ni) {
     if (id == NCKEY_ESC) leave_editor(a);
     else if (ctrl_is(id, ni, 's')) { sync_source(a); save_file(a); }
     else if (ctrl_is(id, ni, 'v')) { paste_image(a); a->preview_old = 1; }
+    else if (ctrl_is(id, ni, 'z') || ctrl_is(id, ni, 'y')) undo(a, ctrl_is(id, ni, 'y'));
     else if (id == NCKEY_SCROLL_UP)   editor_up(&a->ed);     /* trackpad/wheel: pure motion, */
     else if (id == NCKEY_SCROLL_DOWN) editor_down(&a->ed);   /* no preview re-render needed */
     else { apply_edit_key(&a->ed, id, ni); a->preview_old = 1; }
@@ -1934,7 +1876,7 @@ static int handle_split(App *a, uint32_t id, const ncinput *ni) {
 
 /* Diagnostic loop printing each key's raw fields; see tui.h. */
 int tui_keyprobe(void) {
-    load_theme_config();           /* the keyboard= config key decides the mode */
+    user_config_load();           /* the keyboard= config key decides the mode */
     int enh = kbd_enhanced();
     if (!enh) term_kbd_reset();
     notcurses_options opts;
@@ -1998,24 +1940,71 @@ int tui_keyprobe(void) {
     return 0;
 }
 
+/* Whether a prompt, a panel or a selection takes the keys. */
+static int panel_open(App *a) {
+    return a->cmdmode || a->searchmode || a->themepick || a->tocmode || a->blmode ||
+           a->fuzzymode || a->graphmode || a->visualmode;
+}
+
+/* Put the question about a draft in the status bar. */
+static void ask_draft(App *a) {
+    char when[32];
+    struct stat st;
+    strftime(when, sizeof when, "%d %b %H:%M", localtime(&a->found.when));
+    snprintf(a->msg, sizeof a->msg, "unsaved text from %s%s — r: restore   d: discard   Esc: later", when,
+             stat(a->path, &st) == 0 && st.st_mtime > a->found.when ? " (the note changed since)" : "");
+}
+
+/* Look for text that an earlier session left unsaved, and ask what to do with it. */
+static void offer_draft(App *a) {
+    draft_free(&a->found, 0);
+    if (!a->path || !draft_find(a->path, a->src, a->srclen, &a->found)) return;
+    a->last_key_ms = now_ms();               /* a key already on its way is not an answer */
+    ask_draft(a);
+}
+
+/* Bring the draft back as a change that is not saved yet and undo takes back, or throw it
+ * away, which leaves it to redo: a terminal may report Alt-D as a plain d. Its file goes
+ * only once this session keeps the text itself, or has dropped it. */
+static void answer_draft(App *a, int restore) {
+    if (a->found.len == a->srclen && memcmp(a->found.text, a->src, a->srclen) == 0) {
+        draft_free(&a->found, 1);
+        snprintf(a->msg, sizeof a->msg, "the note already says what the draft said");
+        return;
+    }
+    int kept = editor_adopt(&a->ed, a->found.text, a->found.len, 0) && editor_undo(&a->ed) &&
+               (!restore || (editor_redo(&a->ed) && keep_draft(a, 1) == 0));
+    show_edited(a);
+    draft_free(&a->found, kept);
+    snprintf(a->msg, sizeof a->msg, !kept ? "that did not work: the draft is kept for the next time"
+             : restore ? "restored, not saved yet — u: undo   :w to save" : "draft discarded — Ctrl-R brings it back");
+}
+
 /* Handle one input event; returns 0 to quit, 1 to keep running. */
 static int dispatch_key(App *a, uint32_t id, ncinput *ni) {
     if (ni->evtype == NCTYPE_RELEASE) return 1;
     a->msg[0] = '\0';                            /* clear the transient message */
     long long now = now_ms(), pause = now - a->last_key_ms;
     a->last_key_ms = now;
+    int plain = !ncinput_ctrl_p(ni) && !ncinput_alt_p(ni) && !ncinput_meta_p(ni) && !ncinput_super_p(ni);
+    a->ed.burst = !a->quiet_ms || now - a->quiet_ms < PASTE_GAP_MS;
+    a->quiet_ms = 0;
+    if (a->found.file && !a->reload_pending) {
+        if (id == NCKEY_ESC) { draft_free(&a->found, 0); return 1; }
+        if (plain && pause >= ANSWER_PAUSE_MS && !panel_open(a) && (id == 'r' || id == 'd')) { answer_draft(a, id == 'r'); return 1; }
+        ask_draft(a);
+    }
     if (a->reload_pending) {
         /* Only r, k and Esc answer, and only after a pause: in the middle of a word they
          * are the word. Any other key does its job and leaves the question open. */
         int keep = id == 'k' || id == 'K' || id == NCKEY_ESC;
-        if (pause >= ANSWER_PAUSE_MS && (keep || id == 'r' || id == 'R')) { resolve_reload_conflict(a, !keep); return 1; }
+        if (plain && pause >= ANSWER_PAUSE_MS && (keep || id == 'r' || id == 'R')) { resolve_reload_conflict(a, !keep); return 1; }
         ask_reload(a);
     }
     if (a->helpmode) { a->helpmode = 0; return 1; }   /* any key closes help */
     if (id == NCKEY_RESIZE) { handle_resize(a); return 1; }  /* if notcurses still emits it */
     if (ctrl_is(id, ni, 'c')) {                  /* leaves a prompt or panel first, then glance */
-        if (!(a->cmdmode || a->searchmode || a->themepick || a->tocmode || a->blmode ||
-              a->fuzzymode || a->graphmode || a->visualmode)) return try_quit(a);
+        if (!panel_open(a)) return try_quit(a);
         id = NCKEY_ESC;
     }
     if (a->cmdmode)    return handle_command(a, id, ni);
@@ -2031,23 +2020,6 @@ static int dispatch_key(App *a, uint32_t id, ncinput *ni) {
     return handle_insert(a, id, ni);
 }
 
-/* Re-init the editor buffer from the (just-replaced) source, keeping the cursor
- * where it was, clamped into the new text. Used when a clean editor-mode buffer
- * adopts an external change. */
-static void editor_reseed_clamped(App *a) {
-    int cy = a->ed.cy, cx = a->ed.cx;
-    editor_free(&a->ed);
-    editor_init(&a->ed, a->src, a->srclen);
-    if (cy >= (int)a->ed.n) cy = (int)a->ed.n - 1;
-    if (cy < 0) cy = 0;
-    a->ed.cy = cy;
-    ELine *L = &a->ed.lines[cy];
-    if (cx > (int)L->len) cx = (int)L->len;
-    a->ed.cx = cx;
-    a->ed.goal_col = -1;
-    a->ed.dirty = 0;                 /* the buffer now matches disk */
-}
-
 /* A program may write a note in steps, and a step can be too short to hold the place we
  * were at. Until the next key, every reload aims at the place before the first one. */
 static void hold_place(App *a, int *line, int *off) {
@@ -2056,23 +2028,24 @@ static void hold_place(App *a, int *line, int *off) {
     *line = a->held[0]; *off = a->held[1];
 }
 
-/* Adopt the current a->src everywhere the active mode displays it. */
+/* Adopt the current a->src, which the file holds, everywhere. It is one step for undo,
+ * also when a program writes it in several. */
 static void apply_reloaded_source(App *a) {
-    if (a->mode == MODE_INSERT || a->mode == MODE_SPLIT) {
-        hold_place(a, &a->ed.cy, &a->ed.cx);
-        editor_reseed_clamped(a);
-        a->preview_old = 1;
-    } else {
-        hold_place(a, &a->rcur_line, &a->top);
-        rerender(a);
-    }
-    a->dirty = 0;
-    snprintf(a->msg, sizeof a->msg, "reloaded from disk");
+    int again = a->held_key == a->last_key_ms, lost = editor_dirty(&a->ed), reader = a->mode == MODE_READER;
+    if (reader) hold_place(a, &a->rcur_line, &a->top);
+    else hold_place(a, &a->ed.cy, &a->ed.cx);
+    int ok = editor_adopt(&a->ed, a->src, a->srclen, again);
+    editor_saved(&a->ed, ok);
+    if (!ok) sync_source(a);                /* out of memory: we still have the old text */
+    if (reader) rerender(a);
+    a->preview_old = 1;
+    if (!ok) snprintf(a->msg, sizeof a->msg, "out of memory: this is not what is on disk");
+    else snprintf(a->msg, sizeof a->msg, "reloaded from disk%s", lost ? " — undo brings your text back" : "");
 }
 
 /* Put the conflict question in the status bar. */
 static void ask_reload(App *a) {
-    snprintf(a->msg, sizeof a->msg, "file changed on disk — r: reload (lose your edits)   k: keep yours");
+    snprintf(a->msg, sizeof a->msg, "file changed on disk — r: reload   k: keep yours");
 }
 
 /* Resolve an open reload conflict: 'r' adopts the disk version, 'k' keeps the local
@@ -2096,74 +2069,77 @@ static void resolve_reload_conflict(App *a, int reload) {
  * content (e.g. our own save) is ignored. */
 static void reload_file(App *a) {
     if (!a->path) return;
-    FILE *f = fopen(a->path, "rb");
-    if (!f) {
+    size_t nlen; char *ns = vault_read(NULL, a->path, &nlen);
+    if (!ns) {                              /* gone; or a folder there now, or an I/O error */
         if (errno == ENOENT && a->on_disk && !a->deleted) {
             a->deleted = 1;
             snprintf(a->msg, sizeof a->msg, "file deleted on disk — :w writes it back");
         }
         return;
     }
-    size_t nlen; char *ns = read_file(f, &nlen);
-    fclose(f);
-    if (!ns) return;                        /* a folder there now, or an I/O error */
+    uint64_t now = fingerprint(ns, nlen);
+    if (a->on_disk && !a->deleted && now == a->seen) {      /* nothing new: our own save, */
+        free(ns);
+        if (a->drafted != -1) a->drafted = -2;                 /* or a link that moved: the draft follows */
+        return;
+    }
+    a->seen = now;
     if (a->deleted) a->msg[0] = '\0';        /* it is back */
+    int only = unsaved(a);                   /* what we have is nowhere else, also after a delete */
     a->on_disk = 1; a->deleted = 0;
+    if (a->mode != MODE_READER) sync_source(a);   /* compare with what is typed, not with the last page */
     int differs = !(nlen == a->srclen && memcmp(ns, a->src, nlen) == 0);
-    /* In Insert/Split the live edits live in the editor buffer; a->dirty is only
-     * synced on leave/save, so fold in ed.dirty or a clean-looking reload would
-     * clobber an in-progress edit instead of prompting. */
-    int dirty = a->dirty ||
-                ((a->mode == MODE_INSERT || a->mode == MODE_SPLIT) && a->ed.dirty);
-    switch (watch_reload_action(differs, dirty)) {
+    switch (watch_reload_action(differs, only)) {
         case RELOAD_NONE:
             free(ns);
-            if (a->reload_pending) { a->reload_pending = 0; a->msg[0] = '\0'; }
+            if (a->reload_pending) a->msg[0] = '\0';
+            drop_question(a);
+            editor_saved(&a->ed, 1);
             return;
         case RELOAD_CONFLICT:
-            if (a->pending_src && nlen == a->pending_len && memcmp(ns, a->pending_src, nlen) == 0) {
-                free(ns);                   /* already asked about this very version */
-                return;
-            }
             free(a->pending_src);
             a->pending_src = ns; a->pending_len = nlen;
             a->reload_pending = 1;
+            editor_saved(&a->ed, 0);        /* no undo leads to what the file holds */
             a->last_key_ms = now_ms();      /* a key already on its way is not an answer */
             ask_reload(a);
             return;
         case RELOAD_APPLY:
+            drop_question(a);
             free(a->src); a->src = ns; a->srclen = nlen;
             apply_reloaded_source(a);
             return;
     }
 }
 
-/* Load ~/.config/glance/config (if present) into the theme registry. */
-static void load_theme_config(void) {
-    const char *home = getenv("HOME");
-    if (!home) return;
-    char path[4096];
-    snprintf(path, sizeof path, "%s/.config/glance/config", home);
-    FILE *f = fopen(path, "rb");
-    if (!f) return;
-    size_t n; char *buf = read_file(f, &n);
-    fclose(f);
-    if (buf) { theme_load_config(buf); free(buf); }
-}
-
-/* Resolve the active theme: an explicit name (CLI / config default) or "auto"
- * (terminal-detected polarity). Unknown names fall back to auto. */
-static const Theme *resolve_theme(const char *want, int detected_dark) {
-    if (!want || !*want || !strcmp(want, "auto")) return theme_auto(detected_dark);
-    const Theme *t = theme_by_name(want);
-    return t ? t : theme_auto(detected_dark);
+/* Keep a draft of text that is not saved, at most DRAFT_MS behind it (none, with `now`),
+ * and drop it when nothing is unsaved. Returns the milliseconds until the next one is due,
+ * 0 when there is nothing to do, -1 when it could not be written. */
+static int keep_draft(App *a, int now) {
+    if (!a->path) return 0;
+    if (!unsaved(a)) {
+        if (a->drafted != -1) draft_drop();
+        a->drafted = -1; a->draft_due = 0;
+        return 0;
+    }
+    if (!now && a->ed.changes == a->drafted) return 0;
+    long long t = now_ms();
+    if (!a->draft_due) a->draft_due = t + DRAFT_MS;
+    if (!now && t < a->draft_due) return (int)(a->draft_due - t);
+    size_t n; char *text = editor_source(&a->ed, &n);
+    int bad = !text || draft_keep(a->path, text, n) != 0;
+    if (bad) snprintf(a->msg, sizeof a->msg, "can't keep a draft of your unsaved text: %s", strerror(errno));
+    free(text);
+    if (!bad) a->drafted = a->ed.changes;
+    a->draft_due = bad ? t + DRAFT_RETRY_MS : 0;
+    return -bad;
 }
 
 /* Bring up notcurses, then loop: wait for terminal input or a file change,
  * dispatch, redraw. See tui.h. Owns a mutable copy of the source. */
 int tui_run(const char *src, unsigned long len, const char *path, const char *title,
             const char *theme_name) {
-    load_theme_config();           /* needed first: the keyboard= key picks the mode */
+    user_config_load();           /* needed first: the keyboard= key picks the mode */
     int enh = kbd_enhanced();
 
     notcurses_options opts;
@@ -2181,6 +2157,9 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     a.src = malloc(len + 1);
     if (!a.src) { free(a.path); return 1; }
     memcpy(a.src, src, len); a.src[len] = '\0'; a.srclen = len;
+    a.seen = fingerprint(a.src, len);
+    a.drafted = -1;
+    editor_init(&a.ed, a.src, len);
 
     if (!isatty(STDIN_FILENO)) {   /* a file was named and stdin is a pipe: read the keys elsewhere */
         const char *dev = ttyname(STDOUT_FILENO);      /* macOS cannot poll /dev/tty itself */
@@ -2200,7 +2179,7 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     a.plane = notcurses_stdplane(a.nc);
     a.dark = detect_dark(a.nc);   /* terminal background polarity */
     /* CLI flag wins, else the config default, else "auto" (detected polarity). */
-    a.theme = resolve_theme(theme_name ? theme_name : theme_default_name(), a.dark);
+    a.theme = user_theme(theme_name, a.dark);
     a.dark = a.theme->dark;       /* keep dark in sync for any niche colour */
     a.pixel = notcurses_check_pixel_support(a.nc) != NCPIXEL_NONE;   /* crisp images? */
     /* Trackpad/wheel scrolling: button events carry NCKEY_SCROLL_UP/DOWN. Mice
@@ -2234,10 +2213,11 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
 
     if (rerender(&a) != 0) { shutdown_tui(); feed_close(&a.feed); free(a.src); return 1; }
     drain_startup_responses(a.nc);   /* before the first frame: once it shows, keys count */
+    offer_draft(&a);
     redraw(&a);
     feed_throttle(&a.feed);
 
-    int running = 1, stale = 0;              /* stale: the screen lags behind the state */
+    int running = 1, gone = 0, stale = 0;              /* stale: the screen lags behind the state */
     int reload = 1;                          /* look: the note may have changed since main read it */
     long long drawn = now_ms();
     ncinput ni; uint32_t id;
@@ -2245,7 +2225,8 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
         /* In this order: feed_pump may only follow "all read", then "queue empty". */
         int taken = feed_taken(&a.feed);
         while (running && (id = notcurses_get_nblock(a.nc, &ni)) != 0 && id != (uint32_t)-1) {
-            running = id != NCKEY_EOF && dispatch_key(&a, id, &ni);   /* EOF repeats for ever */
+            gone = id == NCKEY_EOF;                                    /* it repeats for ever */
+            running = !gone && dispatch_key(&a, id, &ni);
             stale = 1;
         }
         if (!running || g_hangup) break;
@@ -2271,10 +2252,14 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
         int timeout = -1;
         long long rem = a.spin_until_ms - now_ms();
         if (rem > 0) timeout = rem < SPIN_FRAME_MS ? (int)rem : SPIN_FRAME_MS;
+        int due = keep_draft(&a, 0);
+        if (due < 0) stale = 1;
+        if (due > 0 && (timeout < 0 || due < timeout)) timeout = due;
         if (stale || reload || !taken) timeout = 1;
+        else if (!a.quiet_ms) a.quiet_ms = now_ms();
         int pr = poll(fds, NFDS, timeout);
         if (pr < 0) { if (errno == EINTR) continue; break; }
-        if (pr == 0 && !stale && !reload && taken) {        /* spin-down tick: advance and redraw */
+        if (pr == 0 && rem > 0 && !stale && !reload && taken) {        /* spin-down tick: advance and redraw */
             a.spin_frame++;
             stale = 1;
         }
@@ -2289,6 +2274,9 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
             reload = 1;                          /* once the keys typed meanwhile are in */
         }
     }
+    look_for_file(&a);
+    if (running || gone) keep_draft(&a, 1);      /* the terminal went away: the text stays */
+    else draft_drop();                           /* the person chose to leave */
     watch_close(&a.watch);
     /* Stop the handler before closing the pipe so it can't write to a reused fd. */
     signal(SIGWINCH, SIG_IGN);
@@ -2301,7 +2289,8 @@ int tui_run(const char *src, unsigned long len, const char *path, const char *ti
     ncinput drain; uint32_t d;
     while ((d = notcurses_get_nblock(a.nc, &drain)) != 0 && d != (uint32_t)-1) { }
 
-    if (a.mode == MODE_INSERT || a.mode == MODE_SPLIT) editor_free(&a.ed);
+    editor_free(&a.ed);
+    draft_free(&a.found, 0);
     free(a.pending_src);
     if (a.preview) doc_free(a.preview);
     hits_free(&a.hits);
