@@ -43,3 +43,8 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-54  A section in a quote or a list item takes the lines up to the end of what holds it, a closing fence or rule included, also when its title is a picture. ("It must be that thing and nothing else")
 - AGT-READS-55  The section receipt counts the text it returns against the whole file, and a table costs what it costs in the file. ("the answer costs more than reading the file")
 - AGT-READS-56  A NUL, an escape or another control character comes back as itself, escaped in the JSON, and never reaches the terminal raw. ("JSON my agent can use without cleaning it")
+- AGT-READS-30  On an 800-note vault, and a note with 800 headings and links, a list no `--limit` was given for (`--graph`, `--neighbors`, `--backlinks`, `--since`, `--links`, `--outline`) stays within about 4,000 tokens and says how many entries there are (`total`) and how many it shows (`shown`). ("look at how much comes back")
+- AGT-READS-31  `--limit N` shows the first N entries of the whole list and `--limit 0` all of them; an answer that is whole carries neither `total` nor `shown`.
+- AGT-READS-32  `--graph` lists two linked notes once however many links join them, puts the most connected notes first, and when cut shows no edge to a note it does not list. ("nothing else")
+- AGT-READS-33  What comes first is what matters most: the nearest notes of `--neighbors`, then the most connected; the newest of `--since`; `--outline` keeps the order of the note.
+- AGT-READS-34  A `--limit` that is missing its number, negative or not a whole number exits 2 and prints no answer. ("a mistake looks like an empty result")

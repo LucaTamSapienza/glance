@@ -69,17 +69,25 @@ whole files; `vault_context` and `vault_section` also return a token **receipt**
 `budget` of 4,000 tokens; an explicit 0 lifts the cap and returns every matching
 section.
 
+The tools that answer with a list (`vault_graph`, `vault_doctor`, `vault_backlinks`,
+`vault_neighbors`, `vault_since`, `vault_links`, `vault_outline`) take a `limit`: N shows the
+first N entries, 0 all of them, and without one the list stops at about 4,000 tokens. What
+matters most comes first, so a cut list is the start of the whole one. A cut answer has `total`,
+how many there are, and `shown`, how many are here; an answer without them is whole.
+`vault_links` and `vault_outline` answer with a bare array when it is whole and with
+`{total,shown,links}` or `{total,shown,headings}` when it is cut.
+
 | Tool | Arguments | Returns |
 |------|-----------|---------|
 | `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; a `section` chunk is the note's own lines, an `abstract` is plain text without links; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree as the note's own lines, `start_line` to `end_line` of the file (from 1), + a token receipt and `rev`, the revision of the whole note; without `heading`, the whole file; `found` is false when the heading is missing. A heading's exact text wins over its slug |
-| `vault_outline`   | `file`, `depth?`, `abstract?` | the heading tree, depth-bounded, each heading with its `line` in the file (from 1), optional per-heading abstract in plain text |
-| `vault_neighbors` | `dir`, `note`, `depth?`   | link-graph neighbourhood with direction |
-| `vault_backlinks` | `dir`, `note`, `context?` | who links here, optionally with the citing line |
-| `vault_since`     | `dir`, `since`            | notes modified after a Unix timestamp |
-| `vault_links`     | `file`                    | a file's outbound links |
-| `vault_graph`     | `dir`                     | the whole vault's link graph |
-| `vault_doctor`    | `dir`                     | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean` |
+| `vault_outline`   | `file`, `depth?`, `abstract?`, `limit?` | the heading tree, depth-bounded, each heading with its `line` in the file (from 1), optional per-heading abstract in plain text |
+| `vault_neighbors` | `dir`, `note`, `depth?`, `limit?` | link-graph neighbourhood with direction, the nearest notes first, then the most connected |
+| `vault_backlinks` | `dir`, `note`, `context?`, `limit?` | who links here, optionally with the citing line, the most connected notes first |
+| `vault_since`     | `dir`, `since`, `limit?`  | notes modified after a Unix timestamp, the newest first |
+| `vault_links`     | `file`, `limit?`          | a file's outbound links, in its order |
+| `vault_graph`     | `dir`, `limit?`           | the vault's link graph: the most connected notes first, and the links among the notes shown, one for each pair (`wiki` if any of its links is a `[[wikilink]]`). `limit` holds for `nodes` and for `edges`, and `total` and `shown` count both |
+| `vault_doctor`    | `dir`, `limit?`           | vault hygiene report: per-note size, age, distinct link degree, dangling links (wikilinks, embeds, relative `.md` links), TODO/FIXME markers, and maintenance flags (unreadable/oversized/stale/orphan); the summary carries `clean`. The notes with the worst problems come first; the summary covers the whole vault whatever is shown. A note with more than 20 dead links lists 20 and has `dangling_total`, unless `limit` is 0 |
 | `vault_seed`      | `dir?`                    | scaffold a memory vault ("brain") for the repo containing `dir`, additively; returns repo facts, a step-by-step fill plan, a `wire_snippet` for the host AGENTS.md, and the done-check (`vault_doctor` clean) |
 | `vault_create`    | `file`, `text`            | a new note holding `text`, its last line ended, and the folders missing on the way; refuses a path where something is, a name that does not end in `.md`, and hidden names; returns its `rev` |
 | `vault_edit`      | `file`, `heading`, `text`, `op?`, `if_rev?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section and `rev`; `replace` keeps the heading, which `text` may bring along; refuses a heading that is missing or appears twice |

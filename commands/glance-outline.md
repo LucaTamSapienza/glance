@@ -15,7 +15,9 @@ glance --outline "$ARGUMENTS"
 ```
 
 The output is JSON — an array of `{ "level", "title", "line" }` (plus `abstract`
-with `--abstract`); `line` is the heading's line in the file, from 1. Treat it as ground truth (glance's own parse, not a guess).
+with `--abstract`); `line` is the heading's line in the file, from 1. A very long one is
+cut to `{ "total", "shown", "headings" }` (`--limit 0` lists everything). Treat it as
+ground truth (glance's own parse, not a guess).
 Present it as a clean indented heading tree, and offer to pull a specific section
 cheaply with `glance --section "$ARGUMENTS#Heading"` or to open the file
 interactively (`glance "$ARGUMENTS"`).

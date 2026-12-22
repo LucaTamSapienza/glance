@@ -12,6 +12,7 @@
 #include "tui.h"
 #include "agent.h"
 #include "json.h"
+#include "limit.h"
 #include "mcp.h"
 #include "render.h"
 #include "theme.h"
@@ -65,6 +66,10 @@ static void print_help(void) {
 "                           or stale (>45 days) notes, orphans, unreadable notes,\n"
 "                           dangling links, TODO:/FIXME: markers — fix what it\n"
 "                           flags; exit 0 clean, 2 findings, 1 unreadable DIR\n"
+"  --limit N                with --outline, --links, --backlinks, --neighbors, --since,\n"
+"                           --graph and --doctor: show the first N entries, what\n"
+"                           matters most first (0 = all; default: what fits in about\n"
+"                           4000 tokens); a cut answer has \"total\" and \"shown\"\n"
 "  glance --seed [DIR]      scaffold a memory vault (a \"brain\") for the repo\n"
 "                           containing DIR: additively creates memory/ at the\n"
 "                           repo root (index + status/decisions/lessons/history)\n"
@@ -132,15 +137,15 @@ static char *load(const char *path, size_t *len) {
 
 /* The commands that take arguments: how many they need, and how they are called. */
 static const struct { const char *name; int need; const char *usage; } COMMANDS[] = {
-    { "--outline",         1, "FILE [--depth N] [--abstract]" },
+    { "--outline",         1, "FILE [--depth N] [--abstract] [--limit N]" },
     { "--section",         1, "FILE[#HEADING]" },
     { "--context",         1, "QUESTION [DIR] [--budget N] [--semantic] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
-    { "--links",           1, "FILE" },
-    { "--backlinks",       2, "NOTE DIR [--context]" },
-    { "--neighbors",       2, "NOTE DIR [--depth N]" },
-    { "--since",           2, "UNIX_TIME DIR" },
-    { "--graph",           1, "DIR" },
-    { "--doctor",          0, "[DIR]" },
+    { "--links",           1, "FILE [--limit N]" },
+    { "--backlinks",       2, "NOTE DIR [--context] [--limit N]" },
+    { "--neighbors",       2, "NOTE DIR [--depth N] [--limit N]" },
+    { "--since",           2, "UNIX_TIME DIR [--limit N]" },
+    { "--graph",           1, "DIR [--limit N]" },
+    { "--doctor",          0, "[DIR] [--limit N]" },
     { "--seed",            0, "[DIR]" },
     { "--create",          2, "FILE TEXT" },
     { "--edit",            4, "FILE append|insert|replace|before HEADING TEXT [--if-rev REV]" },
@@ -205,6 +210,13 @@ static int write_options(int argc, char **argv, int i, const char **if_rev, int 
     return 0;
 }
 
+/* Read the option at argv[*i], which can only be --limit N, into *limit and step over its
+ * number. Returns 0, or 2 after saying what is wrong. */
+static int limit_option(char **argv, int *i, long *limit) {
+    if (strcmp(argv[*i], "--limit")) return unknown(argv[*i]);
+    return number("--limit", argv[++*i], 0, limit) != 0 ? 2 : 0;
+}
+
 /* A --depth value, cut to what an int holds. */
 static int as_depth(long n) { return n > INT_MAX ? INT_MAX : (int)n; }
 
@@ -219,15 +231,6 @@ static char *find_anchor(char *arg) {
         if (found) return hash;
     }
     return strchr(arg, '#');
-}
-
-/* Run an agent-facing JSON export over a file. Returns the process exit code. */
-static int run_export(void (*fn)(const char *, size_t), const char *path) {
-    size_t len; char *s = load(path, &len);
-    if (!s) return 1;
-    fn(s, len);
-    free(s);
-    return 0;
 }
 
 /* Remove "--theme NAME" from argv if present and return NAME, else NULL, so the
@@ -267,47 +270,58 @@ int main(int argc, char **argv) {
     }
     if (argc > 1 && argv[1][0] == '-' && check_command(argc, argv) != 0) return 2;
     if (argc > 2 && !strcmp(argv[1], "--outline")) {
-        /* glance --outline FILE [--depth N] [--abstract] */
+        /* glance --outline FILE [--depth N] [--abstract] [--limit N] */
         const char *fpath = argv[2];
-        long depth = 0;
+        long depth = 0, limit = LIMIT_DEFAULT;
         int abstract = 0;
         for (int i = 3; i < argc; i++) {
             if (!strcmp(argv[i], "--abstract")) abstract = 1;
-            else if (strcmp(argv[i], "--depth")) return unknown(argv[i]);
-            else if (number("--depth", argv[++i], 0, &depth) != 0) return 2;
+            else if (!strcmp(argv[i], "--depth")) { if (number("--depth", argv[++i], 0, &depth) != 0) return 2; }
+            else if (limit_option(argv, &i, &limit) != 0) return 2;
         }
         size_t l; char *s = load(fpath, &l);
         if (!s) return 1;
-        agent_outline_ex(s, l, as_depth(depth), abstract);
+        agent_outline_ex(s, l, as_depth(depth), abstract, limit);
         free(s);
         return 0;
     }
     if (argc > 3 && !strcmp(argv[1], "--neighbors")) {
-        /* glance --neighbors "Note" DIR [--depth N] */
+        /* glance --neighbors "Note" DIR [--depth N] [--limit N] */
         const char *note = argv[2], *dir = argv[3];
-        long depth = 1;
+        long depth = 1, limit = LIMIT_DEFAULT;
         for (int i = 4; i < argc; i++) {
-            if (strcmp(argv[i], "--depth")) return unknown(argv[i]);
-            if (number("--depth", argv[++i], 0, &depth) != 0) return 2;
+            if (!strcmp(argv[i], "--depth")) { if (number("--depth", argv[++i], 0, &depth) != 0) return 2; }
+            else if (limit_option(argv, &i, &limit) != 0) return 2;
         }
-        return agent_neighbors(dir, note, as_depth(depth));
+        return agent_neighbors(dir, note, as_depth(depth), limit);
     }
-    if (argc > 2 && !strcmp(argv[1], "--links"))   return run_export(agent_links, argv[2]);
+    if (argc > 2 && !strcmp(argv[1], "--links")) {
+        /* glance --links FILE [--limit N] */
+        long limit = LIMIT_DEFAULT;
+        for (int i = 3; i < argc; i++) if (limit_option(argv, &i, &limit) != 0) return 2;
+        size_t l; char *s = load(argv[2], &l);
+        if (!s) return 1;
+        agent_links(s, l, limit);
+        free(s);
+        return 0;
+    }
     if (argc > 3 && !strcmp(argv[1], "--backlinks")) {
-        /* glance --backlinks "Note" DIR [--context] */
+        /* glance --backlinks "Note" DIR [--context] [--limit N] */
         const char *note = argv[2], *dir = argv[3];
         int want_context = 0;
+        long limit = LIMIT_DEFAULT;
         for (int i = 4; i < argc; i++) {
-            if (strcmp(argv[i], "--context")) return unknown(argv[i]);
-            want_context = 1;
+            if (!strcmp(argv[i], "--context")) want_context = 1;
+            else if (limit_option(argv, &i, &limit) != 0) return 2;
         }
-        return agent_backlinks(dir, note, want_context);
+        return agent_backlinks(dir, note, want_context, limit);
     }
     if (argc > 3 && !strcmp(argv[1], "--since")) {
-        /* glance --since TIMESTAMP DIR */
-        long ts;
+        /* glance --since TIMESTAMP DIR [--limit N] */
+        long ts, limit = LIMIT_DEFAULT;
         if (number("--since", argv[2], LONG_MIN, &ts) != 0) return 2;
-        return agent_since(argv[3], ts);
+        for (int i = 4; i < argc; i++) if (limit_option(argv, &i, &limit) != 0) return 2;
+        return agent_since(argv[3], ts, limit);
     }
     if (argc > 3 && !strcmp(argv[1], "--create")) {
         /* glance --create FILE "text" */
@@ -351,10 +365,19 @@ int main(int argc, char **argv) {
         }
         return export_file(in, out, user_theme(theme_name, 1));
     }
-    if (argc > 2 && !strcmp(argv[1], "--graph"))   return agent_graph(argv[2]);
+    if (argc > 2 && !strcmp(argv[1], "--graph")) {
+        /* glance --graph DIR [--limit N] */
+        long limit = LIMIT_DEFAULT;
+        for (int i = 3; i < argc; i++) if (limit_option(argv, &i, &limit) != 0) return 2;
+        return agent_graph(argv[2], limit);
+    }
     if (argc > 1 && !strcmp(argv[1], "--doctor")) {
-        /* glance --doctor [DIR] — vault hygiene report; DIR defaults to ".". */
-        return agent_doctor(argc > 2 ? argv[2] : ".", (long)time(NULL));
+        /* glance --doctor [DIR] [--limit N] — vault hygiene report; DIR defaults to ".". */
+        int i = argc > 2 && argv[2][0] != '-' ? 3 : 2;
+        const char *dir = i == 3 ? argv[2] : ".";
+        long limit = LIMIT_DEFAULT;
+        for (; i < argc; i++) if (limit_option(argv, &i, &limit) != 0) return 2;
+        return agent_doctor(dir, (long)time(NULL), limit);
     }
     if (argc > 1 && !strcmp(argv[1], "--seed")) {
         /* glance --seed [DIR] — scaffold a brain for the repo containing DIR. */

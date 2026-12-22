@@ -22,4 +22,7 @@ int no_vault(void);
  * would pass for a whole one. Returns the exit status, 1. */
 int too_large(void);
 
+/* Report that there was no memory for an answer. Returns the exit status, 1. */
+int no_memory(void);
+
 #endif /* GLANCE_AGENT_OUT_H */

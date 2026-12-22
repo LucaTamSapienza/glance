@@ -263,3 +263,21 @@ def run(t):
     wrote = [t.tool("vault_edit", file=str(own), heading=h, op="replace", text=r["text"])[0] for h, r in reads.items()]
     t.check("AGT-MCP-45", own.read_bytes() == whole and all(r == t.glance("--section", "%s#%s" % (own, h)).json() for h, r in reads.items())
             and [w["section"] for w in wrote] == [r["text"] for r in reads.values()] == [whole[whole.index(b"# A"):].decode(), "## B\r\n\r\n**b**"], (reads, wrote))
+
+    # A list is as long as the command line makes it, by default and with a limit.
+    for i in range(300):
+        t.note("wide/some-folder/leaf-%03d.md" % i, "# L\n\n[[hub]] and [[leaf-%03d]] in a few more words\n" % (i // 2))
+    hub = t.note("wide/hub.md", "".join("## Part %d of the hub\n\n[[leaf-%03d]] [[gone-%d]]\n\n" % (i, i % 300, i) for i in range(600)))
+    wide = str(t.dir / "wide")
+    pairs = {"vault_graph": (dict(dir=wide), ["--graph", wide]), "vault_doctor": (dict(dir=wide), ["--doctor", wide]),
+             "vault_backlinks": (dict(dir=wide, note="hub", context=True), ["--backlinks", "hub", wide, "--context"]),
+             "vault_neighbors": (dict(dir=wide, note="hub"), ["--neighbors", "hub", wide]),
+             "vault_since": (dict(dir=wide, since=0), ["--since", 0, wide]),
+             "vault_links": (dict(file=str(hub)), ["--links", hub]), "vault_outline": (dict(file=str(hub)), ["--outline", hub])}
+    got = answers(*[call("%s %s" % (n, k), n, **a, **({} if k is None else {"limit": k})) for n, (a, _) in pairs.items() for k in (None, 0, 3)])
+    same = {"%s %s" % (n, k): t.glance(*c, *([] if k is None else ["--limit", k]), code=None).out for n, (_, c) in pairs.items() for k in (None, 0, 3)}
+    t.check("AGT-MCP-30", all(got[k] == (False, text) for k, text in same.items()) and all('"total":' in text for k, text in same.items() if k.endswith("3"))
+            and all(len(text.encode()) <= 4 * 4000 for k, text in same.items() if k.endswith("None")), [k for k in same if got[k][1] != same[k]])
+    got = answers(*[call("%s %s" % (n, k), n, limit=k, **a) for n, (a, _) in pairs.items() for k in (-1, 1.5, "3", None)])
+    t.check("AGT-MCP-31", all(err is (not k.endswith("None")) and (not err or "limit must be a whole number, 0 or more" in text)
+                              for k, (err, text) in got.items()) and all(got[n + " None"][1] == same[n + " None"] for n in pairs))

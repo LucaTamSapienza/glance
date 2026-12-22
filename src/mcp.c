@@ -2,6 +2,7 @@
 #include "mcp.h"
 #include "json.h"
 #include "agent.h"
+#include "limit.h"
 #include "fence.h"
 #include "util.h"
 #include "vault.h"
@@ -142,15 +143,16 @@ static int run_tool(const char *name, const Json *args) {
     const char *if_rev = json_str_or(json_get(args, "if_rev"), NULL);
     double depth = json_num_or(json_get(args, "depth"), !strcmp(name, "vault_neighbors"));
     int hops = depth > INT_MAX ? INT_MAX : depth < 0 ? 0 : (int)depth;
+    long limit = (long)json_num_or(json_get(args, "limit"), LIMIT_DEFAULT);
     size_t len;
     char *src;
 
     if (!strcmp(name, "vault_context")) return run_context(dir, args);
-    if (!strcmp(name, "vault_neighbors")) return agent_neighbors(dir, note, hops);
-    if (!strcmp(name, "vault_backlinks")) return agent_backlinks(dir, note, json_bool_or(json_get(args, "context"), 0));
-    if (!strcmp(name, "vault_since"))     return agent_since(dir, (long)json_num_or(json_get(args, "since"), 0));
-    if (!strcmp(name, "vault_graph"))     return agent_graph(dir);
-    if (!strcmp(name, "vault_doctor"))    return agent_doctor(dir, (long)time(NULL));
+    if (!strcmp(name, "vault_neighbors")) return agent_neighbors(dir, note, hops, limit);
+    if (!strcmp(name, "vault_backlinks")) return agent_backlinks(dir, note, json_bool_or(json_get(args, "context"), 0), limit);
+    if (!strcmp(name, "vault_since"))     return agent_since(dir, (long)json_num_or(json_get(args, "since"), 0), limit);
+    if (!strcmp(name, "vault_graph"))     return agent_graph(dir, limit);
+    if (!strcmp(name, "vault_doctor"))    return agent_doctor(dir, (long)time(NULL), limit);
     if (!strcmp(name, "vault_seed"))      return agent_seed(dir, (long)time(NULL));
     if (!strcmp(name, "vault_create"))    return agent_create(file, json_str_or(json_get(args, "text"), ""));
     if (!strcmp(name, "vault_edit")) {
@@ -167,8 +169,8 @@ static int run_tool(const char *name, const Json *args) {
 
     if (!(src = load_file(args, &len))) return 1;
     if (!strcmp(name, "vault_section"))      agent_section(src, len, json_str_or(json_get(args, "heading"), NULL));
-    else if (!strcmp(name, "vault_outline")) agent_outline_ex(src, len, hops, json_bool_or(json_get(args, "abstract"), 0));
-    else                                     agent_links(src, len);
+    else if (!strcmp(name, "vault_outline")) agent_outline_ex(src, len, hops, json_bool_or(json_get(args, "abstract"), 0), limit);
+    else                                     agent_links(src, len, limit);
     free(src);
     return 0;
 }
@@ -179,6 +181,9 @@ typedef struct { const char *name, *desc, *schema; } ToolDef;
 /* The optional argument both edits share. */
 #define IF_REV "\"if_rev\":{\"type\":\"string\",\"description\":\"the rev you read: when the note has changed since, nothing is written\"}"
 
+/* The `limit` of every tool that answers with a list (see limit.h). */
+#define LIMIT_ARG "\"limit\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"show the first N entries, what matters most first (0 = all; default: what fits in about 4000 tokens); a cut answer has total and shown\"}"
+
 static const ToolDef TOOLS[] = {
     { "vault_context",
       "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). A chunk of granularity section is the note's own Markdown; an abstract is plain text without links, not to be written back. With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
@@ -188,25 +193,25 @@ static const ToolDef TOOLS[] = {
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
     { "vault_outline",
       "Print a file's heading tree, depth-bounded, optionally with each heading's first paragraph as an abstract.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}},\"required\":[\"file\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_neighbors",
       "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}},\"required\":[\"dir\",\"note\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_backlinks",
       "The notes that link to a given note; with context=true, each backlink carries the source line that cites it.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"context\":{\"type\":\"boolean\"}},\"required\":[\"dir\",\"note\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_since",
       "The notes in a vault modified after a Unix timestamp — the cheap 'what changed?' delta.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}},\"required\":[\"dir\",\"since\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"since\"]}" },
     { "vault_links",
       "The outbound links of a Markdown file (Markdown links and [[wikilinks]]).",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}},\"required\":[\"file\"]}" },
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_graph",
-      "The whole vault's link graph as {nodes,edges}.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}},\"required\":[\"dir\"]}" },
+      "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_doctor",
-      "Vault hygiene report: per note, its size, age, link degree, dangling [[wikilinks]], TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}},\"required\":[\"dir\"]}" },
+      "Vault hygiene report: per note, its size, age, link degree, dangling [[wikilinks]], TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_seed",
       "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"any directory inside the repo (default .)\"}}}" },

@@ -49,3 +49,5 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-37  `vault_set_frontmatter` writes a list, a number and a boolean as such; an object, a list in a list, a null or a line break in an item is refused and leaves the note byte-identical.
 - AGT-MCP-38  `vault_edit` and `vault_set_frontmatter` with an `if_rev` the note no longer has are flagged and change nothing; the `rev` a write returns is good for the next. ("a failure comes back looking like a success")
 - AGT-MCP-45  `vault_section` answers as `glance --section` does, and its text given back to `vault_edit` with `op` = replace leaves the note byte-identical, CRLF included. ("same command, same answer")
+- AGT-MCP-30  The seven tools that answer with a list give the same bytes as their command, by default, with `limit: 3` and with `limit: 0`, and no default answer passes 4,000 tokens. ("same command, same answer")
+- AGT-MCP-31  A `limit` that is negative, fractional or text is refused by each of them, and null means the default.
