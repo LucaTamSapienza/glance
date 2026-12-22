@@ -1645,7 +1645,7 @@ static void navigate_to(App *a, const char *full) {
  * against the current file; a bare [[wikilink]] name is searched across the
  * whole vault (recursively) — the way Obsidian resolves links. */
 static void open_link_target(App *a, const char *u) {
-    if (is_external(u)) { open_url(u); snprintf(a->msg, sizeof a->msg, "opening %s", u); return; }
+    if (is_external(u)) { snprintf(a->msg, sizeof a->msg, open_url(u) == 0 ? "opening %s" : "can't open %s", u); return; }
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "can't follow links from stdin"); return; }
     if (a->dirty) { snprintf(a->msg, sizeof a->msg, "unsaved changes — :w before following links"); return; }
 
