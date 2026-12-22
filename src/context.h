@@ -17,7 +17,7 @@
  *                     silent drop.
  *
  * All I/O (scanning the vault, rendering, scoring) lives in the caller; this
- * module is pure so it can be unit tested with synthetic candidates. */
+ * module is pure. */
 
 typedef struct {
     int    note_id;          /* groups candidates from the same note */

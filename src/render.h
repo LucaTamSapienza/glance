@@ -6,9 +6,8 @@
 
 /* The structured render model. glance's renderer turns Markdown into a Doc:
  * a list of visual Lines, each a sequence of styled Runs. This is the model
- * both sinks consume — the ANSI serializer (doc_to_ansi, for the CLI and
- * tests) and the notcurses blitter (slice 2+, which writes Runs straight to
- * cells). Because we build the cells ourselves there is no ANSI to strip or
+ * both sinks consume — the ANSI serializer (doc_to_ansi, for the CLI) and the
+ * notcurses blitter in tui.c, which writes Runs straight to cells. Because we build the cells ourselves there is no ANSI to strip or
  * re-inject for search/cursor work later.
  */
 
@@ -86,7 +85,7 @@ char *line_text(const Line *L);
 char *doc_range_text(const Doc *d, int line0, int col0, int line1, int col1);
 
 /* Serialize a Doc to a newly malloc'd, NUL-terminated ANSI string (caller
- * frees). Used by the render-only CLI and by tests. */
+ * frees). Used by the render-only CLI. */
 char *doc_to_ansi(const Doc *d);
 
 #endif /* GLANCE_RENDER_H */

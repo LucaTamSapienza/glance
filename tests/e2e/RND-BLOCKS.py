@@ -1,5 +1,7 @@
 """RND-BLOCKS: how glance-render draws prose, lists, quotes and rules."""
-from e2e import plain, style_of
+import re
+
+from e2e import columns, plain, style_of
 
 DOC = """# Title
 
@@ -78,3 +80,44 @@ def run(t):
              "__`a`__ and __b__ end": "a and b end"}
     t.check("RND-BLOCKS-11", all(plain(t.render("-w", 60, stdin=s + "\n").out).split("\n")[0] == want
                                  for s, want in pairs.items()))
+
+    raw = t.dir / "raw.md"
+    raw.write_bytes(b"\xef\xbb\xbf# Top\n\nred \x1b[31m \x1b]0;x\x07 \xc2\x9b2J caff\xe8 end\n\n```\nq\0r\n```\n\n"
+                    b"| a\x1b[2J |\n|---|\n| b\0c |\n\nlast\n")
+    drawn = plain(t.render("-w", 60, raw).out)
+    t.check("RND-BLOCKS-15", drawn.split("\n")[0].strip() == "Top"
+            and all(w in drawn for w in ("red \u241b[31m", "caff\ufffd end", "q\ufffdr", "a\u241b[2J", "b\ufffdc", "last"))
+            and not any(ord(c) < 32 and c != "\n" or 0x7f <= ord(c) < 0xa0 for c in drawn))
+
+    under = {"> beta": "│ beta", "# beta": "beta", "```\n  beta\n  ```": "beta", "- beta": "• beta", "***": "─" * 40}
+    seen = {k: [l.strip() for l in plain(t.render("-w", 40, stdin="- alpha\n  %s\n- gamma\n" % k).out).split("\n") if l.strip()]
+            for k in under}
+    bare = [l.strip() for l in plain(t.render("-w", 40, stdin="1. one\n2.\n3. ```\n   code\n   ```\n4. four\n").out).split("\n")]
+    t.check("RND-BLOCKS-16", all(seen[k] == ["• alpha", want, "• gamma"] for k, want in under.items())
+            and [l for l in bare if l] == ["1. one", "2.", "3.", "code", "4. four"], (seen, bare))
+
+    tags = t.render("-w", 60, stdin="run <name> now a<br>b\n\n<div>\nkept words\n</div>\n\n| <id> |\n|---|\n| x |\n\nend\n").out
+    tl = [l.strip(" │") for l in plain(tags).split("\n") if l.strip()]
+    t.check("RND-BLOCKS-17", tl[:4] == ["run <name> now a<br>b", "<div>", "kept words", "</div>"] and "<id>" in tl
+            and tl[-1] == "end" and "2" in style_of(tags, "<name>").split(";"), tl)
+
+    refs = plain(t.render("-w", 60, stdin="R&amp;D &lt;b&gt; &egrave; &#8212; &#x41; &nope; end\n\n| a &gt; b |\n|---|\n| c |\n\n![x &amp; y](no.png)\n").out)
+    t.check("RND-BLOCKS-18", refs.split("\n")[0] == "R&D <b> è — A &nope; end" and "│ a > b │" in refs and "▦ x & y" in refs, refs[:200])
+
+    japanese = "日本語の段落はとても長いので折り返す必要があります。"
+    hard = ("see https://x.io/%s/END now\n\n%s\n\nrun `make check with a long list of names` ok\n\n# %s abc\n\n%s\n"
+            % ("a" * 70, japanese * 2, "t" * 35, "".join("%s- n%d\n" % ("  " * i, i) for i in range(12))))
+    letters = "".join(re.sub(r"[`#-]", "", hard).split())
+    tight = {}
+    for w in (3, 8, 17, 39, 40, 41):
+        wrapped = plain(t.render("-w", w, stdin=hard).out).split("\n")
+        tight[w] = (max(map(columns, wrapped)), "".join("".join(wrapped).split()).replace("•", "") == letters)
+    t.check("RND-BLOCKS-19", all(widest <= w and whole for w, (widest, whole) in tight.items()), tight)
+
+    crlf = "# T\n\ntext ** b ** x\n---\n\n- a\n\n  b\n"
+    t.check("RND-BLOCKS-20", plain(t.render("-w", 60, stdin="price** and cost** are\n").out).split("\n")[0] == "price** and cost** are"
+            and t.render("-w", 40, t.note("crlf.md", crlf.replace("\n", "\r\n"))).out == t.render("-w", 40, stdin=crlf).out)
+
+    plainly = t.render("-w", 40, stdin="first  \nsecond\n\n3. three\n4. four\n\nsee [[note|label]] and __ loose __ end\n").out
+    t.check("RND-BLOCKS-21", plain(plainly).split("\n")[:8] == ["first", "second", "", "  3. three", "  4. four", "", "see label and loose end", ""]
+            and "4" in style_of(plainly, "label").split(";") and "1" in style_of(plainly, "loose").split(";"), plain(plainly))

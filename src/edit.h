@@ -9,7 +9,7 @@
  * these functions return a NEW document string with the change applied and all
  * other formatting preserved. They work on the raw source — not the rendered
  * Doc — so the round-trip is exact. Writing the result to disk atomically is the
- * caller's job (agent.c -> atomic_write). Pure and unit-tested. */
+ * caller's job (agent.c -> atomic_write). */
 
 typedef enum { EDIT_APPEND, EDIT_INSERT, EDIT_REPLACE, EDIT_BEFORE } EditOp;
 

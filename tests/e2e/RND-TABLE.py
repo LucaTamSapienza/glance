@@ -64,3 +64,14 @@ def run(t):
     stops = [[i for i, c in enumerate(l) if c in JUNCTIONS] for l in box]
     t.check("RND-TABLE-6", len(box) == 8 and single_column and len({len(l) for l in box}) == 1
             and all(row == stops[0] for row in stops) and len(stops[0]) == 4)
+
+    names = ["c%d" % i for i in range(60)]
+    many = plain(t.render("-w", 80, stdin="|%s|\n|%s\n|%s|\n" % ("|".join(names), "-|" * 60, "|".join(names))).out).split("\n")
+    deep = plain(t.render("-w", 80, stdin="| a | b |\n|--:|---|\n| %s | x |\n| y | z |\n" % ("w" * 600)).out).split("\n")[:6]
+    t.check("RND-TABLE-8", [c.strip() for c in many[1].strip("│").split("│")] == names == [c.strip() for c in many[3].strip("│").split("│")]
+            and len({len(l) for l in deep}) == 1, [len(l) for l in deep])
+
+    marks = "Caffe\u0301 citta\u0300 \u200bx"
+    boxed = plain(t.render("-w", 80, stdin="| a | b |\n|---|---|\n| %s | y |\n| z | w |\n" % marks).out).split("\n")[:6]
+    drawn = [len(l) - (sum(c in "\u0301\u0300\u200b" for c in l)) for l in boxed]
+    t.check("RND-TABLE-9", marks in boxed[3] and len(set(drawn)) == 1, drawn)

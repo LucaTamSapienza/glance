@@ -20,4 +20,6 @@ Basis: memory/decisions.md 2026-12-17 (display width); commits `3fd3730`, `b8083
 - RND-TABLE-4  Left, right and centre alignment follow the separator row markers. ("numbers I aligned right must sit on the right")
 - RND-TABLE-5  The header cell is bold and a body cell is plain.
 - RND-TABLE-6  A table whose cells hold CJK text and emoji keeps its box aligned in a terminal: counting a wide character or emoji as two columns, every row spans the same columns and each `│` sits under a junction of the border above. ("If it is a straight line all the way down")
+- RND-TABLE-8  A table of sixty columns keeps the text of every one, and a cell far longer than its neighbours keeps the box aligned. ("every word must be there")
+- RND-TABLE-9  A cell with accents written as separate marks, or a zero-width character, keeps the box aligned. ("with accents")
 - RND-TABLE-7 [manual]  The same table in the Reader has straight borders and whole cell texts, and the block cursor, a search hit and a `v` selection cover the wide characters they name. ("I check it in the Reader as well")

@@ -86,6 +86,11 @@ disabled) and says so on stderr; to keep it on, install the profile once:
 **Frontmatter**: the YAML block between `---` lines at the top of a note shows as
 dimmed lines, one per field, in the reader, the preview and exports.
 
+**What the page keeps**: raw HTML is shown as written, dimmed, because glance lays out
+no HTML in the terminal. A control character or a byte that is not UTF-8 shows as a
+visible symbol (`␛`, `�`), never as a command to the terminal. A word wider than the
+window breaks onto the next line; tables and code lines do not wrap.
+
 **Fuzzy file switcher** (`Ctrl-P`): type to filter every file in the vault by a
 subsequence match (ranked best-first), `↑`/`↓` or `Ctrl-N`/`Ctrl-P` to move,
 `Enter` to open, `Esc` to close.
@@ -115,13 +120,14 @@ re-centres to walk the vault.
 
 ## Themes
 
-Eleven palettes plus `auto` (default; follows your terminal background by
+Ten palettes plus `auto` (default; follows your terminal background by
 picking `auto-dark` or `auto-light`) — `dracula`,
 `nord`, `gruvbox-dark`, `solarized-dark`, `solarized-light`, `github-light`,
 `tokyo-night`, `catppuccin-mocha`, `rose-pine`, `everforest`. Pick
 one with `--theme`, list them with `--list-themes`, or press **`T`** in the reader
 for a **live picker** (the page recolors as you browse; `Enter` keeps and saves
-it, `Esc` reverts). Set a default and define custom palettes in
+it, `Esc` reverts). Set a default and define custom palettes (a
+block named after a built-in one replaces it) in
 `~/.config/glance/config`:
 
 ```ini

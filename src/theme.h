@@ -4,7 +4,7 @@
  * their document colors; the chrome colors are derived from polarity + accents
  * (see theme.c). Users can pick a preset by name (config / --theme / live
  * switch) and override any color, or define new named themes, via a small
- * config file. This module is pure (no notcurses, no md4c) and unit tested. */
+ * config file. This module is pure (no notcurses, no md4c). */
 #ifndef THEME_H
 #define THEME_H
 
@@ -65,7 +65,7 @@ const char *theme_config_keyboard(void);
 
 /* Produce config text into out (NUL-terminated) with the top-level
  * `theme = <name>` line set: an existing theme line is replaced in place, else
- * one is appended; all other lines (comments, [theme:…] blocks) are preserved.
+ * one is added above the first [theme:…] block, or at the end; all other lines (comments, [theme:…] blocks) are preserved.
  * `existing` may be NULL/empty. Returns bytes written, or -1 if it would not fit
  * in cap. Pure: used by the TUI to persist the picked default. */
 int theme_config_set_default(const char *existing, const char *name,

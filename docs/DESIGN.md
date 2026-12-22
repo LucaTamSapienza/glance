@@ -86,6 +86,10 @@ generalizes it to every agent.
 
 ## 5. Features
 
+*The plan as it was written. What shipped, with its real names and flags, is in the
+M1 table below, `glance --help` and [MCP.md](MCP.md). Not built: `--root`, an agent
+`search`, link integrity on rename and de-duplication.*
+
 ### Read side — token-cheap context
 Every read view is **bounded**: it takes `--depth N` (and optional scope such as
 `--root <note>`) so that, in a large brain, the agent asks for exactly the depth
@@ -107,9 +111,9 @@ depth.
 The agent declares **intent + location**; glance performs the surgery. It never
 hands the agent a blank cheque to "write anywhere."
 
-- `edit append|insert|replace --under "note#heading" --text "…"` — resolve the
+- `glance --edit FILE append|insert|replace|before "Heading" "text"` — resolve the
   heading boundaries, insert at the correct point, preserve everything else.
-- `edit set-frontmatter --file F --key K --value V` — YAML frontmatter as a
+- `glance --set-frontmatter FILE KEY VALUE` — YAML frontmatter as a
   first-class, queryable/updatable surface.
 - Wikilink integrity on rename, de-duplication, and **atomic** writes
   (temp file + rename — already implemented in `fs_save.c`).

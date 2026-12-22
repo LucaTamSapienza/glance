@@ -3,8 +3,7 @@
  *
  * No tokenizer, no network, no global state: just a deterministic estimate and
  * a couple of bounded formatters. The TUI/agent wiring lives elsewhere; the
- * parts that can be reasoned about without a model live here so they can be
- * unit tested. */
+ * parts that can be reasoned about without a model live here. */
 #ifndef RECEIPT_H
 #define RECEIPT_H
 

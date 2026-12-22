@@ -21,8 +21,7 @@ void watch_drain(Watch *w);
 
 void watch_close(Watch *w);
 
-/* What to do when the watched file changed on disk. Pure decision, split out so
- * it can be unit-tested without a terminal:
+/* What to do when the watched file changed on disk. A pure decision:
  *   RELOAD_NONE     — content is identical (e.g. our own save); do nothing
  *   RELOAD_APPLY    — adopt the disk version (no unsaved edits to lose)
  *   RELOAD_CONFLICT — disk and buffer both changed; ask the user which to keep */

@@ -3,12 +3,12 @@ description: Map how a markdown vault links together using glance (--graph)
 allowed-tools: Bash, Read
 ---
 
-Map the link structure of the vault directory in `$ARGUMENTS` (if empty, use the
-current directory `.`).
+Map the link structure of the vault directory in `$ARGUMENTS`. If that is empty, put
+`.` (the current directory) in its place below.
 
 ```bash
 command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
-glance --graph "${ARGUMENTS:-.}"
+glance --graph "$ARGUMENTS"
 ```
 
 The output is JSON — `{ "nodes": [...], "edges": [...] }` for the whole vault.

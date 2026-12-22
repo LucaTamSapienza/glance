@@ -6,7 +6,7 @@
  * A pattern matches a string when all of its characters appear in the string in
  * order (case-insensitive). The score rewards matches that are consecutive, at
  * word boundaries (start, or after / _ - . space), and early in the string, so
- * the most relevant files rank first. Pure and unit-tested; no TUI state. */
+ * the most relevant files rank first. No TUI state. */
 
 /* Return 1 if `pattern` fuzzy-matches `str`, else 0. On a match, `*score` (when
  * non-NULL) receives the quality score (higher is better). An empty/NULL pattern
