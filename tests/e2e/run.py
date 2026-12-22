@@ -111,7 +111,7 @@ def run_scenario(fid):
     try:
         spec.loader.exec_module(mod)
         mod.run(t)
-    except Exception:
+    except (Exception, SystemExit):     # a scenario that exits must not end the run as a success
         crash = traceback.format_exc()
     finally:
         t.close()

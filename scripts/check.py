@@ -43,6 +43,8 @@ FENCES = {
 GUI_TEST = "tests/preview_ui_test.m"
 C_FAMILY = {".c", ".h", ".m", ".mm", ".cc", ".cpp", ".hpp"}
 REACHES_IN = re.compile(r"#\s*include\b.*|\bsrc/|\$\(?SRC\)?|\b(?:ctypes|cffi|CDLL)\b")
+# A line of a commit message that credits anyone but the author.
+CREDIT = re.compile(r"^\s*(co-authored-by:|claude-session:|\W*generated (with|by) .*(claude|codex|gpt|copilot)).*$", re.I | re.M)
 DRIVER = ".agents/skills/verify-glance/drive.py"
 FUNCTION = re.compile(r"^(static )?[A-Za-z_][\w \t*]*?\b(\w+)\([^;{]*(\{.*)?$")
 
@@ -144,7 +146,7 @@ def check_fences():
     for p in sources():
         for n, line in enumerate(p.read_text(encoding="utf-8").split("\n"), 1):
             for header, (allowed, instead) in FENCES.items():
-                if re.match(r"\s*#\s*include\s*<%s" % re.escape(header), line) and p.name not in allowed:
+                if re.match(r"\s*#\s*include\s*[<\"]%s" % re.escape(header), line) and p.name not in allowed:
                     bad.append("src/%s:%d includes %s; %s" % (p.name, n, header, instead))
     return bad
 
@@ -217,12 +219,12 @@ def check_comments():
 
 def check_commits():
     """Commits not yet on main credit the author only."""
-    ok, out = run("git", "log", "--no-merges", "--format=%h%x09%s%x09%(trailers:key=Co-Authored-By,separator=%x2C)",
-                  "origin/main..HEAD")
+    ok, out = run("git", "log", "--no-merges", "--format=%h%x09%s%n%b%x00", "origin/main..HEAD")
     if not ok:
         return ["cannot compare with origin/main; fetch it first: git fetch origin main"]
-    return ["commit %s (%s) carries a Co-Authored-By trailer; amend it out" % tuple(line.split("\t")[:2])
-            for line in out.splitlines() if line.split("\t")[2].strip()]
+    return ["commit %s credits an assistant or a co-author (%s); amend it out"
+            % (entry.strip().split("\n")[0].replace("\t", " "), m.group().strip())
+            for entry in out.split("\0") for m in [CREDIT.search(entry)] if m]
 
 
 FIRST = {"build": check_build}      # the others need its binaries
