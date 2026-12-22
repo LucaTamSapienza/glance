@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from e2e import ROOT, bin_dir
 
-PATIENCE = 6.0
+PATIENCE = float(os.environ.get("GLANCE_TUI_PATIENCE", 6))
 # glance takes a key as the answer to a conflict only after this long without typing.
 ANSWER_PAUSE = 0.35
 

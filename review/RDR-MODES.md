@@ -25,3 +25,6 @@ Not in `make test`: run the ones a change could affect with the `verify-glance` 
 - RDR-MODES-7 [manual]  `Ctrl-C` quits and the terminal is restored with no stray characters. ("leaves my shell broken")
 - RDR-MODES-8 [manual]  `Ctrl-C` with unsaved edits, in Reader, Insert or Split, refuses like `:q` and stays open; in a prompt or panel it only closes that. ("any way of quitting loses text I haven't saved")
 - RDR-MODES-9 [manual]  Resizing the terminal reflows the note once and leaves nothing behind. ("a resize leaves garbage")
+- RDR-MODES-10  A selection still open when the note shrinks (a reload) or reflows (a resize) yanks text that is there; glance does not crash.
+- RDR-MODES-11  Resizing the terminal leaves the cursor in the paragraph I was reading. ("I should still be where I was reading")
+- RDR-MODES-12  Resizing in Split wraps the preview at the new width at once, with no word cut at the edge.

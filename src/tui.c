@@ -162,6 +162,7 @@ static const char *doc_dir(App *a, char *buf, size_t cap);/* defined below */
 static int doc_src_line(const Doc *d, int line);          /* defined below */
 static int src_doc_line(const Doc *d, int srcline);       /* defined below */
 static void open_graph(App *a);                           /* defined below */
+static void open_toc(App *a);                             /* defined below */
 static void resolve_reload_conflict(App *a, int reload);  /* defined below */
 static void load_theme_config(void);                      /* defined below */
 
@@ -1142,8 +1143,44 @@ static int rerender(App *a) {
         search_doc(a->doc, a->searchbuf, &a->hits);
         if (a->cur_hit >= a->hits.n) a->cur_hit = a->hits.n - 1;
     }
+    if (a->tocmode) {                       /* the panel lists lines of the old Doc */
+        int sel = a->toc_sel;
+        a->tocmode = 0;
+        open_toc(a);
+        if (sel < a->toc.n) a->toc_sel = sel;
+    }
+    int last = a->doc->nline ? (int)a->doc->nline - 1 : 0;
+    if (a->visual_anchor > last) a->visual_anchor = last;
+    reader_clamp_cursor(a);
     clamp_top(a);
     return 0;
+}
+
+/* Where line `line` of `from` is in `to`, the same source at another width: the
+ * rendered line of the same source line, as far into it as before. */
+static int same_place(const Doc *from, int line, const Doc *to) {
+    int src = doc_src_line(from, line), lo = line, hi = line, first = -1, last = -1;
+    if (src < 0) return map_line(line, (int)from->nline, (int)to->nline);
+    while (lo > 0 && doc_src_line(from, lo - 1) == src) lo--;
+    while (hi + 1 < (int)from->nline && doc_src_line(from, hi + 1) == src) hi++;
+    for (int i = 0; i < (int)to->nline; i++)
+        if (doc_src_line(to, i) == src) { last = i; if (first < 0) first = i; }
+    if (first < 0) return map_line(line, (int)from->nline, (int)to->nline);
+    return first + (line - lo) * (last - first + 1) / (hi - lo + 1);
+}
+
+/* Re-render the unchanged source at a new width, leaving the cursor, a selection
+ * and the scroll offset on the text they were on. */
+static void reflow(App *a) {
+    Doc *old = a->doc;
+    int row = a->rcur_line - a->top, line = a->rcur_line, anchor = a->visual_anchor;
+    a->doc = NULL;
+    if (rerender(a) != 0) { a->doc = old; return; }
+    a->rcur_line = same_place(old, line, a->doc);
+    a->visual_anchor = same_place(old, anchor, a->doc);
+    a->top = a->rcur_line - row;
+    reader_clamp_cursor(a);
+    doc_free(old);
 }
 
 /* Map a line index between the rendered Doc and the source proportionally.
@@ -1293,8 +1330,9 @@ static void redraw(App *a) {
  * laid out). The caller redraws once, so a burst of resizes coalesces to one. */
 static void handle_resize(App *a) {
     notcurses_refresh(a->nc, NULL, NULL);
-    if (a->mode == MODE_READER) rerender(a);
+    if (a->mode == MODE_READER) reflow(a);
     else update_dims(a);
+    a->preview_old = 1;             /* Split: the preview wraps at the new width */
 }
 
 /* ---- input ---------------------------------------------------------------- */
@@ -1791,15 +1829,10 @@ static int handle_fuzzy(App *a, uint32_t id, const ncinput *ni) {
 }
 
 /* Open or close the Reader sidebar, re-wrapping the document to the new width
- * and keeping the cursor on roughly the same line across the reflow. */
+ * and keeping the cursor on the same text across the reflow. */
 static void toggle_legend(App *a) {
-    int old_n = a->doc ? (int)a->doc->nline : 0;
-    int old_line = a->rcur_line;
     a->legend = !a->legend;
-    rerender(a);
-    int new_n = a->doc ? (int)a->doc->nline : 0;
-    a->rcur_line = map_line(old_line, old_n, new_n);
-    reader_clamp_cursor(a);
+    reflow(a);
 }
 
 /* Persist `name` as the default theme in ~/.config/glance/config, preserving the
