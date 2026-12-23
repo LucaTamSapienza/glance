@@ -127,8 +127,7 @@ static int run_context(const char *dir, const Json *args) {
     if (!only.where) { fputs("{\"ok\":false,\"error\":\"out of memory\"}", stdout); return 1; }
     for (int i = 0; i < n; i++) only.where[i] = where->items[i]->str;
     int rc = agent_context(dir, json_str_or(json_get(args, "query"), ""),
-                           (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
-                           json_bool_or(json_get(args, "semantic"), 0), &only, 0);
+                           (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET), &only, 0);
     free(only.where);
     return rc;
 }

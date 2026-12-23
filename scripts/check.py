@@ -26,7 +26,7 @@ GUIDE_WORDS = 1500          # of AGENTS.md, which every session loads
 OVERSIZED = {"tui.c": 2310}
 # Static functions without the comment the conventions ask for.
 UNCOMMENTED = {
-    "context.c": {"by_score"}, "embed.c": {"lower"}, "fuzzy.c": {"cmp_ranked"},
+    "context.c": {"by_score"}, "fuzzy.c": {"cmp_ranked"},
     "image_size.c": {"be32", "le32"},
     "json.c": {"node", "parse_array", "parse_number", "parse_object", "parse_string", "parse_value"},
     "mcp.c": {"handle_initialize", "handle_tools_call", "handle_tools_list", "respond_error"},

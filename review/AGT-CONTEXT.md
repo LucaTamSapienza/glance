@@ -8,7 +8,7 @@ intent: owner
 
 > Drafted on 2026-12-21 by an agent from what this repository records; confirmed by Luca on 2026-12-21.
 
-This is the product. I ask our own `memory/` a question I know the answer to, with a small budget, and look first at whether the right section is there, near the top. Then I look at the bill: everything the command prints is what my agent pays for, so the receipt has to match it. I reject it at once if asking costs more than reading the files, if something is dropped without being listed, or if a number is prettier than the truth. A question with no answer should say so cheaply. I don't care about the exact scores, how ties are broken, or the placeholder `--semantic` mode until a real model is behind it.
+This is the product. I ask our own `memory/` a question I know the answer to, with a small budget, and look first at whether the right section is there, near the top. Then I look at the bill: everything the command prints is what my agent pays for, so the receipt has to match it. I reject it at once if asking costs more than reading the files, if something is dropped without being listed, or if a number is prettier than the truth. A question with no answer should say so cheaply. I don't care about the exact scores or how ties are broken.
 
 Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer"; memory/decisions.md 2026-12-21, 2026-11-18, 2026-06-25, and 2026-12-17 (tie order deliberately untested).
 
@@ -18,7 +18,6 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-2  The receipt's `used_tokens` fits the budget, and the vault's `raw_tokens` is more than ten times larger with `saved_pct` at least 90.
 - AGT-CONTEXT-3  With a budget too small for sections, every chunk is an `extract` or an `abstract`, `truncated` names the best sections left out, best first, each with note, anchor and tokens, and `truncated_more` counts the rest, so with the sections that gave a chunk they add up to every match. ("dropped without being listed")
 - AGT-CONTEXT-4  A query with no match exits 0, says `no results` and lists nothing. ("A question with no answer should say so cheaply")
-- AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.
 - AGT-CONTEXT-7  With no budget given, the overview, the same from the CLI and MCP `vault_context`, stays within 1200 tokens on a vault whose matches exceed it, and `--json` within 4000; an explicit 0 returns them all. ("asking costs more than reading the files")
 - AGT-CONTEXT-8  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget; only an answer without sections, the least glance can print, may exceed a budget smaller than itself. ("the receipt has to match it")

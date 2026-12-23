@@ -111,9 +111,8 @@ int agent_graph(const char *dir, long limit);
 #define CONTEXT_DEFAULT_BUDGET_JSON 4000
 
 /* Retrieve a token-cheap context bundle for `query` over the vault at `dir`:
- * rank note sections (BM25 + a graph prior; with `semantic`, fused with an
- * embedding cosine), select under `budget` tokens (0 = no cap), and print
- * {query,budget_tokens,semantic,chunks,truncated,receipt} as JSON. `chunks` are
+ * rank note sections (BM25 + a graph prior), select under `budget` tokens (0 = no
+ * cap), and print {query,budget_tokens,chunks,truncated,receipt} as JSON. `chunks` are
  * the included sections (whole, as the note's own lines, or, coarse-to-fine, an abstract
  * in plain text); `truncated` names the
  * best sections left out and `truncated_more` counts the others. The budget and the
@@ -128,6 +127,6 @@ int agent_graph(const char *dir, long limit);
  * for an agent to choose from: the best passages in full, each under "== NOTE:LINES > HEADING",
  * then the next matches in one line each, then how many more there are and what it all cost.
  * It has the words of the notes and as few others as it can; errors are JSON all the same. */
-int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only, int json);
+int agent_context(const char *dir, const char *query, size_t budget, const NoteFilter *only, int json);
 
 #endif /* GLANCE_AGENT_H */

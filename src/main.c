@@ -50,8 +50,7 @@ static void print_help(void) {
 "                           H is its text, its slug, or its path: \"Parent > Child\"\n"
 "  glance --context \"Q\" DIR  search the notes under DIR: the best passages in\n"
 "                           full, the next matches in one line each (--budget N\n"
-"                           caps tokens, default 1200, 0 = no cap; --semantic\n"
-"                           fuses embedding similarity with the lexical score);\n"
+"                           caps tokens, default 1200, 0 = no cap);\n"
 "                           --json gives a program every detail (default 4000)\n"
 "                           Only some notes: --in FOLDER of the vault,\n"
 "                           --where KEY=VALUE in the frontmatter (repeat it: all must\n"
@@ -143,7 +142,7 @@ static char *load(const char *path, size_t *len) {
 static const struct { const char *name; int need; const char *usage; } COMMANDS[] = {
     { "--outline",         1, "FILE [--depth N] [--abstract] [--limit N]" },
     { "--section",         1, "FILE[#HEADING]" },
-    { "--context",         1, "QUESTION [DIR] [--budget N] [--json] [--semantic] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
+    { "--context",         1, "QUESTION [DIR] [--budget N] [--json] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
     { "--links",           1, "FILE [--limit N]" },
     { "--backlinks",       2, "NOTE DIR [--context] [--limit N]" },
     { "--neighbors",       2, "NOTE DIR [--depth N] [--limit N]" },
@@ -228,13 +227,12 @@ static int as_depth(long n) { return n > INT_MAX ? INT_MAX : (int)n; }
 static int context_command(int argc, char **argv) {
     const char *dir = ".";
     long budget = -1;
-    int semantic = 0, json = 0, rc = 0;
+    int json = 0, rc = 0;
     NoteFilter only = { .where = calloc((size_t)argc, sizeof *only.where) };
     if (!only.where) { fputs("glance: out of memory\n", stderr); return 1; }
     for (int i = 3; i < argc && !rc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--semantic")) semantic = 1;
-        else if (!strcmp(a, "--json")) json = 1;
+        if (!strcmp(a, "--json")) json = 1;
         else if (!strcmp(a, "--in"))     rc = text(a, argv[++i], &only.in);
         else if (!strcmp(a, "--since"))  rc = text(a, argv[++i], &only.since);
         else if (!strcmp(a, "--where"))  rc = text(a, argv[++i], &only.where[only.nwhere++]);
@@ -243,7 +241,7 @@ static int context_command(int argc, char **argv) {
         else dir = a;
     }
     if (budget < 0) budget = json ? CONTEXT_DEFAULT_BUDGET_JSON : CONTEXT_DEFAULT_BUDGET;
-    rc = rc ? 2 : agent_context(dir, argv[2], (size_t)budget, semantic, &only, json);
+    rc = rc ? 2 : agent_context(dir, argv[2], (size_t)budget, &only, json);
     free(only.where);
     return rc;
 }
@@ -423,7 +421,7 @@ int main(int argc, char **argv) {
         return rc;
     }
     if (argc > 2 && !strcmp(argv[1], "--context")) {
-        /* glance --context "QUERY" [DIR] [--budget N] [--semantic] and filters; DIR = ".". */
+        /* glance --context "QUERY" [DIR] [--budget N] [--json] and filters; DIR = ".". */
         return context_command(argc, argv);
     }
 

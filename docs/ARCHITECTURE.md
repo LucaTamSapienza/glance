@@ -52,7 +52,6 @@ src/
   ambiguous.c    the answers that refuse to guess and list the candidates
   receipt.c      token-cost estimate + saved-% receipt
   bm25.c         Okapi BM25 lexical ranking index (the retrieval core)
-  embed.c        embedding seam: Embedder interface + a hashing default + cosine
   terms.c        what a word is in a question and a note: accents, endings, filler words
   extract.c      the passages of a section that answer a question: paragraph, list item, table row
   context.c      budget planner: score order, diversity, coarse-to-fine, manifest

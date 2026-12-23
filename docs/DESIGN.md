@@ -240,10 +240,9 @@ rewritten in words the notes do not use.
 - EmbeddingGemma-300M did better as asked (28 alone, 31 in the best mix), for 1.2 GB and 43
   minutes. It was not tried in other words.
 
-The MiniLM branch is `feat/semantic-minilm` (PR #26, closed). What is left here is
-`--semantic`: an `Embedder` interface (`embed.c`), cosine similarity and fusion in
-`agent_context`, with a word-hashing embedder that needs shared words too. It finds as many
-answers as the default (35 of 46 with either, in 1,200 tokens) and is slower.
+The MiniLM branch is `feat/semantic-minilm` (PR #26, closed). `--semantic`, which waited for a
+model behind it, was removed on 2026-12-23: with hashed words in its place it found as many
+answers as the default (35 of 46 with either, in 1,200 tokens) and was slower.
 
 ## 7. How it maps onto the existing code (reuse, not green-field)
 
@@ -277,8 +276,7 @@ answers as the default (35 of 46 with either, in 1,200 tokens) and is slower.
   framed. Native in Claude Desktop / Cursor / the SDK — the distribution channel.
   Wiring + tool reference: `docs/MCP.md`. New modules: `json.c` (a small JSON
   parser) and `mcp.c` (the server). Covered by `tests/e2e/AGT-MCP.py`.
-- **M3 — semantic search behind a flag. Dropped (§6).** `--semantic` is what is left of it: a
-  *structural* signal from hashed words, **not** a semantic model.
+- **M3 — semantic search behind a flag. Dropped (§6).**
 - **M4 — surgical write API. ✅ shipped.** Structure-addressed edits on the raw
   source (formatting preserved), written atomically: `--edit FILE
   append|insert|replace|before "Heading" "text"` and `--set-frontmatter FILE KEY VALUE`,

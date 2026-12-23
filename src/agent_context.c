@@ -9,7 +9,6 @@
 #include "context.h"
 #include "bm25.h"
 #include "extract.h"
-#include "embed.h"
 #include "vault.h"
 #include "graph.h"
 #include "meta.h"
@@ -61,9 +60,6 @@ static void sec_push(Sec **v, int *n, int *cap, int note, char *anchor, const ch
  * pairs of an old and a new decision (2026-12-22) 0.7 put the new one first in 9, no less
  * than 0.4, and still gave the old one first in 9 when only it had the answer. */
 #define CTX_REPLACED 0.7
-/* Embedding dimension and the weight of the semantic signal in the fused score. */
-#define CTX_EMBED_DIM      256
-#define CTX_SEMANTIC_LAMBDA 1.0
 
 /* Share of a budget, as a divisor, that the list of left-out sections may take
  * from the sections that fit. */
@@ -200,7 +196,7 @@ static void bundle_free(Bundle *b) {
 
 /* The whole answer as one JSON line. The left-out sections that are not named are only
  * counted. The caller frees it; NULL on allocation failure. */
-static char *context_json(const char *query, size_t budget, int semantic, Kept kept, const VFiles *files,
+static char *context_json(const char *query, size_t budget, Kept kept, const VFiles *files,
                           const NoteMeta *meta, const Sec *sec, const int *cand2sec, const Piece *pieces, const Bundle *b,
                           const Receipt *r) {
     char *out = NULL; size_t n = 0;
@@ -209,7 +205,7 @@ static char *context_json(const char *query, size_t budget, int semantic, Kept k
     const CtxPlan *plan = &b->plan;
     fputs("{\"query\":", f);
     json_str_to(f, query);
-    fprintf(f, ",\"budget_tokens\":%zu,\"semantic\":%s,", budget, semantic ? "true" : "false");
+    fprintf(f, ",\"budget_tokens\":%zu,", budget);
     if (kept.notes >= 0) fprintf(f, "\"filtered_notes\":%d,", kept.notes);
     if (plan->npick + b->npiece == 0) message_json(f, plan, kept);
     int bad = 0;
@@ -555,7 +551,7 @@ static int note_passes(const NoteFilter *q, const char *dir, const char *rel, co
     return filter_since(q, m, stat(path, &st) == 0 ? st.st_mtime : time(NULL));
 }
 
-int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only, int json) {
+int agent_context(const char *dir, const char *query, size_t budget, const NoteFilter *only, int json) {
     static const NoteFilter all = {0};
     if (!only) only = &all;
     int filtered = only->in || only->nwhere || only->since;
@@ -636,32 +632,6 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     for (int h = 0; h < nhit; h++)
         if (hits[h].id >= 0 && hits[h].id < nsec) sec[hits[h].id].score = hits[h].score;
     free(hits);
-
-    /* Optional semantic fusion: blend the lexical score (normalized to [0,1] by
-     * the top BM25 score) with each section's embedding cosine to the query, so
-     * notes a keyword search misses can still surface. Lexical-only is default. */
-    if (semantic) {
-        Embedder *emb = embedder_default(CTX_EMBED_DIM);
-        if (emb) {
-            int dim = emb->dim;
-            float *qv = malloc((size_t)dim * sizeof *qv);
-            float *sv = malloc((size_t)dim * sizeof *sv);
-            if (qv && sv) {
-                emb->embed(emb, query, strlen(query), qv);
-                double maxb = 0.0;
-                for (int s = 0; s < nsec; s++) if (sec[s].score > maxb) maxb = sec[s].score;
-                for (int s = 0; s < nsec; s++) {
-                    double bn = (maxb > 0.0) ? sec[s].score / maxb : 0.0;
-                    emb->embed(emb, sec[s].plain, strlen(sec[s].plain), sv);
-                    double cos = embed_cosine(qv, sv, dim);
-                    if (cos < 0.0) cos = 0.0;
-                    sec[s].score = bn + CTX_SEMANTIC_LAMBDA * cos;
-                }
-            }
-            free(qv); free(sv);
-            embedder_free(emb);
-        }
-    }
 
     /* Graph prior: a section is boosted by the best base score among sections in
      * its note's 1-hop neighbours, so notes linked to strong matches rank up. */
@@ -745,7 +715,7 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
          * A higher bill never shortens the line, so this settles. */
         Receipt r = { 0, raw_tokens };
         for (;;) {
-            line = context_json(query, budget, semantic, kept, &files, meta, sec, cand2sec, pieces, &bundle, &r);
+            line = context_json(query, budget, kept, &files, meta, sec, cand2sec, pieces, &bundle, &r);
             size_t used = line ? receipt_estimate_tokens(line, strlen(line)) : r.used_tokens;
             if (used == r.used_tokens) break;
             r.used_tokens = used;

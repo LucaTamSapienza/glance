@@ -48,9 +48,6 @@ def run(t):
             and none.json()["truncated"] == [] and none.json().get("truncated_more") == 0
             and none.json().get("message") == "no results" and "message" not in d)
 
-    sem = t.context("kiwi bird", v, "--semantic", "--budget", 200).json()
-    t.check("AGT-CONTEXT-5", sem["semantic"] is True and sem["chunks"][0]["note"] == "n3.md")
-
     t.check("AGT-CONTEXT-6", t.context("kiwi", t.dir / "missing", code=None).code == 1)
 
     # Together the sections of `v` hold well over 4000 tokens of matches.

@@ -102,7 +102,7 @@ flowchart TB
 
     subgraph G["glance"]
         S["1 · Scan<br/>split notes into heading sections,<br/>build the link graph"]
-        R["2 · Rank<br/>BM25 + link-graph prior<br/>(+ embeddings with --semantic)"]
+        R["2 · Rank<br/>BM25 + link-graph prior"]
         P["3 · Pack under the budget<br/>spread across notes,<br/>section, extract or abstract"]
         O["4 · Answer<br/>best passages in full,<br/>the next in one line each"]
         S --> R --> P --> O
@@ -123,8 +123,7 @@ flowchart TB
    step.
 2. **Rank.** Sections are scored with BM25 and that score is fused with a
    prior from the link graph, so among the matching sections, those in notes
-   linked to strong matches rank higher. `--semantic` fuses in an embedding
-   score as well (see [Reads](#reads) for what ships today).
+   linked to strong matches rank higher.
 3. **Pack.** Retrieval is not top-k. glance fills the token budget, spreading
    it over several notes instead of spending it all on one. Of a section too
    long to fit it gives the lines that answer, before leaving it out.
@@ -202,7 +201,7 @@ answer cost.
 ### Reads
 
 ```sh
-glance --context "QUERY" DIR [--budget N] [--json] [--semantic]   # the overview (above)
+glance --context "QUERY" DIR [--budget N] [--json]   # the overview (above)
        [--in FOLDER] [--where KEY=VALUE]... [--since DATE]  #   only over some notes
 glance --section "FILE#Heading"        # one heading's subtree, as in the file, + a receipt
 glance --outline FILE [--depth N] [--abstract]           # heading tree, bounded
@@ -231,8 +230,7 @@ section, and because sections nest that can cost more than reading the files.
 glance matches words, not meanings, on purpose: ranking by meaning needs a model
 to download and an index to redo at every edit. The agent already knows the
 synonyms and the other language, so when an answer is missing it searches again
-with other words. (`--semantic` fuses in a word-hashing score, which needs shared
-words too.)
+with other words.
 
 ### Writes
 
