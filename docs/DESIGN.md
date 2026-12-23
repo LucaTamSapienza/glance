@@ -237,6 +237,13 @@ rewritten in words the notes do not use.
   index nearly three times their size, and vectors to redo at every edit.
 - **The question's own words come first.** Where they match, a search with more words finds
   less (21 against 29), so other words are for the second try.
+- **Tried on 2026-12-23 and left out: synonyms in the first search.** A sentence asking for them
+  (PR #60) took Fable's first search from 15 answers to 23, of the 46 questions in other words,
+  but the total cost did not clearly change (−4%, between −16% and +12%, over all 92): the
+  typical question cost 8% less, the 12 dearest 27% more. Sending the agent's words apart, to
+  count less, was no way out: 39 answers as asked but 8 in other words, against 33 and 23 for
+  one plain search with all the words, and 35 and 4 for the question alone (glance itself, in
+  1,200 tokens).
 - EmbeddingGemma-300M did better as asked (28 alone, 31 in the best mix), for 1.2 GB and 43
   minutes. It was not tried in other words.
 
