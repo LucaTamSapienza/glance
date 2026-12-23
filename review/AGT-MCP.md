@@ -52,3 +52,4 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-30  The seven tools that answer with a list give the same bytes as their command, by default, with `limit: 3` and with `limit: 0`, and no default answer passes 4,000 tokens. ("same command, same answer")
 - AGT-MCP-31  A `limit` that is negative, fractional or text is refused by each of them, and null means the default.
 - AGT-MCP-40  A note or heading that means several things is refused through MCP with the answer of the command line, flagged `isError`, and the longer name works in both. ("same command, same answer")
+- AGT-MCP-53  `glance --version` prints `glance` and a version like 1.2.3, and the server gives the same one.

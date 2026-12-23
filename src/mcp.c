@@ -6,6 +6,7 @@
 #include "fence.h"
 #include "util.h"
 #include "vault.h"
+#include "version.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -18,7 +19,6 @@
 #include <sys/stat.h>
 
 #define MCP_NAME            "glance"
-#define MCP_VERSION         "0.1.0"
 #define MCP_PROTOCOL_FALLBACK "2024-11-05"
 
 /* ---- small JSON output helpers (writing is done by hand) ------------------ */
@@ -250,7 +250,7 @@ static void handle_initialize(const Json *id, const Json *params) {
     fputs("\"result\":{\"protocolVersion\":", stdout);
     emit_jstr(proto);
     fputs(",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"" MCP_NAME
-          "\",\"version\":\"" MCP_VERSION "\"},\"instructions\":", stdout);
+          "\",\"version\":\"" GLANCE_VERSION "\"},\"instructions\":", stdout);
     char *say = NULL;
     size_t n = 0;
     FILE *f = open_memstream(&say, &n);

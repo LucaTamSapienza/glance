@@ -20,6 +20,7 @@
 #include "preview.h"
 #include "user_config.h"
 #include "util.h"
+#include "version.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -98,6 +99,7 @@ static void print_help(void) {
 "  glance --theme NAME      open using colour theme NAME (see --list-themes)\n"
 "  glance --list-themes     list the available colour themes\n"
 "  glance --help            show this help\n"
+"  glance --version         print the version\n"
 "\n"
 "  glance-render [-w WIDTH] [-l] [--theme NAME] [--html] [FILE]   render to stdout\n"
 "\n"
@@ -279,6 +281,10 @@ int main(int argc, char **argv) {
     const char *theme_name = pull_theme(&argc, argv);
     if (argc > 1 && (!strcmp(argv[1], "-h") || !strcmp(argv[1], "--help"))) {
         print_help();
+        return 0;
+    }
+    if (argc > 1 && !strcmp(argv[1], "--version")) {
+        puts("glance " GLANCE_VERSION);
         return 0;
     }
     if (argc > 1 && !strcmp(argv[1], "--list-themes")) {
