@@ -56,7 +56,7 @@ Review: [[AGT-READS]] · Test: `tests/e2e/AGT-READS.py`
 
 A token-bounded bundle of the passages that answer a question, with a receipt of what was saved.
 
-Reached by: `glance --context "Q" DIR --budget N [--semantic]`, MCP `vault_context`.
+Reached by: `glance --context "Q" DIR --budget N`, MCP `vault_context`.
 
 Review: [[AGT-CONTEXT]] · Test: `tests/e2e/AGT-CONTEXT.py`
 
