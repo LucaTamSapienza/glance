@@ -116,6 +116,17 @@ class Scenario:
             replies.append(json.loads(line))
         return replies, res
 
+    def context(self, question, vault, *options, **run):
+        """Ask --context for its JSON answer; without --json it prints the overview."""
+        return self.glance("--context", question, vault, *options, "--json", **run)
+
+    def overview(self, **arguments):
+        """The text of one vault_context answer, and whether it is flagged as an error."""
+        replies, _ = self.mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": "vault_context", "arguments": arguments}})
+        result = replies[0]["result"]
+        return result["content"][0]["text"], result["isError"]
+
     def tool(self, name, **arguments):
         """Call one MCP tool and return its decoded JSON payload."""
         replies, _ = self.mcp({"jsonrpc": "2.0", "id": 1, "method": "tools/call",

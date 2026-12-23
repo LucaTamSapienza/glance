@@ -107,7 +107,8 @@ int agent_frontmatter(const char *file, const char *key, const Json *value, cons
 int agent_graph(const char *dir, long limit);
 
 /* Token budget of a context query that names none. An explicit 0 lifts the cap. */
-#define CONTEXT_DEFAULT_BUDGET 4000
+#define CONTEXT_DEFAULT_BUDGET 1200
+#define CONTEXT_DEFAULT_BUDGET_JSON 4000
 
 /* Retrieve a token-cheap context bundle for `query` over the vault at `dir`:
  * rank note sections (BM25 + a graph prior; with `semantic`, fused with an
@@ -121,7 +122,12 @@ int agent_graph(const char *dir, long limit);
  * its note says of itself (NoteMeta), and one of a replaced note ranks lower.
  * `only` keeps to some notes: the answer then has `filtered_notes`, how many they are, and
  * its receipt compares with reading those. Returns 0 on success, non-zero if the directory
- * can't be read, a filter is malformed or its folder has no notes. */
-int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only);
+ * can't be read, a filter is malformed or its folder has no notes.
+ *
+ * All that is with `json`, for programs. Without it the answer is an overview in plain text,
+ * for an agent to choose from: the best passages in full, each under "== NOTE:LINES > HEADING",
+ * then the next matches in one line each, then how many more there are and what it all cost.
+ * It has the words of the notes and as few others as it can; errors are JSON all the same. */
+int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only, int json);
 
 #endif /* GLANCE_AGENT_H */

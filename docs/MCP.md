@@ -57,17 +57,20 @@ The server is just stdio JSON-RPC, so you can drive it from a shell:
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vault_context","arguments":{"dir":"./my-vault","query":"how do we deploy?","budget":4000}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vault_context","arguments":{"dir":"./my-vault","query":"how do we deploy?"}}}' \
   | glance mcp
 ```
 
 ## Tools
 
 Reads are projections (a section, an outline, a neighbourhood) rather than
-whole files; `vault_context` and `vault_section` also return a token **receipt**
-(estimated tokens used vs a whole-file read). `vault_context` defaults to a
-`budget` of 4,000 tokens; an explicit 0 lifts the cap and returns every matching
+whole files; `vault_section` also returns a token **receipt** (estimated tokens used vs a whole-file
+read), and `vault_context` ends with the same two figures. `vault_context` defaults to a
+`budget` of 1,200 tokens; an explicit 0 lifts the cap and returns every matching
 section.
+
+Everything a tool says is paid for again at every later step of the agent, the descriptions
+of the tools first of all. So these are short, and the detail is here.
 
 The tools that answer with a list (`vault_graph`, `vault_doctor`, `vault_backlinks`,
 `vault_neighbors`, `vault_since`, `vault_links`, `vault_outline`) take a `limit`: N shows the
@@ -79,7 +82,7 @@ how many there are, and `shown`, how many are here; an answer without them is wh
 
 | Tool | Arguments | Returns |
 |------|-----------|---------|
-| `vault_context`   | `dir`, `query`, `budget?` (default 4000; 0 = no cap), `semantic?`, `in?`, `where?`, `since?` | budgeted retrieval bundle: ranked sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus a count of the rest), and a receipt; a `section` chunk is the note's own lines, an `extract` only those of them that answer (`start_line` to `end_line`, `under` for the table header or list item above them, `cut` when a longer paragraph was cut, `section_tokens` for the price of the whole section), an `abstract` is plain text without links; the budget and receipt cover the whole answer, and `message` says why there are no chunks. Filters and the fields a chunk carries: below |
+| `vault_context`   | `dir`, `query`, `budget?` (default 1200; 0 = no cap), `in?`, `where?`, `since?` | an overview in plain text (below): the best passages in full, the next matches in one line each, how many more there are |
 | `vault_section`   | `file`, `heading?`        | one heading's subtree as the note's own lines, `start_line` to `end_line` of the file (from 1), + a token receipt and `rev`, the revision of the whole note; without `heading`, the whole file; `found` is false when the heading is missing, and one that appears several times is refused (see *Names that mean several things*). A heading's exact text wins over its slug |
 | `vault_outline`   | `file`, `depth?`, `abstract?`, `limit?` | the heading tree, depth-bounded, each heading with its `line` in the file (from 1), optional per-heading abstract in plain text |
 | `vault_neighbors` | `dir`, `note`, `depth?`, `limit?` | link-graph neighbourhood with direction (an embedded note is a link), the nearest notes first, then the most connected; `resolved` is the note the name led to |
@@ -93,6 +96,38 @@ how many there are, and `shown`, how many are here; an answer without them is wh
 | `vault_edit`      | `file`, `heading`, `text`, `op?`, `if_rev?` | surgically edit a section (`op` = append (default)/insert/replace/before), saved atomically; echoes the new section and `rev`; `replace` keeps the heading, which `text` may bring along; refuses a heading that is missing or appears twice |
 | `vault_set_frontmatter` | `file`, `key`, `value`, `if_rev?` | set a YAML frontmatter key, saved atomically; `value` is text, a number, true, false or a JSON list of these; returns the new `rev` |
 
+### What `vault_context` answers
+
+```
+== decisions.md:101-109 > 2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default
+`keyboard = enhanced` keeps the kitty protocol active so Option/Cmd chords …
+
+== status.md:91-92 > In flight (branches) [part of a section of 320 tokens]
+- **feat/wysiwyg-inline — ON HOLD.** Inline WYSIWYG editing, collapsing …
+
+Also, in one line each:
+status.md:111 > Open: planes are the right fix); flip enhanced keyboard on by default only after
+
+7 more sections match less well. Search again with other words if something is missing. (1057 of 13613 tokens)
+```
+
+- After `==` come the note, its lines and the heading, then the note's date if its frontmatter
+  has one, and `(replaced by …)` or its status when it no longer holds.
+- The text is the note's own. The heading is left out of it; a table row has its header above,
+  a nested list item its parent. `[part of …]` is only the lines of a longer section that
+  match, `[start of …]` its opening, `[cut]` a piece of a very long paragraph.
+- A one-line match shows where it is and the words around what was asked. Open it with
+  `vault_section`, which is also what gives a section back for an edit.
+- The last line says what it cost against reading every note that was searched.
+- With nothing to show it says why: `no results`, no note passes the filters, or the budget is
+  too small.
+
+A program that wants scores, sizes and every field asks the command line:
+`glance --context "Q" DIR --json` prints `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`
+in at most 4,000 tokens unless `--budget` says otherwise. A `section` chunk is the note's own
+lines; an `extract` only those of them that answer (`start_line` to `end_line`, `under`, `cut`,
+`section_tokens`); an `abstract` is plain text without links. `truncated` names the best left out.
+
 ### Asking only some notes
 `vault_context` takes three filters, and a note must pass all that are given. The command
 line has the same ones (`--in`, `--where`, repeated for several, `--since`).
@@ -103,16 +138,17 @@ line has the same ones (`--in`, `--where`, repeated for several, `--since`).
 | `where` | `["status=accepted", "tags=api"]` | whose frontmatter has each value, alone or as an item of a list (`[a, b]` or `- a` lines). The whole value counts, case and accents do not; `[[Acme]]` is found as `Acme` |
 | `since` | `"2026-11-01"` | dated that day or later: the later of `date` and `updated` in the frontmatter, or without either the day the file was last written. A copy or a clone writes files anew, so an old undated note can pass; one changed since is not hidden |
 
-The answer then has `filtered_notes`, how many notes passed, and its receipt compares with
-reading those notes only. When none passes, `message` says so and names a key that no note
+The answer then says how many notes passed (`filtered_notes` in JSON), and its cost is compared
+with reading those notes only. When none passes, it says so and names a key that no note
 has. A malformed filter, and a folder without notes, are errors.
 
-With or without filters, a chunk carries what its note's frontmatter says of it, when it
+In JSON a chunk carries what its note's frontmatter says of it, when it
 does: `status` (or `stato`), `superseded_by`, `date` (or `data`) and `updated`. A note that
 was replaced (see [DESIGN.md](DESIGN.md) §6) ranks lower, and is marked in `truncated` too.
 
-Each tool's result is a text content block whose text is the same JSON the
-corresponding `glance --…` command prints, so an agent can parse it directly.
+Each tool's result is a text content block whose text is what the corresponding
+`glance --…` command prints: JSON, except for the overview of `vault_context`. Errors are
+JSON everywhere.
 
 ## Names that mean several things
 

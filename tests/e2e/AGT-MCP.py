@@ -37,9 +37,8 @@ def run(t):
     payload, result = t.tool("vault_outline", file=str(note), depth=2)
     cli = t.glance("--outline", note, "--depth", 2).json()
     t.check("AGT-MCP-4", payload == cli and result["isError"] is False)
-    payload, _ = t.tool("vault_context", dir=str(vault), query="tasks one", budget=200)
-    t.check("AGT-MCP-5", bool(payload.get("chunks")) and payload["chunks"][0]["note"] == "a.md"
-            and "saved_pct" in payload["receipt"])
+    text, failed = t.overview(dir=str(vault), query="tasks one", budget=200)
+    t.check("AGT-MCP-5", not failed and text.startswith("== a.md:") and text == t.glance("--context", "tasks one", vault, "--budget", 200).out)
 
     # Writes through MCP land on disk exactly like the CLI.
     payload, _ = t.tool("vault_edit", file=str(note), heading="Tasks", op="append", text="- two")
@@ -106,7 +105,7 @@ def run(t):
                   call(9, "vault_outline", file=str(note), depth=2 ** 40), call(10, "vault_context", budget=None, **ctx))
     t.check("AGT-MCP-13", [got[i][0] for i in range(11)] == [True] * 5 + [False] * 2 + [True] * 2 + [False] * 2
             and "budget must be a whole number" in got[0][1] and len(json.loads(got[9][1])) == 4
-            and json.loads(got[10][1])["budget_tokens"] == 4000)
+            and got[10][1] == t.glance("--context", "body", vault).out)
 
     # Every request gets exactly one answer, under its own id; a notification gets none.
     ids = ["12345678901234567890", "9007199254740993", "-1", "1.50", '"\u00e9"', "null"]
@@ -159,7 +158,7 @@ def run(t):
     plain = answers(call("in", "vault_outline", file="private/s.md"), call("out", "vault_section", file=repo),
                     call("dir", "vault_graph", dir=os.path.dirname(repo)))
     t.check("AGT-MCP-20", [got[k][0] for k in ("rel", "abs", "dot", "gone")] == [False] * 3 + [True] and "cannot read" in got["gone"][1]
-            and "more" in (kept / "in.md").read_text() and '"in.md"' in got["dot"][1] and "Secret" not in got["dot"][1]
+            and "more" in (kept / "in.md").read_text() and "== in.md:" in got["dot"][1] and "Secret" not in got["dot"][1]
             and [plain[k][0] for k in ("in", "out", "dir")] == [False, True, True] and refusal in plain["out"][1] + plain["dir"][1])
 
     # vault_seed writes at the root of the repository, which can lie above the folder served, and memory/ can lead out.
@@ -196,19 +195,19 @@ def run(t):
 
     def ask(**filters):
         """Ask vault_context about the cache; returns (isError, its answer)."""
-        payload, result = t.tool("vault_context", dir=str(facts), query="cache", **filters)
-        return result["isError"], payload
+        text, failed = t.overview(dir=str(facts), query="cache", **filters)
+        return failed, json.loads(text) if failed else text
 
     same = [(dict(where=["tags=api", "status=accepted"]), ["--where", "tags=api", "--where", "status=accepted"]),
             (dict([("in", "dec")]), ["--in", "dec"]), (dict(since="2026-09-01"), ["--since", "2026-09-01"]),
             (dict([("in", "dec")], where=["statu=x"], budget=300), ["--in", "dec", "--where", "statu=x", "--budget", 300])]
-    got = [(ask(**f), t.glance("--context", "cache", facts, *a).json()) for f, a in same]
-    t.check("AGT-MCP-50", all(tool == (False, cli) for tool, cli in got) and [len(cli["chunks"]) for _, cli in got] == [1, 2, 2, 0], got)
+    got = [(ask(**f), t.glance("--context", "cache", facts, *a).out) for f, a in same]
+    t.check("AGT-MCP-50", all(tool == (False, cli) for tool, cli in got) and [cli.count("== ") for _, cli in got] == [1, 2, 2, 0], got)
     bad = [ask(**f) for f in (dict(where="status=accepted"), dict(where=["status"]), dict(where=[1]), dict(where={"status": "accepted"}),
                               dict(since=1767225600), dict(since="soon"), dict([("in", "nowhere")]), dict([("in", 3)]))]
     free = [ask(**f) for f in ({}, dict([("in", None)], where=None, since=None), dict(where=[]))]
     t.check("AGT-MCP-51", all(err and p["ok"] is False and p["error"] for err, p in bad)
-            and all(not err and len(p["chunks"]) == 3 for err, p in free) and free[0] == free[1] == free[2], bad)
+            and all(not err and p.count("== ") == 3 for err, p in free) and free[0] == free[1] == free[2], bad)
     ways = ["../private", str(t.dir / "private"), "door", "../none", str(t.dir / "none"), "none"]
     got = [answers(call(1, "vault_context", **{"dir": ".", "query": "secret", "in": w}), root=kept)[1] for w in ways]
     t.check("AGT-MCP-52", all(err and "s.md" not in text for err, text in got)

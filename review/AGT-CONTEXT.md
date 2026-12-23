@@ -20,7 +20,7 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-4  A query with no match exits 0, says `no results` and lists nothing. ("A question with no answer should say so cheaply")
 - AGT-CONTEXT-5  `--semantic` reports `semantic:true` and still ranks the answer first.
 - AGT-CONTEXT-6  A missing vault folder exits 1.
-- AGT-CONTEXT-7  With no budget given, the CLI and MCP `vault_context` both report and respect a budget of 4000 on a vault whose matches exceed it; an explicit 0 returns them all. ("asking costs more than reading the files")
+- AGT-CONTEXT-7  With no budget given, the overview, the same from the CLI and MCP `vault_context`, stays within 1200 tokens on a vault whose matches exceed it, and `--json` within 4000; an explicit 0 returns them all. ("asking costs more than reading the files")
 - AGT-CONTEXT-8  The receipt counts everything the command prints, the `truncated` list included, and that total respects the budget; only an answer without sections, the least glance can print, may exceed a budget smaller than itself. ("the receipt has to match it")
 - AGT-CONTEXT-9  A budget too small for any match says so instead of `no results`, and still accounts for every match. ("dropped without being listed")
 - AGT-CONTEXT-10  A section that matches is returned whole at every budget its answer fits in, never refused as too large, and among equal sections a larger budget never returns fewer.
@@ -49,4 +49,9 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-46  When not every section fits, whole sections and extracts of others share the budget, so more notes are heard; when all fit, or with budget 0, there are only whole sections.
 - AGT-CONTEXT-47  The same lines are given once, though every section above them holds them too.
 - AGT-CONTEXT-48  When the passage is nearly all of its section, the section is given whole.
+- AGT-CONTEXT-49  Without `--json` the answer is an overview in plain text: the best passage comes first and in full, under its note, lines, heading and date, without saying the heading twice. ("whether the right section is there, near the top")
+- AGT-CONTEXT-54  Up to ten more matches follow in one line each: the note, the line and at most 150 bytes of that very line with the words asked for.
+- AGT-CONTEXT-55  The last line counts every match not shown, and what the whole answer cost against the notes searched. ("the receipt has to match it")
+- AGT-CONTEXT-56  The overview fits its budget, a larger one never shows fewer passages, budget 0 shows every match in full, and one too small for any says so.
+- AGT-CONTEXT-57  A replaced note is marked, control characters of a note do not reach the terminal, and a question with no match costs less than 40 tokens. ("A question with no answer should say so cheaply")
 - AGT-CONTEXT-22  A link is found by the words it shows, not by its address. ("whether the right section is there, near the top")

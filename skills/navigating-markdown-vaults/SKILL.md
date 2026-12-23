@@ -23,11 +23,11 @@ much you saved.
 - "Add this / update that note" → **`--edit`** / **`--set-frontmatter`** (never
   rewrite a whole file by hand).
 
-## Commands (JSON on stdout)
+## Commands (JSON on stdout, but for `--context`)
 
 | Need | Command |
 |------|---------|
-| Best context for a query, under a token budget | `glance --context "Q" DIR --budget 4000` |
+| Best context for a query, under a token budget | `glance --context "Q" DIR` |
 | …only in a folder, by frontmatter value or by date | add `--in FOLDER`, `--where status=accepted` (repeatable), `--since 2026-11-01` |
 | One heading's subtree, the file's own Markdown (+ receipt) | `glance --section "FILE#Heading"` |
 | Heading tree, bounded | `glance --outline FILE --depth 2 --abstract` |
@@ -42,14 +42,11 @@ much you saved.
 Every list stops at about 4,000 tokens, what matters most first. `total` and `shown` in the
 answer mean it was cut: `--limit N` shows the first N entries, `--limit 0` all of them.
 
-`--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
-is what fits: whole sections, `extract`s (only the lines of a long section that match, with
-`section_tokens`, the price of all of it) and cheaper abstracts. `truncated` is
-the best of what was left out, with scores, and `truncated_more` counts the rest.
-The budget and the receipt cover the whole output. With no chunks, `message` says
-whether there were no results or the budget was too small. Follow up on a dropped item with
-`--section` instead of raising the budget blindly. Add `--semantic` to fuse an
-embedding score for fuzzy matches.
+`--context` answers in plain text: the best passages in full, each under `== NOTE:LINES > HEADING`,
+then the next matches in one line each, then how many more there are. Open a one-line match, or
+the rest of a passage marked `[part of a section …]`, with `--section` instead of raising the
+budget. It matches words, not meaning: with `no results`, or when something is missing, search
+again with other words, also in the other language of the notes. `--json` gives a program every field.
 
 ## How to work
 

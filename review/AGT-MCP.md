@@ -20,7 +20,7 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-2  `tools/list` returns exactly the thirteen vault tools, each with an input schema.
 - AGT-MCP-3  An unknown method answers -32601 and an unknown tool -32602.
 - AGT-MCP-4  `vault_outline` returns the same JSON as `glance --outline` and is not flagged as an error. ("same command, same answer")
-- AGT-MCP-5  `vault_context` returns ranked chunks and a token receipt.
+- AGT-MCP-5  `vault_context` returns the best passages first, the same text as `glance --context`. ("same command, same answer")
 - AGT-MCP-6  `vault_edit` appends to the section on disk.
 - AGT-MCP-7  Well-formed nesting 100000 deep, a lone high and a lone low surrogate, an interior NUL, `1e9999` and non-JSON each get -32700, and the following request is answered; the process exits 0. ("send garbage")
 - AGT-MCP-8  Non-ASCII note titles come back intact in valid JSON.

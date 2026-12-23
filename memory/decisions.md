@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-23 — A search answers with an overview, and the tools say little
+
+Luca's aim: glance is born to be cheaper. A sealed exam (64 questions, two real vaults, blind graders; private, never in this repo) found glance and plain file search equally right with Opus (63 of 64) and glance 9% dearer; Sonnet used 29% fewer tokens with it, Haiku 21%. An agent pays again at every step for all it was given, so the default answer is now 1,200 tokens of plain text (best passages, then a line for each next match) and the tool descriptions went from 2,400 tokens to 1,150. On the 46 development questions Opus used 42% fewer tokens and Sonnet 28%, as often right. Stating the default budget in the schema made agents ask for twice as much, so it is not stated. Tried and left out: long sections in parts, several wordings in one call, and meaning-based ranking (EmbeddingGemma beat words on the vault of mixed languages, 13 answers to 8 in 1,000 tokens, and lost on the other, 15 to 21; MiniLM lost on both), which costs 1.2 GB and half an hour of first reading. The JSON answer stays behind `--json`, at 4,000 tokens.
+
 ## 2026-12-22 — What an agent reads is bounded, exact and unambiguous
 
 Six changes from what three agents asked for (list in [[status]]). Lists stop at a size and not a count, because an entry goes from 10 tokens to 150; a cut `--links` or `--outline` becomes an object, so nobody takes it for the whole. A section goes out as the file's bytes, but the search reads the drawn text, where a link is its words and not its address. A `note` or heading that means several things is refused, while a link always leads somewhere: beside it first, then the nearest, and the doctor says so without a flag, since the link works. `if_rev` covers the whole note, is optional, is compared under the lock, and its refusal does not give the new revision, which a blind retry would use. A new note is linked into place, never renamed over one. A replaced note ranks lower (0.7) and is not hidden: it may be what was asked.
@@ -48,10 +52,6 @@ Luca asked that another Opus agent answer *How I judge it* in his place, then co
 ## 2026-12-21 — The repo is built for agents: one gate, eyes on the TUI, a short guide
 
 Luca named three pains: checking agents' work by hand, broken conventions, context cost. (1) Agents may now drive the TUI: `verify-glance` runs glance in a pty with its own small emulator and prints the screen. This reopens the 2026-12-17 choice of no PTY driver, as evidence for the `[manual]` checks, not as scenarios in `make test`; the gate only checks that the driver works. The case for it: a table fix passed CI while it misaligned the Reader. (2) `make check` runs every check without stopping at the first failure, and CI runs the same; conventions became lints that name the fix (7 old commits broke the no-trailer rule while it was prose), with known debt in ledgers that only shrink. (3) AGENTS.md went from 2,350 words to under 900, capped at 1,500; the module map and invariants moved to docs/ARCHITECTURE.md. Not adopted, as too much machinery for one 11k-line C program: a feature registry, a limits ledger, formal models, an architecture JSON.
-
-## 2026-12-21 — `--context` defaults to 4,000 tokens; 0 still means no cap
-
-Without a budget, retrieval cost twice a raw read, which contradicts the product's one claim. The CLI and `vault_context` share `CONTEXT_DEFAULT_BUDGET` (agent.h), set to the figure the plugin command and docs already used. An explicit 0 keeps its meaning so a caller who wants everything can still ask. De-duplicating nested sections is the separate, still open half ([[status]]).
 
 ## 2026-12-17 — Table columns are sized by terminal display width
 
