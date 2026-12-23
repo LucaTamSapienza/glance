@@ -187,7 +187,7 @@ typedef struct { const char *name, *desc, *schema; } ToolDef;
 
 static const ToolDef TOOLS[] = {
     { "vault_context",
-      "Search the notes. Returns the best passages in full, each under == NOTE:LINES > HEADING in the note's own words, then other matches in one line each. It matches words, not meaning: use words the notes would use. Open more with vault_section.",
+      "Search the notes. Returns the best passages in full, each under == NOTE:LINES > HEADING in the note's own words, then other matches in one line each. It matches words, not meaning: give the question's words, then synonyms, in each language the notes may use. Open more with vault_section.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"leave out; only raise it when an answer was cut too short\"},\"in\":{\"type\":\"string\",\"description\":\"only this folder of dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"frontmatter KEY=VALUE, all must hold\"},\"since\":{\"type\":\"string\",\"description\":\"YYYY-MM-DD or later\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
       "Read one section of a note, as its own lines. rev is for if_rev when you write.",

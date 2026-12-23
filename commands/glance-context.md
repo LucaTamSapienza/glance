@@ -24,6 +24,6 @@ The output is an overview in plain text:
   means no note has these words: try others, also in the other language of the notes, before
   saying that the notes do not cover it.
 
-Search first with the question's own words, then with other words for the same things: glance
-matches words, not meanings. Raise `--budget` (1,200 tokens by default) only when an answer was
+glance matches words, not meanings: search with the question's own words, then synonyms, in each
+language the notes may use. Raise `--budget` (1,200 tokens by default) only when an answer was
 cut too short, and pass an explicit vault directory if the notes live elsewhere.

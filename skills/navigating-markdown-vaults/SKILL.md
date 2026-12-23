@@ -45,8 +45,9 @@ answer mean it was cut: `--limit N` shows the first N entries, `--limit 0` all o
 `--context` answers in plain text: the best passages in full, each under `== NOTE:LINES > HEADING`,
 then the next matches in one line each, then how many more there are. Open a one-line match, or
 the rest of a passage marked `[part of a section …]`, with `--section` instead of raising the
-budget. It matches words, not meaning: with `no results`, or when something is missing, search
-again with other words, also in the other language of the notes. `--json` gives a program every field.
+budget. It matches words, not meaning: give the question's words, then synonyms, in each language
+the notes may use, and search again with others when something is missing. `--json` gives a program
+every field.
 
 ## How to work
 

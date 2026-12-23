@@ -235,8 +235,15 @@ rewritten in words the notes do not use.
   scored above the right one. Names, codes and dates tell them apart, and weigh little for it.
 - **It is heavy.** A model of 220 MB, 11 minutes to read both vaults (9.6 MB of notes), an
   index nearly three times their size, and vectors to redo at every edit.
-- **The question's own words come first.** Where they match, a search with more words finds
-  less (21 against 29), so other words are for the second try.
+- **The question's words, then synonyms, in one search.** In the first 1,200 tokens of glance
+  itself, the question alone gave the answer 35 times as asked and 4 in other words; a search
+  an agent wrote, with synonyms in both languages, 33 and 23. No other use of the words did
+  better on both: counted at a fifth of the question's they gave 39 and 8; joining them as
+  alternatives, adding words from glance's own best matches and cutting words to their stems
+  were tried too.
+- **So the tool asks for them.** With that sentence in the description of `vault_context`, Fable
+  searched less often in 36 of the 92 questions and more often in 11, and was right in 90
+  instead of 89. The cost did not clearly change (−4%, between −16% and +12%).
 - EmbeddingGemma-300M did better as asked (28 alone, 31 in the best mix), for 1.2 GB and 43
   minutes. It was not tried in other words.
 
