@@ -3,10 +3,6 @@
 
 #include <stdlib.h>
 
-/* What each section already taken from a note leaves of the worth of its others. Between
- * 0.6 and 0.9 the answers found were the same (2026-12-22, 24 questions on two real vaults). */
-#define CTX_REPEAT 0.8
-
 /* Order candidate indices by score desc, breaking ties by index asc. Used with
  * qsort_r-free portability: the candidate array is passed through a file-static
  * pointer set just before the sort (single-threaded CLI path). */

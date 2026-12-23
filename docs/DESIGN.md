@@ -189,9 +189,12 @@ needed (the "it was at token 4001" problem). The budget therefore:
   and a count of the rest — so the agent *knows* there is more and can
   follow up (`read_section` on a dropped item) or raise the budget. **Never a
   silent drop.**
-- falls back **coarse-to-fine**: a highly relevant note that does not fit at
-  section granularity is included as its **abstract/outline** (cheap) rather than
-  dropped — never invisible, only lower-resolution.
+- falls back **coarse-to-fine**: a section that does not fit is given as an **extract**, the
+  lines in it that answer, or, when only its heading or name match, as its **abstract**.
+- is **shared in two halves** when not everything fits: whole sections, which carry the
+  context, and extracts of others, so that more notes are heard. What one half leaves goes
+  to the other. On 46 questions on two real vaults the answer was in the bundle 41 times at
+  4,000 tokens against 37 with sections alone, and 37 against 34 at 2,000 (2026-12-22; tuned on the same questions).
 - selects **diversity-aware**, not pure top-score: cover several relevant
   notes/sections instead of over-spending on one, lowering the chance the needed
   span is starved. Each section taken from a note lowers the worth of its others, so a
@@ -313,6 +316,12 @@ bytes of the file (`source_lines`), because it may write it back, and a drawn co
 targets and can cost more than the source. The BM25 index and the embedder read the section as
 drawn (`section_text`), where a link is its words and not its address. An `abstract` is drawn
 text too: it is there to be cheap, not to be edited.
+
+**An extract is the note's own lines, never a summary** (`extract.c`): the paragraph, list item,
+table row or code block with most of the question's words, the rare ones worth more. It names
+its lines and what the whole section costs, and it stands under what it cannot be read without:
+a row under the table's header, a nested item under its parent. An agent that needs the
+exception in the next paragraph can see that there is more, and at what price.
 
 The read side + MCP + receipt is the adoption wedge (maximum perceived value,
 low risk, mostly refinement of existing code). Write comes last because, for the

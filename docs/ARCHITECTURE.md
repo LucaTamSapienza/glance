@@ -54,6 +54,7 @@ src/
   bm25.c         Okapi BM25 lexical ranking index (the retrieval core)
   embed.c        embedding seam: Embedder interface + a hashing default + cosine
   terms.c        what a word is in a question and a note: accents, endings, filler words
+  extract.c      the passages of a section that answer a question: paragraph, list item, table row
   context.c      budget planner: score order, diversity, coarse-to-fine, manifest
   meta.c         what a note's frontmatter says of it: status, dates, the filters of --context
   edit.c         surgical source edits: section append/insert/replace, frontmatter values as YAML

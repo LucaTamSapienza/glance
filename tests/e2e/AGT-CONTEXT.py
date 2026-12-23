@@ -36,11 +36,11 @@ def run(t):
     best_first = sorted((c for c in everything["chunks"] if (c["note"], c["anchor"]) not in kept),
                         key=lambda c: -c["score"])
     t.check("AGT-CONTEXT-3", kept and [x["score"] for x in small["truncated"]]
-            == [c["score"] for c in best_first[:len(named)]] and all(c["granularity"] == "abstract" for c in small["chunks"])
+            == [c["score"] for c in best_first[:len(named)]] and all(c["granularity"] in ("abstract", "extract") for c in small["chunks"])
             and named and not set(kept) & set(named)
             and all({"note", "anchor", "tokens"} <= set(x) for x in small["truncated"])
             and small.get("truncated_more", 0) > 0
-            and len(kept) + len(named) + small.get("truncated_more", 0) == len(everything["chunks"]))
+            and len(set(kept)) + len(named) + small.get("truncated_more", 0) == len(everything["chunks"]))
 
     none = t.glance("--context", "zzzqqq", v, "--budget", 100)
     t.check("AGT-CONTEXT-4", none.code == 0 and none.json()["chunks"] == []
@@ -131,11 +131,60 @@ def run(t):
     got = {c["anchor"]: c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
     t.check("AGT-CONTEXT-20", {a: c["text"] for a, c in got.items()} == {"": pre, "Okapi": own + tail}
             and all(c["tokens"] == cost(c["text"]) for c in got.values()), got)
-    brief = [c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 180).json()["chunks"] if c["anchor"]]
+    t.note("brief/n.md", "# Okapi\n\nsee [the plan](archive/zanzibar.md), [[note|label]] and **bold**\n\n" + "altre parole\n" * 200)
+    brief = t.glance("--context", "okapi", t.dir / "brief", "--budget", 180).json()["chunks"]
     t.check("AGT-CONTEXT-21", [c["granularity"] for c in brief] == ["abstract"] and "see the plan, label and bold" in brief[0]["text"], brief)
     t.check("AGT-CONTEXT-22", t.glance("--context", "zanzibar", t.dir / "own").json().get("message") == "no results"
             and found("own", "plan label") == ["n.md#Okapi"])
+    extracts(t)
     filters(t)
+
+
+def extracts(t):
+    """The lines that answer, when their whole section costs too much."""
+    def ask(folder, question, budget):
+        """The chunks of an answer, and whether each extract is the note's own lines."""
+        chunks = t.glance("--context", question, t.dir / folder, "--budget", budget).json()["chunks"]
+        short = [c for c in chunks if c["granularity"] == "extract"]
+        exact = all(c["text"] in "\n".join((t.dir / folder / c["note"]).read_text().split("\n")[c["start_line"] - 1:c["end_line"]])
+                    and c["text"].count("\n") == c["end_line"] - c["start_line"] and c["tokens"] == cost(c["text"]) for c in short)
+        return chunks, short, exact
+
+    prose = "\n\n".join("paragrafo %d con altre parole di contorno" % i for i in range(300))
+    long = "## Lungo\n\n%s\n\nil quokka dorme\nnella tana %s\n\n%s\n" % (prose, "a nord " * 12, prose)
+    t.note("mid/n.md", "---\na: b\n---\n# T\n\n" + long)
+    chunks, short, exact = ask("mid", "dove dorme il quokka", 400)
+    t.check("AGT-CONTEXT-43", len(chunks) == len(short) == 1 and exact and short[0]["text"].startswith("il quokka dorme\nnella tana")
+            and short[0]["anchor"] == "Lungo" and short[0]["end_line"] == short[0]["start_line"] + 1
+            and short[0]["section_tokens"] == cost(long) and "under" not in short[0] and "cut" not in short[0], chunks)
+
+    rows = "".join("| pianta%d | %d euro al vaso |\n" % (i, i) for i in range(200))
+    t.note("table/n.md", "# Listino\n\n| Nome | Prezzo |\n|---|---|\n" + rows + "| baobab | 90 euro |\n")
+    t.note("list/n.md", "# Regole\n\n%s\n\nNon si paga per:\n\n- visite\n- corsi\n  - di vela\n  - di canoa\n" % prose)
+    row, item, first = ask("table", "baobab", 400), ask("list", "canoa", 400), ask("list", "visite", 400)
+    t.check("AGT-CONTEXT-44", [[(c["text"], c.get("under")) for c in x[1]] for x in (row, item, first)]
+            == [[("| baobab | 90 euro |", "| Nome | Prezzo |")], [("  - di canoa", "- corsi")], [("- visite", "Non si paga per:")]]
+            and row[2] and item[2] and first[2], (row[0], item[0], first[0]))
+
+    t.note("wall/n.md", "# Muro\n\n%s narvalo %s\n" % ("\u00e8 una parola " * 900, "\u00e8 una parola " * 900))
+    chunks, short, exact = ask("wall", "narvalo", 900)
+    t.check("AGT-CONTEXT-45", len(short) == 1 and exact and short[0].get("cut") is True and "narvalo" in short[0]["text"]
+            and len(short[0]["text"].encode()) <= 1600, chunks)
+
+    for i in range(6):
+        t.note("many/n%d.md" % i, "# N%d\n\n%s\n\nil lemure numero %d mangia frutta e foglie\n" % (i, "\n\n".join(["altre parole"] * 150), i))
+        t.note("few/n%d.md" % i, "# N%d\n\n%s\n\nil lemure numero %d mangia frutta e foglie\n" % (i, "altre parole", i))
+    chunks, short, exact = ask("many", "lemure", 1800)
+    t.check("AGT-CONTEXT-46", exact and len({c["note"] for c in chunks}) == len(chunks) == 6
+            and {c["granularity"] for c in chunks} == {"section", "extract"} and not ask("few", "lemure", 4000)[1]
+            and len(ask("few", "lemure", 4000)[0]) == 6 and not ask("many", "lemure", 0)[1], chunks)
+
+    t.note("nest/n.md", "# Uno\n\n%s\n\n## Due\n\n%s\n\n### Tre\n\nil dugongo nuota piano\n\n%s\n" % (prose, prose, prose))
+    chunks, short, exact = ask("nest", "dugongo", 1500)
+    t.check("AGT-CONTEXT-47", exact and [(c["anchor"], c["text"]) for c in chunks] == [("Tre", "il dugongo nuota piano")], chunks)
+    t.note("short/n.md", "# Uno\n\n%s\n\n## Due\n\n%s\n" % (prose, "il tapiro mangia le foglie della riva " * 12))
+    chunks = ask("short", "tapiro", 600)[0]
+    t.check("AGT-CONTEXT-48", [(c["anchor"], c["granularity"]) for c in chunks] == [("Due", "section")], chunks)
 
 
 def filters(t):

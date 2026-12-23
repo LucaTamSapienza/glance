@@ -43,7 +43,8 @@ Every list stops at about 4,000 tokens, what matters most first. `total` and `sh
 answer mean it was cut: `--limit N` shows the first N entries, `--limit 0` all of them.
 
 `--context` returns `{query, budget_tokens, chunks, truncated, truncated_more, receipt}`: `chunks`
-is what fits (some as full sections, some as cheaper abstracts), `truncated` is
+is what fits: whole sections, `extract`s (only the lines of a long section that match, with
+`section_tokens`, the price of all of it) and cheaper abstracts. `truncated` is
 the best of what was left out, with scores, and `truncated_more` counts the rest.
 The budget and the receipt cover the whole output. With no chunks, `message` says
 whether there were no results or the budget was too small. Follow up on a dropped item with

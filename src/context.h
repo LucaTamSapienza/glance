@@ -20,6 +20,10 @@
  * All I/O (scanning the vault, rendering, scoring) lives in the caller; this
  * module is pure. */
 
+/* What each section already taken from a note leaves of the worth of its others. Between
+ * 0.6 and 0.9 the answers found were the same (2026-12-22, 24 questions on two real vaults). */
+#define CTX_REPEAT 0.8
+
 typedef struct {
     int    note_id;          /* groups candidates from the same note */
     double score;            /* final relevance (BM25 + graph prior) */
