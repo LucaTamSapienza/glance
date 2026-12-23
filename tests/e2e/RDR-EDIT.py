@@ -209,10 +209,12 @@ def random_keys(t, seed, mode, size):
 
 
 def typed(ui, *steps):
-    """Send steps the way a hand does, not a paste: a pause after each."""
+    """Send steps the way a hand does, not a paste: once glance shows each one and waits for
+    the next, a pause that no paste has."""
     for step in steps:
-        ui.keys(step).taken()
-        ui.until(lambda u: True)                           # its frame is painted
+        before = ui.lines, ui.cursor
+        ui.keys(step).until(lambda u: (u.lines, u.cursor) != before, patience=1)
+        ui.waiting()
         ui.pump(0.04)
 
 

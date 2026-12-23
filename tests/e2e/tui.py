@@ -11,6 +11,7 @@ import importlib.util
 import os
 import re
 import struct
+import subprocess
 import termios
 import time
 from types import SimpleNamespace
@@ -104,6 +105,15 @@ class Tui:
             unread = struct.unpack("i", fcntl.ioctl(tty, termios.FIONREAD, b"\0" * 4))[0]
             os.close(tty)
             if not unread:
+                return
+
+    def waiting(self):
+        """Wait until glance has painted all it had to and sleeps until the next key. A pause
+        that means something to glance is counted from here, however slow the machine is."""
+        end = time.time() + PATIENCE
+        while time.time() < end and self.quit_status() is None:
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(self.s.pid)], capture_output=True).stdout
+            if not self.s.read(0.005) and state.startswith(b"S"):
                 return
 
     def paste(self, text):
