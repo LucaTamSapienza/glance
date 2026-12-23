@@ -1,25 +1,98 @@
 name: release
 
+# A version tag (v0.2.0) builds the downloads, tries each on a machine that has none of the
+# libraries, runs every test, and only then leaves them in a draft release. The draft is not
+# public: publishing it is the owner's decision. A pull request that changes how the downloads
+# are made builds and tries them too, and stops there.
+#
+# To release: raise src/version.h in a pull request, tag main once it is merged, read the draft,
+# write what is new in it, publish it.
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "scripts/dist.sh", "src/version.h", Makefile]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  tests:                 # a pull request has its own run of these
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/test.yml
+
   build:
-    runs-on: macos-latest
+    strategy:
+      matrix:
+        include:
+          - { on: macos-latest, name: Darwin_arm64 }
+          - { on: ubuntu-22.04, name: Linux_x86_64 }        # the oldest here: glance then runs on
+          - { on: ubuntu-22.04-arm, name: Linux_aarch64 }   # every Linux with its C library or a newer one
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - name: Install dependencies
-        run: brew install md4c notcurses
-      - name: Build
-        run: make
-      - name: Package
-        run: tar -czf glance_${{ github.ref_name }}_darwin_arm64.tar.gz glance glance-render README.md LICENSE -C build Glance.app
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/checkout@v7
+      - name: The tag is the version glance prints
+        if: github.ref_type == 'tag'
+        run: grep -qx "#define GLANCE_VERSION \"${GITHUB_REF_NAME#v}\"" src/version.h
+      - name: Install build tools
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ninja pkgconf
+          else sudo apt-get update && sudo apt-get install -y cmake ninja-build pkg-config; fi
+      - name: Build the download
+        run: scripts/dist.sh
+      - uses: actions/upload-artifact@v7
         with:
-          files: glance_*.tar.gz
+          name: ${{ matrix.name }}
+          path: build/dist/out/
+          retention-days: 7
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: macos-15, name: Darwin_arm64 }            # older than the one it is built on
+          - { on: ubuntu-24.04, name: Linux_x86_64 }
+          - { on: ubuntu-24.04-arm, name: Linux_aarch64 }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.name }}
+          path: out
+      - name: Unpack it as the README says
+        run: mkdir try && tar -xzf "out/glance_$(uname -s)_$(uname -m).tar.gz" --strip-components=1 -C try && try/bin/glance --version
+      - name: Older and other Linuxes start it
+        if: runner.os == 'Linux'
+        run: |
+          for system in ubuntu:22.04 debian:12 fedora:latest; do
+            docker run --rm -v "$PWD/try:/glance:ro" -v "$PWD/memory:/notes:ro" "$system" \
+              /glance/bin/glance --context "why does a search answer with an overview" /notes > found.txt
+            grep -q "^== " found.txt || { echo "$system: no answer"; cat found.txt; exit 1; }
+          done
+      - name: Every test that needs no compiler
+        run: |
+          cd tests/e2e
+          GLANCE_BIN_DIR="$GITHUB_WORKSPACE/try/bin" python3 run.py $(basename -s .py *-*.py | grep -v PRV-UI)
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [tests, try]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+      - name: Leave them in a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for file in out/*/*; do mv "$file" .; done     # every build brings the same sources
+          sha256sum glance_* > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "glance ${GITHUB_REF_NAME#v}" --generate-notes glance_* SHA256SUMS

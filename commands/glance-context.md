@@ -10,7 +10,7 @@ the directory; otherwise use the current vault/working directory).
 First make sure glance is installed, then retrieve the bundle:
 
 ```bash
-command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
+command -v glance >/dev/null || { echo "glance not found — install it: https://github.com/LucaTamSapienza/glance#install"; exit 1; }
 glance --context "$ARGUMENTS" .
 ```
 

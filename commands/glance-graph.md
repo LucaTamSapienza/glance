@@ -7,7 +7,7 @@ Map the link structure of the vault directory in `$ARGUMENTS`. If that is empty,
 `.` (the current directory) in its place below.
 
 ```bash
-command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
+command -v glance >/dev/null || { echo "glance not found — install it: https://github.com/LucaTamSapienza/glance#install"; exit 1; }
 glance --graph "$ARGUMENTS"
 ```
 

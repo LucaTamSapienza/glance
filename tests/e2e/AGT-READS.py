@@ -99,7 +99,7 @@ def run(t):
     doc = t.note("cli/doc.md", "# C# notes\n\nsharp\n\n## Q #1\n\none\n")
     wrong = [["--outline"], ["--section"], ["--links"], ["--context"], ["--backlinks", "a"], ["--neighbors", "a"], ["--since", "5"],
              ["--graph"], ["--edit", doc, "append", "x"], ["--set-frontmatter", doc, "k"], ["--export"], ["--theme"],
-             ["--version"], ["--outlin", doc], [doc, "--outline"],
+             ["--verbose"], ["--outlin", doc], [doc, "--outline"],
              ["--outline", doc, "--dept", "1"], ["--context", "q", t.dir, "--budgte", "9"]]
     got = [t.glance(*a, code=None) for a in wrong]
     t.check("AGT-READS-16", all(r.code == 2 and not r.out and ("usage: " in r.err or "unknown option" in r.err) for r in got))

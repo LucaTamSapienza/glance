@@ -276,6 +276,23 @@ binding are in
 
 ## Install
 
+For a Mac with an Apple chip, or Linux on x86-64 or ARM (Ubuntu 22.04, Debian 12 or newer).
+Everything glance needs is inside the download:
+
+```sh
+mkdir -p ~/.local
+curl -fL "https://github.com/LucaTamSapienza/glance/releases/latest/download/glance_$(uname -s)_$(uname -m).tar.gz" |
+  tar -xz --strip-components=1 -C ~/.local
+glance --version     # ~/.local/bin has to be on your PATH
+```
+
+On a Mac use this command and not the browser: macOS blocks what a browser downloads unless it
+carries a paid Apple signature. Export to PDF goes through Chrome, WeasyPrint or wkhtmltopdf. On
+Linux the clipboard and opening web links do not work yet, and the preview window (`--ui`) comes
+only with a build from source.
+
+### From source
+
 Requires a C11 compiler, Python 3.9+ (only for `make test`), [md4c](https://github.com/mity/md4c),
 [notcurses](https://github.com/dankamongmen/notcurses), and `pkg-config`:
 
@@ -294,9 +311,8 @@ For a no-sudo install: `make install PREFIX=~/.local` (with `~/.local/bin` on yo
 `PATH`). On Ubuntu 24.04 the libraries come from `sudo apt install libmd4c-dev
 libnotcurses-dev libncurses-dev pkg-config`. The preview app is installed under `PREFIX/libexec/glance/Glance.app`
 (`PREFIX/libexec/glance/glance-preview` on Linux).
-`make uninstall` removes both binaries and the app. From a release archive, keep
-`Glance.app` beside the `glance` executable. Building the app also requires the
-macOS SDK / Command Line Tools (`xcode-select --install`).
+`make uninstall` removes both binaries and the app, downloaded or built. Building the app also
+requires the macOS SDK / Command Line Tools (`xcode-select --install`).
 
 ## Why C, and why own the renderer
 

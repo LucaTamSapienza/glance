@@ -8,9 +8,9 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 19 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 372 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
+Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 19 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 374 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
 
-Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: releases behind the gate, splitting `tui.c`. Done: MCP tools that keep to one folder (`glance mcp --root DIR`, `fence.c`), fuzzed with hostile paths; one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
+Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: splitting `tui.c`. Done: MCP tools that keep to one folder (`glance mcp --root DIR`, `fence.c`), fuzzed with hostile paths; one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 
@@ -35,8 +35,8 @@ to `auto`, following macOS light/dark appearance at opening, independently of
 the terminal theme. Explicit `--theme NAME` overrides it. Local images resolve
 against the document directory; web/mail links open externally. No editing,
 live reload or local note navigation. JavaScript is disabled and a preview
-CSP blocks frames/forms. `make` builds the companion, `make install` includes
-it under `libexec/glance`, and release archives carry it beside the CLI.
+CSP blocks frames/forms. `make` builds the companion, `make install` and the
+Mac download put it under `libexec/glance`.
 Decision: [[decisions]].
 
 **Agent-side** (M1–M4 of docs/DESIGN.md) is shipped: bounded reads
@@ -68,8 +68,9 @@ images are links, and the doctor names the missing ones.
 cannot initialize; [[lessons]]) and in CI (macos-latest, PR #27).
 `make test-ui` passes locally against real WebKit: rendering, local images,
 Unicode filenames, system appearance, explicit themes and unchanged source.
-The TUI and clipboard still need hand verification. The release artefact is
-darwin_arm64 only and includes the native companion.
+The TUI and clipboard still need hand verification.
+
+Releases (2026-12-23): a tag that matches `src/version.h` starts `.github/workflows/release.yml`: all the tests, `scripts/dist.sh` for Apple-chip Macs (macOS 11 or newer) and for Linux on x86-64 and ARM, the scenarios against each download on a machine without the libraries, then a draft release, which the owner publishes. The download is the tree `make install` makes. The two Go releases (v0.1.0, v0.1.1) are hidden as drafts. `main` takes only PRs whose two CI checks are green.
 
 Native app icon (2026-09-18, PR #28): the user-approved paper-eye logo with a mint cursor is preserved in `macos/Glance.png`. The build generates a transparent `.icns` with standard/Retina sizes and bundles it through `CFBundleIconFile`; install and release layouts carry it automatically. Installed under `~/.local`; all 30 UBSan suites and `make test-ui` pass, and all 10 icon representations decode correctly. Build/install refresh the outer bundle modification date so Launch Services notices icon changes; the installed app registration was refreshed and a fresh launch resolves the logo ([[lessons]]).
 

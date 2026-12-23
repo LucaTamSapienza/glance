@@ -1,6 +1,7 @@
 """AGT-MCP: the stdio MCP server and its untrusted-input boundary."""
 import json
 import os
+import re
 import sys
 
 
@@ -26,6 +27,9 @@ def run(t):
             and by_id[1]["result"]["serverInfo"]["name"] == "glance"
             and by_id[1]["result"]["protocolVersion"] == "2024-11-05"
             and "str-id" in by_id)
+    version = t.glance("--version").out
+    t.check("AGT-MCP-53", re.fullmatch(r"glance \d+\.\d+\.\d+\n", version)
+            and by_id[1]["result"]["serverInfo"]["version"] == version.split()[1], version)
     tools = {x["name"]: x for x in by_id[2]["result"]["tools"]}
     expected = {"vault_context", "vault_section", "vault_outline", "vault_neighbors",
                 "vault_backlinks", "vault_since", "vault_links", "vault_graph",
