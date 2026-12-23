@@ -30,15 +30,22 @@ _ptsname = ctypes.CDLL(None).ptsname           # os.ptsname needs Python 3.13
 _ptsname.argtypes, _ptsname.restype = [ctypes.c_int], ctypes.c_char_p
 
 
+def no_terminal():
+    """Why the system gives no pseudo-terminal, or None where it does."""
+    try:
+        for fd in os.openpty():
+            os.close(fd)
+    except OSError as e:
+        return e
+
+
 def scenario(run):
     """Wrap a scenario's run(t): where the system has no pseudo-terminal, say so and
     record its checks as skipped instead of failing."""
     def wrapped(t):
-        try:
-            for fd in os.openpty():
-                os.close(fd)
-        except OSError as e:
-            print("SKIPPED %s: no pseudo-terminal here (%s), nothing was checked" % (t.feature, e))
+        missing = no_terminal()
+        if missing:
+            print("SKIPPED %s: no pseudo-terminal here (%s), nothing was checked" % (t.feature, missing))
             note = (ROOT / "review" / (t.feature + ".md")).read_text(encoding="utf-8")
             for cid in re.findall(r"^- (%s-\d+)  " % t.feature, note, re.M):
                 t.check(cid, True, "skipped")

@@ -1,8 +1,27 @@
 """RND-IMAGE: images in glance-render reserve rows by aspect ratio."""
+import base64
 import os
 import struct
 
 from e2e import plain, png, style_of
+from tui import Tui, no_terminal
+
+# 32 x 8 pixels, the left half red and the right half blue, in each format.
+HALVES = {
+    "png": "iVBORw0KGgoAAAANSUhEUgAAACAAAAAIAQMAAACiS2/sAAAABlBMVEXcFBQUFNwwZNYXAAAAE0lEQVR42mNkYPjPwMTAwECAAAAmQwEPYu1fTwAA"
+           "AABJRU5ErkJggg==",
+    "jpeg": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQ"
+            "YEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCAAIACAD"
+            "AREAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFwEBAQEBAAAAAAAAAAAAAAAAAAcFBv/EABQR"
+            "AQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AILMdyAkqYnoD//Z",
+    "gif": "R0lGODdhIAAIAIEAANwUFBQU3AAAAAAAACwAAAAAIAAIAAAIMgABCBxIsCCAAAgTKlwYwKDDgQwjJnz4UKJEig4tRsRoUCNDjgU9LgRJUKRCkhBN"
+           "IgwIADs=",
+    "bmp": "Qk0+AQAAAAAAAD4AAAAoAAAAIAAAAAgAAAABAAgAAAAAAAABAADEDgAAxA4AAAIAAAACAAAAFBTcANwUFAAAAAAAAAAAAAAAAAAAAAAAAQEBAQEB"
+           "AQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEBAQEAAAAAAAAAAAAA"
+           "AAAAAAAAAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEBAAAAAAAAAAAAAAAAAAAAAAEBAQEBAQEBAQEBAQEB"
+           "AQEAAAAAAAAAAAAAAAAAAAAAAQEBAQEBAQEBAQEBAQEBAQAAAAAAAAAAAAAAAAAAAAABAQEBAQEBAQEBAQEBAQEB",
+    "webp": "UklGRkwAAABXRUJQVlA4IEAAAAAQAwCdASogAAgAAUAmJaACdMoRwN4B+IH6q8YFygATfQAA/vHcj/x7l9gfn/8RI9MQVn/rs9OVNYK1noRtAAAA",
+}
 
 
 def reserved(output, alt):
@@ -14,6 +33,20 @@ def reserved(output, alt):
             break
         n += 1
     return n
+
+
+def drawn(t, kind):
+    """Whether the Reader draws the halves of this picture, red beside blue, above the next text."""
+    def shown(ui):
+        rows = [i for i, line in enumerate(ui.lines) if line.startswith("after")]
+        cells = [(y, x, [int(bg[i:i + 2], 16) for i in (1, 3, 5)]) for y, a, b, bg, _ in ui.spans() if bg for x in range(a, b + 1)]
+        red = [(y, x) for y, x, (r, g, b) in cells if r > 180 and b < 80]
+        blue = [(y, x) for y, x, (r, g, b) in cells if b > 180 and r < 80]
+        return (rows and min(len(red), len(blue)) > 60 and max(red)[0] < rows[0]
+                and max(x for _, x in red) <= min(x for _, x in blue) + 1)
+    files = {"n.md": "before\n\n![p](p.%s)\n\nafter\n" % kind, "p." + kind: base64.b64decode(HALVES[kind])}
+    with Tui(t, files, "n.md", size=(60, 24)) as ui:
+        return ui.until(shown)
 
 
 def run(t):
@@ -61,3 +94,9 @@ def run(t):
     shapes = t.render("-w", 40, t.note("shapes.md", "".join("![%s](%s/flat.%s)\n\nafter\n\n" % (n, t.dir, n) for n in flat))).out
     t.check("RND-IMAGE-9", {n: reserved(shapes, n) for n in flat} == {n: 5 for n in flat}
             and "4" in style_of(shapes, "gif").split(";"), plain(shapes))
+
+    missing = no_terminal()
+    seen = {} if missing else {kind: bool(drawn(t, kind)) for kind in HALVES}
+    if missing:
+        print("SKIPPED RND-IMAGE-10: no pseudo-terminal here (%s)" % missing)
+    t.check("RND-IMAGE-10", all(seen.values()), seen)
