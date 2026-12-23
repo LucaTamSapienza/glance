@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-23 — The download carries its libraries, and a person publishes it
+
+Luca's word. Homebrew's notcurses drags in 23 libraries (41 MB), among them a GPL ffmpeg that a program under MIT should not ship. So `scripts/dist.sh` builds six pinned sources into glance itself, ffmpeg under the LGPL with only the picture decoders, and the sources go beside the download, as the LGPL asks. Left out: stb_image, which reads no WebP, and a download that asks for Homebrew first. A tag makes a draft and nothing public: the tests and a try on machines without the libraries come first, then the owner publishes. No Intel Macs and no Linux preview window until someone asks. The Go releases were hidden, because they were all a visitor could download.
+
 ## 2026-12-23 — A search answers with an overview, and the tools say little
 
 Luca's aim: glance is born to be cheaper. A sealed exam (64 questions, two real vaults, blind graders; private, never in this repo) found glance and plain file search equally right with Opus (63 of 64) and glance 9% dearer; Sonnet used 29% fewer tokens with it, Haiku 21%. An agent pays again at every step for all it was given, so the default answer is now 1,200 tokens of plain text (best passages, then a line for each next match) and the tool descriptions went from 2,400 tokens to 1,150. On the 46 development questions Opus used 42% fewer tokens and Sonnet 28%, as often right. Stating the default budget in the schema made agents ask for twice as much, so it is not stated. Tried and left out: long sections in parts, several wordings in one call, asking for synonyms in the first search (easy questions cheaper, hard ones dearer: [DESIGN](../docs/DESIGN.md) §6), and meaning-based ranking (EmbeddingGemma beat words on the vault of mixed languages, 13 answers to 8 in 1,000 tokens, and lost on the other, 15 to 21; MiniLM lost on both), which costs 1.2 GB and half an hour of first reading. So PR #26 (MiniLM) was closed, its branch kept, and ranking by meaning dropped: Luca finds a model, an index and vectors to redo at every edit too heavy for glance, and the agent brings the meaning by searching again with other words (now in STRATEGY.md). The JSON answer stays behind `--json`, at 4,000 tokens.
@@ -115,11 +119,7 @@ If pursued: run the hot-node test, then demand the bolt-on baseline.
 
 ## 2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default
 
-`keyboard = enhanced` keeps the kitty protocol active so Option/Cmd chords
-carry real modifier bits. Legacy stays the default because the protocol once
-leaked onto the shell at exit (iTerm2 — mechanics and un-wedge recipe:
-[[lessons]]); teardown now clears the whole kitty stack in both modes. Flip
-the default only after field testing on real terminals.
+`keyboard = enhanced` keeps the kitty protocol active so Option/Cmd chords carry real modifier bits. Legacy stays the default because the protocol once leaked onto the shell at exit (iTerm2 — mechanics and un-wedge recipe: [[lessons]]); teardown now clears the whole kitty stack in both modes. Flip the default only after field testing on real terminals.
 
 ## 2026-07-01 — Docs reorganized: one source per fact + this memory vault
 
