@@ -287,8 +287,9 @@ glance --version     # ~/.local/bin has to be on your PATH
 ```
 
 On a Mac use this command and not the browser: macOS blocks what a browser downloads unless it
-carries a paid Apple signature. The Linux download has no preview window (`--ui`); build glance
-from source for that.
+carries a paid Apple signature. Export to PDF goes through Chrome, WeasyPrint or wkhtmltopdf. On
+Linux the clipboard and opening web links do not work yet, and the preview window (`--ui`) comes
+only with a build from source.
 
 ### From source
 
