@@ -1,0 +1,4 @@
+# Heavy or regenerable: renders, dependencies, licensed audio
+/node_modules/
+/out/
+/public/audio/
