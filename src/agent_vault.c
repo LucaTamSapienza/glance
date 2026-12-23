@@ -46,7 +46,9 @@ int agent_graph(const char *dir, long limit) {
     const char *n = list_text(&nodes), *e = list_text(&edges);
     putchar('{');
     if (nodes.shown < g.nn || edges.shown < r.ne)
-        printf("\"total\":{\"nodes\":%d,\"edges\":%d},\"shown\":{\"nodes\":%d,\"edges\":%d},",
+        printf("\"total\":{\"nodes\":%d,\"edges\":%d},\"shown\":{\"nodes\":%d,\"edges\":%d},"
+               "\"message\":\"only the most connected notes, a map of the hubs: to find something, search "
+               "(--context, vault_context); for what one note links to, ask about it (--neighbors, vault_neighbors)\",",
                g.nn, r.ne, nodes.shown, edges.shown);
     printf("\"nodes\":[%s],\"edges\":[%s]}\n", n, e);
     list_free(&nodes);

@@ -210,6 +210,9 @@ def run(t):
             and all(e["wiki"] for e in whole["edges"]) and all(map(inside, some)) and len(some[0]["edges"]) == 20
             and all(g.get("shown") == {"nodes": len(g["nodes"]), "edges": len(g["edges"])} for g in some))
 
+    t.check("AGT-READS-64", "message" not in whole and all("most connected" in g.get("message", "") and "--context" in g["message"]
+            and "--neighbors" in g["message"] for g in some))
+
     hops = t.glance("--neighbors", "note-001", big, "--depth", 2, "--limit", 0).json()["neighbors"]
     ages = [c["mtime"] for c in lists["changed"]]
     t.check("AGT-READS-33", [n["distance"] for n in hops] == sorted(n["distance"] for n in hops) and hops[0]["note"] == "hub.md"

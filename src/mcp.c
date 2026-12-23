@@ -208,7 +208,7 @@ static const ToolDef TOOLS[] = {
       "The outbound links of a Markdown file: Markdown links, [[wikilinks]], and with embed=true ![[embeds]] and images.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_graph",
-      "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once.",
+      "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once. On a large vault it is cut to those hubs: it shows what the vault turns around and does not find things; vault_context does, and vault_neighbors shows the links of one note.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_doctor",
       "Vault hygiene report: per note, its size, age, link degree, dangling links (also embeds and images whose file is missing), links whose name several notes have (ambiguous: a fact, not a finding), TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
