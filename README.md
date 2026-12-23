@@ -5,7 +5,7 @@
 <h1 align="center">glance</h1>
 
 <p align="center">
-  <b>A memory layer that lets your agent read a Markdown brain for a fraction of the tokens.</b><br>
+  <b>A memory layer that lets your agent read a Markdown brain with a third fewer tokens.</b><br>
   Local, written in C, no index to build. It is also a terminal reader and editor for the same files.
 </p>
 
@@ -18,9 +18,8 @@ from it, it usually greps and then loads whole files. That costs thousands of
 tokens per question, and the agent never sees how the notes connect.
 
 glance sits between the agent and the folder. The agent asks a question and
-sets a token budget; glance returns the sections that answer it, each with a
-citation, a list of what it left out, and a **token receipt** that says what
-the lookup cost compared with reading the files.
+gets an overview: the passages that answer it, each with its note and lines, the
+next matches in one line each, and how many more there are.
 
 ## See it work
 
@@ -66,6 +65,29 @@ agent chooses from:
 An answer stops at 1,200 tokens unless `--budget` says otherwise. When nothing comes back it
 says why: `no results`, or a budget too small for any match. A program that wants every field
 asks for `--json`.
+
+## Is it cheaper? Measured
+
+The same agent answered the same 64 questions twice, once with glance and once with plain file
+search (grep, glob and read), over two real vaults of about 900 and 470 notes, mostly in Italian
+and English. The questions were made to be hard: rules with exceptions, facts spread over several
+notes, complete lists, notes that disagree, things the notes do not say.
+
+| Per question | Tokens | Cost | Time | Fully right |
+|---|---|---|---|---|
+| Claude Opus 5.6, file search | 82,000 | $0.22 | 18 s | 63 of 64 |
+| **Claude Opus 5.6, glance** | **54,000 (−35%)** | **$0.16 (−28%)** | **14 s** | 63 of 64 |
+| Claude Sonnet 5.6, file search | 104,000 | $0.10 | 18 s | 63 of 64 |
+| **Claude Sonnet 5.6, glance** | **62,000 (−40%)** | **$0.07 (−29%)** | **14 s** | 62 of 64 |
+
+Tokens are all that the model read and wrote in the whole session, tool descriptions included, and
+cost is at API prices. With 95% confidence the token saving is 25 to 44% for Opus and 28 to 52% for
+Sonnet. The answers were graded blind by two other agents, a third settling what they disagreed on.
+
+What this does not show: glance did not make these models more often right, as both got nearly
+everything right anyway. The smaller Haiku 5.5 used 19% fewer tokens on average, a difference that
+may be chance, and was fully right 55 times against 53 but plainly wrong 7 times against 4. The
+notes are private, so the questions cannot be published. (2026-12-23.)
 
 ## How it works
 
