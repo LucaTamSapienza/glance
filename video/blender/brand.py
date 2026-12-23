@@ -56,14 +56,19 @@ def output_transform():
         np.savetxt(stream,samples+weight*(target-source)/255,fmt='%.7f')
     return path
 
-def deliver(src,target):
-    """Apply the film grade in RGB before the 4:2:0 delivery conversion."""
-    if args.mode=='proof':
-        os.replace(src,target)
-        return
+def grade(src,target):
+    """Run the RGB grade outside Blender, overlapping it with the next Cycles frame."""
     graded=target.with_suffix('.colour.png')
-    subprocess.run(['ffmpeg','-nostdin','-v','error','-y','-i',src,
-                    '-vf','format=gbrp,lut3d=file='+str(lut)+',format=rgb24',
-                    '-compression_level','2','-frames:v','1',str(graded)],check=True)
+    proc=subprocess.Popen(['ffmpeg','-nostdin','-v','error','-y','-i',src,
+                           '-vf','format=gbrp,lut3d=file='+str(lut)+',format=rgb24',
+                           '-compression_level','2','-frames:v','1',str(graded)])
+    return proc,Path(src),graded,target
+
+def publish(pending):
+    """Only expose complete, successfully graded PNGs to the resumable render."""
+    if pending is None: return
+    proc,src,graded,target=pending
+    if proc.wait():
+        raise subprocess.CalledProcessError(proc.returncode,proc.args)
     os.replace(graded,target)
-    Path(src).unlink()
+    src.unlink()

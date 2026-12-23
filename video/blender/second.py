@@ -67,7 +67,7 @@ def view(f):
     """Chase the unrolling ends, push through to the editor and rise above the stacks."""
     init,angles,_=flight(629)
     q=ease(629,669,f)
-    drop=peak(f,639,689,717)
+    drop=peak(f,639,673,694)
     stamp=peak(f,734,750,762)
     whip=peak(f,792,815,844)
     macro=peak(f,877,911,1010) if f<911 else 1-ease(977,1005,f)
@@ -107,9 +107,9 @@ def rig():
         pos,rot=view(f)
         pose(cam,f,pos,rot)
         focus=cue(f,(629,4.2),(651,1),(725,1),(754,2.4),(802,2.4),(838,0),(985,0),
-                  (1029,.3),(1076,8.2),(1123,7.3),(1170,8.1),(1208,0))
+                  (1029,.3),(1076,8.2),(1123,7.3),(1170,8.1),(1190,7.77),(1221,0))
         aperture=cue(f,(629,.31),(650,.38),(717,.37),(765,.31),(860,.39),(903,.16),(980,.16),
-                     (1018,.41),(1075,1.33),(1122,2.38),(1141,2.36),(1200,.24),(1240,.13))
+                     (1018,.41),(1075,1.33),(1122,2.38),(1141,2.36),(1194,.87),(1216,.22),(1240,.13))
         key(cam.data.dof,'focus_distance',pos.z-focus,f)
         key(cam.data.dof,'aperture_fstop',aperture,f)
         key(r,'motion_blur_shutter',.39+.22*peak(f,782,808,828)-.16*peak(f,883,935,991),f)
@@ -125,7 +125,22 @@ def rig():
         pose(pool,f,(-1,3+14*city,wall+4+48*city+5*(1-ease(640,682,f))),None)
         key(pool.data,'energy',cue(f,(630,1462),(680,289),(1040,289),(1070,11400),(1180,9700),(1230,212))*black,f)
     blueface=blue.node_tree.nodes.get('Principled BSDF')
-    blueface.inputs['Emission Color'].default_value=rgb('10283b')
+    # The reflected sky is brightest over the vanishing point of the central street.
+    nd=blue.node_tree.nodes
+    wire=blue.node_tree.links.new
+    uv=nd.new('ShaderNodeTexCoord')
+    radius=nd.new('ShaderNodeVectorMath')
+    radius.operation='DISTANCE'
+    wire(uv.outputs['UV'],radius.inputs[0])
+    radius.inputs[1].default_value=(.5,.51,0)
+    skyfade=nd.new('ShaderNodeValToRGB')
+    ramp=skyfade.color_ramp
+    ramp.interpolation='EASE'
+    ramp.elements[0].color=rgb('38627d')
+    ramp.elements[1].position=.153
+    ramp.elements[1].color=rgb('0b2132')
+    wire(radius.outputs['Value'],skyfade.inputs[0])
+    wire(skyfade.outputs[0],blueface.inputs['Emission Color'])
     for f,value in [(1034,0),(1064,.51),(1185,.51),(1226,0)]:
         key(blueface.inputs['Emission Strength'],'default_value',value,f)
     scene.world.use_nodes=True
@@ -161,9 +176,9 @@ def horizon():
 
 def iris(f):
     """Block the same folded eye through the results, the edit and the night sky."""
-    x=cue(f,(629,0),(636,5.51),(642,5.62),(653,4.19),(690,5.91),(725,4.37),(744,0),(798,0),(822,5.08),(871,5.04),
+    x=cue(f,(629,0),(636,5.51),(642,5.62),(653,4.19),(673,5.91),(703,4.37),(725,4.45),(744,0),(798,0),(822,5.08),(871,5.04),
           (885,12),(998,12),(1016,5.09),(1037,5.09),(1074,0))
-    y=cue(f,(629,3.14),(638,3.24),(663,2.37),(690,2.54),(714,2.48),(743,3.19),(756,2.69),(795,2.68),(829,2.22),
+    y=cue(f,(629,3.14),(638,3.24),(663,2.37),(673,2.54),(699,2.48),(743,3.19),(756,2.69),(795,2.68),(829,2.22),
           (1020,2.26),(1075,3.04),(1171,3.13),(1194,1.8),(1224,1.42))
     width=cue(f,(629,3.18),(639,2.93),(660,3.21),(721,3.42),(746,1.69),(795,1.74),(836,3.23),
               (1035,3.18),(1078,2.69),(1170,2.83),(1196,5.32),(1224,6.32))

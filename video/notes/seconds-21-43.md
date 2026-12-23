@@ -1,4 +1,4 @@
-# Seconds 21 to 43: the plan and the open fixes
+# Seconds 21 to 43 · direction and production notes
 
 Written on 2026-12-23. Luca approved the words and, after seeing the first nine stills, the direction. The detailed notes are
 Claude's, as art director until that day; Luca now directs. Claims, words and music are in `BRIEF.md`; how to run the 3D scene is in `blender/README.md`.
@@ -74,10 +74,16 @@ EVERYWHERE
    beside it. The thin cursor is right: keep it, a little thicker.
 34.3, 39.8, 42.0 - Approved as they are.
 
-## What comes next
+## Changes in the launch cut
 
-1. The stills at 23.9, 25.5, 35.9 and 37.5 again, with these fixes.
-2. A quick motion test of 21-43 s, checked with `tools/check_film.py`. Luca looks at it before the slow final render.
-3. The final render, the join with the finished 21 seconds, then the sound: `tools/mix_audio.py IN.mp4 OUT.mp4`. The cues for
-   21-43 s in `audio.json` are a draft from the plan's times: move them to the real movements, and add one key click
-   (Mixkit 2541, already in `public/audio/sfx/`) for each key pressed between 30.5 and 32.5 s.
+The receipts settle on the 23 s bell, giving the comparison a full beat more
+to read. The attribution is centred under the headline and both lines travel
+together during the turn into the editor. Both stamps still land at 25 s.
+
+The ten captured edits share their exact frame numbers with the soundtrack in
+`audio.json`. The two sides of the editor meet edge-on at frame 1008. The
+camera follows the saved note to the roof, and a reflection travels from that
+stack along the exposed paper edges. The light on the skyline falls away
+when the eye picks out the note. The final focus change follows the wordmark.
+
+Run and verification instructions are in [the Blender guide](../blender/README.md).

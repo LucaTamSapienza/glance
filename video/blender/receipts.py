@@ -22,8 +22,8 @@ def receipt(i):
     tooth[len(tooth)//2]=0
     def surface(f):
         """Integrate the curled tangent along the hanging thermal paper."""
-        down=ease(635+2*i,690 if i else 704,f)
-        free=ease(683 if i else 695,697 if i else 711,f)
+        down=ease(635+2*i,671 if i else 684,f)
+        free=ease(664 if i else 677,677 if i else 692,f)
         tangent=np.maximum(0,(v-down)*length)
         angle=-tangent/(.322+.009*tangent)+(.82+.07*side)*v**12*free
         angle+=.227*np.sin(v*8.15+f*.084+.41*i)+.092*u*np.cos(v*10+f*.053)
@@ -47,8 +47,8 @@ def receipt(i):
         for pt in curve.keyframe_points: pt.interpolation='LINEAR'
     for f in range(629,741):
         hang=ease(632+2*i,652+2*i,f)
-        ride=peak(f,645,692,717)
-        turn=ease(723,738,f)
+        ride=peak(f,644,673,694)
+        turn=ease(724,738,f)
         fold=ease(730,738,f)
         size=1+.52*ride+.35*turn
         x=-4.76+i*3.54+(.92+1.75*i)*ride+turn*(.81+1.12*i)
@@ -99,22 +99,24 @@ def savings():
         key(glance_light.data,'energy',show*(65+826*glance),f)
     halo=point('Saving',(1.2,-2,-14),0,3.8)
     halo.data.color=rgb('7ddcc0')[:3]
-    for f in range(678,749):
-        key(halo.data,'energy',7130*ease(687,715,f)*(1-ease(724,744,f)),f)
+    for f in range(661,749):
+        key(halo.data,'energy',7150*ease(667,691,f)*(1-ease(724,744,f)),f)
     for j,(name,w) in enumerate([('halfThe',6.82),('tokens',6.33)]):
-        ob=span(cut(name,w,.062),684,740)
-        for f in range(683,742):
-            enter=ease(685+4*j,708+4*j,f)
-            leave=ease(721,730,f)
+        ob=span(cut(name,w,.062),668,740)
+        for f in range(667,742):
+            enter=ease(668+3*j,687+3*j,f)
+            leave=ease(724,733,f)
             setmark(ob,f,1.44+.09*sin(f*.088)+11*(1-enter)+12*leave,-.72-j*1.64+.81*(1-enter),
                     1.65+j*.37,(.29*(1-enter),.49*(1-enter)-.036-.77*leave,.024-.26*leave))
-    credit=span(page('Benchmark note',4.98,.666,stock2('Provenance','credit'),.054,.015,1,25),684,746)
-    for f in range(683,748):
-        enter=ease(684,695,f)
-        slide=ease(730,746,f)
-        setmark(credit,f,4.96+7*(1-enter),-3.85-slide*2.7,.3,(.034,.07,-.024))
-    headline('same',13.49,741,752,799,814,0,-2.91)
-    headline('fine',9.76,740,750,803,817,0,-4.04,1.7,.012)
+    credit=span(page('Benchmark note',6.42,.854,stock2('Provenance','credit'),.054,.015,1,25),668,747)
+    for f in range(667,749):
+        enter=ease(668,683,f)
+        slide=ease(726,741,f)
+        setmark(credit,f,1.49+11*(1-enter)+11*slide,-3.78+.04*sin(.067*f),.3,(.034,.07+.64*slide,.012-.24*slide))
+    # Raise and lower both lines as a pair so the attribution cannot cross the headline.
+    marks=(741,752,799,814)
+    headline('same',13.49,*marks,0,-2.91)
+    headline('fine',12.23,*marks,0,-4.00,1.7,.012)
 
 for i in range(2):
     receipt(i)

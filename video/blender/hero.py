@@ -373,12 +373,15 @@ if args.mode!='look':
         module('second.py')
 
 
-def render(frame,folder):
+def render(frame,folder,pending):
     """Write atomically so an interrupted frame can never pass the resume check."""
     target=folder/('%04d.png'%frame)
     if args.mode=='panels':
         target=folder/('%.1f.png'%(frame/30))
-    if target.exists() and args.mode in ('final','bands'): return
+    if pending and pending[-1]==target:
+        publish(pending)
+        pending=None
+    if target.exists() and args.mode in ('final','bands'): return pending
     if args.mode=='bands':
         assert 142<=frame<=166 or 172<=frame<=329
         assert not any(bpy.data.objects.get(n) for n in ('get','matters','only','ask'))
@@ -396,12 +399,23 @@ def render(frame,folder):
     scene.frame_set(frame)
     r.filepath=str(target.with_suffix('.partial.png'))
     bpy.ops.render.render(write_still=True)
-    deliver(r.filepath,target)
+    publish(pending)
+    if args.mode=='proof':
+        os.replace(r.filepath,target)
+    else:
+        pending=grade(r.filepath,target)
+        if args.mode!='final':
+            publish(pending)
+            pending=None
     print('FRAME %04d %.3fs'%(frame,time.monotonic()-start),flush=True)
+    return pending
 
 lut=output_transform() if args.mode not in ('proof','audit') else None
 folder=OUT/'film-frames' if args.mode=='final' else WORK/args.mode
 if args.mode=='panels': folder=OUT/'stills2'
 if args.mode!='audit':
     folder.mkdir(parents=True,exist_ok=True)
-    for idx in indices: render(idx,folder)
+    pending=None
+    for idx in indices:
+        pending=render(idx,folder,pending)
+    publish(pending)

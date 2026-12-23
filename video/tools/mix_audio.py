@@ -6,6 +6,7 @@ time ("from") to a place in the film ("at", "until"). Each effect is placed by i
 and loses its low end, so nothing thumps. Files live in public/audio/, which git ignores:
 the Mixkit licences allow ads and social media, not redistribution.
 """
+from functools import lru_cache
 import json
 import re
 import subprocess
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parent.parent
 AUDIO = ROOT / "public/audio"
 
 
+@lru_cache(maxsize=24)
 def load(path):
     """Decode a file to stereo floats."""
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "2", "-ar", str(SR), "-f", "f32le", "-"],
@@ -69,14 +71,34 @@ def add_music(mix, music):
         place(mix, x * level * db(p.get("gain_db", 0)), int(p["at"] * SR))
 
 
+def score_edit(mix, edit):
+    """Make room in the music for ten key clicks locked to the actual insert-mode frames."""
+    frames = edit["frames"]
+    assert len(frames) == len(edit["gain_db"]) == len(edit["rate"]) == 10
+    # Hold the tune under the correction, letting it rise again as the file is saved.
+    t = np.arange(len(mix)) / SR
+    a, b = frames[0] / 30, frames[-1] / 30
+    u = np.interp(t, [a - .38, a - .04, b + .06, b + .53], [0, 1, 1, 0])
+    mix *= db(-3.2 * u * u * (3 - 2 * u))[:, None]
+    return [dict(id=edit["id"], at=f / 30, gain_db=gain, rate=rate,
+                 pan=-.035 + .041 * max(0, i - 5))
+            for i, (f, gain, rate) in enumerate(zip(frames, edit["gain_db"], edit["rate"]))]
+
+
 def add_effects(mix, effects):
     """Place every effect of the cue sheet."""
     for s in effects:
         x = load(AUDIO / "sfx" / ("%d.mp3" % s["id"]))
+        if "rate" in s:
+            # Small variations of the same key, with the transient aligned after resampling.
+            t = np.arange(0, len(x), s["rate"])
+            x = np.column_stack([np.interp(t, np.arange(len(x)), ch) for ch in x.T])
         level = np.abs(x).max(axis=1)
         first = max(int(np.argmax(level > level.max() * 0.05)) - 200, 0)
         lead = 0 if s.get("align") == "start" else int(np.argmax(level)) - first
         x = cut_lows(x / level.max() * 0.7 * db(s["gain_db"]))[first:]
+        pan = s.get("pan", 0)
+        x *= np.sqrt([1 - pan, 1 + pan])
         if "len" in s:
             x = x[:int(s["len"] * SR)]
         place(mix, fade(x.copy(), 0.004, 0.25 if "len" in s else 0.03), int(s["at"] * SR) - lead)
@@ -89,7 +111,7 @@ def main():
                                    capture_output=True, text=True, check=True).stdout)
     mix = np.zeros((int(seconds * SR), 2))
     add_music(mix, cue["music"])
-    add_effects(mix, cue["sfx"])
+    add_effects(mix, cue["sfx"] + score_edit(mix, cue["edit"]))
     fade(mix, 0, 0.6)
     mix = np.tanh(mix * 1.1)                  # soft ceiling: keeps the quiet parts quiet
     with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
@@ -100,8 +122,9 @@ def main():
                              capture_output=True, text=True, check=True).stderr
         gain = LOUDNESS - float(re.findall(r"I:\s+(-?[\d.]+) LUFS", log)[-1])
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", film, "-i", tmp.name, "-map", "0:v", "-map", "1:a", "-c:v", "copy",
-                        "-af", "volume=%.2fdB,alimiter=limit=0.84:level=false" % gain, "-ar", str(SR), "-c:a", "aac",
+                        "-af", "volume=%.2fdB,alimiter=limit=0.80:level=false:latency=true" % gain, "-ar", str(SR), "-c:a", "aac",
                         "-b:a", "256k", "-movflags", "+faststart", out], check=True)
 
 
-main()
+if __name__ == "__main__":
+    main()

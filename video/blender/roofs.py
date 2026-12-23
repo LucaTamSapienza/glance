@@ -2,16 +2,18 @@
 
 def aerial_perspective(mat):
     """Match the farthest street to the navy horizon by optical distance through the air."""
+    # Haze is an optical effect. Keep its thousands of faces out of the light sampler.
+    mat.cycles.emission_sampling='NONE'
     nd=mat.node_tree.nodes
     wire=mat.node_tree.links.new
     camera=nd.new('ShaderNodeCameraData')
     fog=nd.new('ShaderNodeMapRange')
     fog.interpolation_type='SMOOTHERSTEP'
-    fog.inputs[1].default_value=31
-    fog.inputs[2].default_value=112
+    fog.inputs[1].default_value=26
+    fog.inputs[2].default_value=94
     wire(camera.outputs['View Distance'],fog.inputs[0])
     sky=nd.new('ShaderNodeEmission')
-    sky.inputs[0].default_value=rgb('10283b')
+    sky.inputs[0].default_value=rgb('24435b')
     sky.inputs[1].default_value=.51
     mix=nd.new('ShaderNodeMixShader')
     out=nd.get('Material Output').inputs[0]
@@ -56,9 +58,42 @@ def terrace():
     for f in range(1046,1126):
         key(light.data,'energy',261*ease(1048,1072,f)*(1-ease(1104,1123,f)),f)
 
+def lit_edges():
+    """Let light run outwards along the exposed edges as decisions.md settles on its stack."""
+    mat=stock('Light through the paper','eddab7',thin=.18,bump=.08)
+    nd=mat.node_tree.nodes
+    wire=mat.node_tree.links.new
+    face=nd.get('Principled BSDF')
+    face.inputs['Emission Color'].default_value=rgb('ffe8c7')
+    # A single front travels from the landing page out into the streets.
+    coord=nd.new('ShaderNodeTexCoord')
+    distance=nd.new('ShaderNodeVectorMath')
+    distance.operation='DISTANCE'
+    wire(coord.outputs['Object'],distance.inputs[0])
+    distance.inputs[1].default_value=(-1.37,3.8,1.9)
+    offset=nd.new('ShaderNodeMath')
+    offset.operation='SUBTRACT'
+    wire(distance.outputs['Value'],offset.inputs[0])
+    radius=nd.new('ShaderNodeMath')
+    radius.operation='ABSOLUTE'
+    wire(offset.outputs[0],radius.inputs[0])
+    light=nd.new('ShaderNodeMapRange')
+    light.interpolation_type='SMOOTHERSTEP'
+    light.inputs[2].default_value=8.5
+    wire(radius.outputs[0],light.inputs[0])
+    wire(light.outputs[0],face.inputs['Emission Strength'])
+    for f in range(1034,1226):
+        show=ease(1046,1066,f)*(1-ease(1170,1210,f))
+        reveal=ease(1100,1118,f)
+        key(offset.inputs[1],'default_value',-3+72*ease(1051,1115,f),f)
+        key(light.inputs[3],'default_value',1.44*show,f)
+        key(light.inputs[4],'default_value',.22*show*(1-.83*reveal),f)
+    return mat
+
 def city_blocks():
     """Batch blocks, folios and exposed page corners into a single mesh with shared materials."""
     rng=random.Random(6328)
+    gleams=random.Random(2081)
     vertices=[]
     faces=[]
     slots=[]
@@ -77,6 +112,7 @@ def city_blocks():
     for cover in covers:
         cover.node_tree.nodes['Falloff'].inputs[0].default_value=.33
     materials=[edge_stock,*covers,stock('Loose paper','536270',thin=.08),stock('Unlit margins','26394b',thin=.04)]
+    loose,margin=len(materials)-2,len(materials)-1
     def quad(a,b,c,d,slot):
         """Append a face with its own print coordinates."""
         n=len(vertices)
@@ -96,21 +132,33 @@ def city_blocks():
             k=(j+1)%4
             quad(below[j],below[k],above[k],above[j],0)
         quad(*above,1+rng.randrange(len(covers)))
+        # Slivers of the same stock project past the binding, each at a different height.
+        if gleams.random()<.54:
+            for _ in range(1+int(gleams.random()<.29)):
+                h=y-gleams.uniform(.055,min(2.4,y+1.5))
+                thickness=gleams.uniform(.018,.056)
+                dx,dz=gleams.uniform(-.031,.031),gleams.uniform(.012,.061)
+                leaf=corners(h,dx,dz)
+                underside=corners(h-thickness,dx,dz)
+                for j in (0,1,3):
+                    k=(j+1)%4
+                    quad(underside[j],underside[k],leaf[k],leaf[j],len(materials)-1)
         if not detail: return
         for n in range(4 if z>-13 else 1):
             shift=rng.uniform(-.041,.041)
             cap=corners(y+.013+.013*n,shift,-shift,rng.uniform(-.032,.04))
-            quad(*cap,1+rng.randrange(len(covers)) if n==3 else len(materials)-3)
-            quad(above[0],above[1],cap[1],cap[0],len(materials)-3-n%2)
+            quad(*cap,1+rng.randrange(len(covers)) if n==3 else loose)
+            quad(above[0],above[1],cap[1],cap[0],loose-n%2)
         for n in range(1,6 if z>-10 else 3):
             h=y-n*.23
             lip=corners(h,.023,.052)
             join=corners(h-.027,.022,.049)
-            quad(join[0],join[1],lip[1],lip[0],len(materials)-2 if n%2 else 0)
+            quad(join[0],join[1],lip[1],lip[0],margin if n%2 else 0)
     # A third of the original frontage, grouped by avenues into a grid of distinct blocks.
     ground=stock('Slate streets','081624',thin=0)
     materials.append(ground)
-    quad((-68,-1.92,16),(68,-1.92,16),(68,-1.92,-122),(-68,-1.92,-122),len(materials)-1)
+    materials.append(lit_edges())
+    quad((-68,-1.92,16),(68,-1.92,16),(68,-1.92,-122),(-68,-1.92,-122),len(materials)-2)
     for row in range(104):
         z=10.4-row*.873-(row//6)*.52
         for col in range(-48,49):
@@ -151,6 +199,7 @@ def city_blocks():
 
 def roof_light():
     """Use one luminous leaf and a cone of air with a long, vanishing tail."""
+    horizon_light=area('Last light on the avenue',(1,16,-38),(0,2,-18),0,29,'c8e3ff',5)
     keybox=area('Sky reflected on the covers',(-6,21,5),(-1,2,-14),0,12,'fff2da',7)
     line=area('Paper at dusk',(17,10,-16),(-4,1,-17),0,9,'ffe1bd',2.1)
     skyglow=point('Moon',(0,12,-9),0,2.4)
@@ -169,7 +218,8 @@ def roof_light():
         show=ease(1042,1068,f)*(1-ease(1169,1212,f))
         found=ease(1101,1118,f)
         low=show*(1-.78*found)
-        key(keybox.data,'energy',3090*low,f)
+        key(horizon_light.data,'energy',6890*low,f)
+        key(keybox.data,'energy',3340*low,f)
         key(line.data,'energy',1160*low,f)
         key(skyglow.data,'energy',910*low,f)
         q=ease(1093,1113,f)
@@ -182,7 +232,7 @@ def roof_light():
         key(level,'default_value',strength*.306,f)
         pose(search,f,point_at+Vector((0,.91,.33)))
         key(search.data,'energy',22*strength,f)
-        key(halo.data,'energy',3.8*strength,f)
+        key(halo.data,'energy',(5.6+7.6*peak(f,1109,1118,1141))*strength,f)
         lift=ease(1105,1123,f)
         pose(hit,f,target+Vector((0,-.173*(1-lift)-9*end,0)),(-pi/2+.287*lift,.05,.024))
         key(face.inputs['Emission Strength'],'default_value', .69*lift*(1-end),f)

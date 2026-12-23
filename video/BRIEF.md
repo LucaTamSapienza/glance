@@ -34,15 +34,19 @@ The approved reference is `out/hero-v1.mp4` (Luca, 2026-12-23: "so much better")
 
 No URL and no install command at the end, for now.
 
-## Where it stands (2026-12-23)
+## Launch cut · 2026-12-23
 
-- Seconds 0-21 are drawn in final quality. `out/film-so-far.mp4` is silent, `out/film-so-far-bells.mp4` has the sound. Luca said
-  the opening is good; their verdict on 11-21 is still open.
-- Seconds 21-43 have nine first stills in `out/stills2/`, and Luca likes the direction. The plan, the sketches and the open fixes are in
-  `notes/seconds-21-43.md`.
-- `out/`, `node_modules/` and `public/audio/` are not in git: the videos, the rendered frames and the licensed
-  sounds exist only in this folder on Luca's Mac.
-- Run `tools/check_film.py` on every film: it finds flicker, which stills do not show.
+- `out/glance.mp4` is the full 43-second film with the bell track and sound effects.
+  `out/glance-silent.mp4` carries the same picture. `out/glance-cover.png` is the opening
+  wordmark with the product description.
+- The edit uses the 630 finished frames in `out/film-so-far.mp4` followed by the receipts,
+  captured edit, skyline and final mark. The first 21 seconds stay intact through the join.
+  See [the production notes](notes/seconds-21-43.md) and [the Blender guide](blender/README.md).
+- `blender/launch.sh` builds both versions from the local masters. It runs `tools/check_film.py`
+  for flicker and frozen frames, then `tools/check_launch.py` for timing, picture continuity,
+  the final black frame, audio levels and the ten keyboard cues.
+- The exports, rendered PNGs, dependencies and licensed audio stay local in `out/`,
+  `node_modules/` and `public/audio/`. Git contains the production code and cue sheet.
 
 ## Claims
 

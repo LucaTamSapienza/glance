@@ -1,6 +1,8 @@
 """Film the original terminal cells in a physical rim. Its reverse is the raw Markdown."""
 capture=edition['record']
-times=[799,833,837,841,845,855,883,886,890,916,922,927,932,940,944,951,958,962,968,984,987,990]
+edit_frames=json.loads((ROOT/'audio.json').read_text())['edit']['frames']
+times=[799,833,837,841,845,855,883,886,890,*edit_frames,984,987,990]
+assert [f for f,grid in zip(times,capture) if grid['label']=='fix']==edit_frames
 assert len(capture)==len(times)
 assert capture[5]['label']=='agent' and capture[-1]['label']=='save'
 
@@ -13,7 +15,7 @@ def pane_pose(f):
     width=(10.05+30.37*push)*(.38+.62*arrive)
     column=11.15+5.73*peak(f,882,914,956)
     z=-15*(1-arrive)
-    angles=(.022*(1-push)+.365*push,.215-.28*push+.019*sin(.076*f)+flip*2.71,
+    angles=(.022*(1-push)+.365*push,.215-.28*push+.019*sin(.076*f)+flip*2.86,
             -.016-.17*(1-arrive)+.053*push)
     basis=view(f)[1].to_matrix()@Euler(angles).to_matrix()
     pivot=plane(f,(-2.43-1.11*(1-arrive))*(1-push),.72*(1-push)-.32*push,z)
@@ -106,7 +108,7 @@ def pane():
     for vertex in lip.data:
         if vertex.co.y<-.1: vertex.co.y+=h/10
     for f in range(798,1010):
-        key(lip,'value',ease(884,891,f)*(1-ease(980,985,f)),f)
+        key(lip,'value',ease(884,891,f)*(1-ease(983,984,f)),f)
         attach(rim_plate,f)
     for i,(start,stop) in enumerate(zip(times,times[1:]+[1008])):
         # Crop the bottom lip outside the macro lens. Do not reflow the grid.
@@ -133,7 +135,7 @@ def pane():
         w=scale/56
         pose(cursor,f,pos,rot.to_euler(),(w,w,w))
     headline('agent',9.01,808,831,882,896,0,-3.56)
-    headline('last',11.24,887,908,980,994,0,-3.55,.29)
+    headline('last',11.24,887,908,975,987,0,-3.55,.29)
     headline('plain',10.43,990,1011,1043,1059,0,-3.5)
 
 def flash():
@@ -173,11 +175,13 @@ def reverse():
     for node in mat.node_tree.nodes:
         if node.type in ('BSDF_PRINCIPLED','BSDF_TRANSLUCENT'): wire(mix.outputs[0],node.inputs[0])
     for f in range(1006,1089):
-        turn=ease(1008,1021,f)
+        # Cross the local horizon with the same angular speed on both sides.
+        u=max(0,min(1,(f-1008)/13))
+        turn=1-(1-u)**2.32
         lay=ease(1035,1071,f)
-        loc=plane(f,-2.36+.7*turn,.83,.3)
+        loc=plane(f,-2.43+.77*turn,.72+.11*turn,.3)
         dest=Vector((-1.37,3.8,1.9))
-        angle=Euler((-.021,-1.55+1.32*turn,.034))
+        angle=Euler((-.021,-1.477+1.247*turn,-.016+.05*turn))
         k=mag(f,.3)*(1-.86*lay)
         pose(ob,f,loc.lerp(dest,lay),blend(angle,(-pi/2,0,0),lay),(k,k,k))
 

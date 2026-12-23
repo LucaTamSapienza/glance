@@ -1,4 +1,4 @@
-# The glance eye and the archive
+# The glance launch film
 
 The Blender 4.4 scene uses absolute frame numbers from 0 to 1289 at 30 fps.
 The 11 s opening ends with frame 329. The search uses frames 330–629.
@@ -78,7 +78,9 @@ peel the torn edges and curl each result onto a separate plane.
 Cycles uses up to 13 samples, a sampling limit of 6.1 s for the opening and
 4.4 s for the archive, depth of field, deformation
 blur and GPU Open Image Denoise with albedo and normals. Logged times include
-synchronisation, denoising, PNG output and grading.
+synchronisation, denoising and PNG output. During a final pass, FFmpeg
+grades each saved PNG while Cycles starts the next frame. The master only
+appears under its numbered name once the grade has completed successfully.
 
 ## The last four scenes
 
@@ -136,3 +138,44 @@ directed fast moves have a four-frame tolerance either side of their
 centres. It lists every peak, even in those windows, in
 `out/scene2b-work/flicker/brightness.json`. Both `encode.sh` and `reel.sh`
 also run `tools/check_film.py` against their outputs with Blender's Python.
+
+
+## Release print
+
+The launch cut is 1,290 frames at 30 fps. It keeps the approved 21-second
+opening, including the archive, and plays the original recording on the
+physical terminal. All ten edit moments in `audio.json` drive both the
+terminal and the soundtrack. The tilt from screen to paper crosses the
+edge of the sheet on frame 1008. A reflection runs outward across the
+paper edges in the city, starting where the note lands.
+
+After printing the textures, with `out/film-so-far.mp4` and the opening
+frames in place, run these steps from the video directory. Each Blender
+call skips completed PNGs. Move only stale frames aside before a retake.
+
+```sh
+blender/render.sh final 630:1035 --samples 5
+blender/render.sh final 1035:1230 --samples 4
+blender/render.sh final 1230:1290 --samples 7
+blender/launch.sh
+```
+
+All passes run at full resolution with motion blur, depth of field and
+denoising. The lower sample counts in the second half fit the launch
+deadline. The original 13-sample setting remains available for stills
+or a longer render.
+
+`part.sh closing` prepares a separate print sequence under
+`out/launch/print/`. The contrast adjustment in `print_grade.py` reduces
+reflected light under the two rooftop titles. It fades in and out with
+the skyline and keeps the original PNGs intact. The launch script then
+joins the two H.264 segments without recompressing either one, mixes the
+48 kHz stereo track, and checks both files before replacing the masters.
+The decoded frame hashes must match the two parts in order. The audio
+check looks for each of the ten recorded key sounds in the delivered AAC
+and checks its alignment against the corresponding insert-mode frame.
+
+Find the audience cut in `out/glance.mp4`, the picture master in
+`out/glance-silent.mp4`, the cover in `out/glance-cover.png` and the
+measurements in `out/launch/verified.json`. The licensed source sounds
+are local. Keep them out of source control.
