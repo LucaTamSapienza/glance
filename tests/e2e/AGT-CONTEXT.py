@@ -2,6 +2,7 @@
 
 import math
 import os
+import re
 import time
 
 FILLER = ("filler words about nothing " * 30 + "\n\n") * 2
@@ -18,7 +19,7 @@ def run(t):
         t.note("v/n%d.md" % i, "# Note %d\n\n## Plain\n\n%s%s" % (i, FILLER, extra))
     v = t.dir / "v"
 
-    r = t.glance("--context", "kiwi bird", v, "--budget", 4000)
+    r = t.context("kiwi bird", v, "--budget", 4000)
     d = r.json()
     top = d["chunks"][0]
     t.check("AGT-CONTEXT-1", r.code == 0 and top["note"] == "n3.md" and top["anchor"] == "Kiwi"
@@ -29,8 +30,8 @@ def run(t):
     t.check("AGT-CONTEXT-2", rc["used_tokens"] <= d["budget_tokens"] == 4000
             and rc["raw_tokens"] > 10 * rc["used_tokens"] and rc["saved_pct"] >= 90)
 
-    small = t.glance("--context", "filler words", v, "--budget", 400).json()
-    everything = t.glance("--context", "filler words", v, "--budget", 0).json()
+    small = t.context("filler words", v, "--budget", 400).json()
+    everything = t.context("filler words", v, "--budget", 0).json()
     kept = [(c["note"], c["anchor"]) for c in small["chunks"]]
     named = [(x["note"], x["anchor"]) for x in small["truncated"]]
     best_first = sorted((c for c in everything["chunks"] if (c["note"], c["anchor"]) not in kept),
@@ -42,59 +43,59 @@ def run(t):
             and small.get("truncated_more", 0) > 0
             and len(set(kept)) + len(named) + small.get("truncated_more", 0) == len(everything["chunks"]))
 
-    none = t.glance("--context", "zzzqqq", v, "--budget", 100)
+    none = t.context("zzzqqq", v, "--budget", 100)
     t.check("AGT-CONTEXT-4", none.code == 0 and none.json()["chunks"] == []
             and none.json()["truncated"] == [] and none.json().get("truncated_more") == 0
             and none.json().get("message") == "no results" and "message" not in d)
 
-    sem = t.glance("--context", "kiwi bird", v, "--semantic", "--budget", 200).json()
+    sem = t.context("kiwi bird", v, "--semantic", "--budget", 200).json()
     t.check("AGT-CONTEXT-5", sem["semantic"] is True and sem["chunks"][0]["note"] == "n3.md")
 
-    t.check("AGT-CONTEXT-6", t.glance("--context", "kiwi", t.dir / "missing", code=None).code == 1)
+    t.check("AGT-CONTEXT-6", t.context("kiwi", t.dir / "missing", code=None).code == 1)
 
     # Together the sections of `v` hold well over 4000 tokens of matches.
-    default = t.glance("--context", "filler words", v).json()
-    mcp, _ = t.tool("vault_context", dir=str(v), query="filler words")
-    mcp_uncapped, _ = t.tool("vault_context", dir=str(v), query="filler words", budget=0)
-    t.check("AGT-CONTEXT-7", all(d["budget_tokens"] == 4000 and 0 < d["receipt"]["used_tokens"] <= 4000
-                                 and d["truncated"] for d in (default, mcp))
+    default = t.context("filler words", v).json()
+    view, mcp = t.glance("--context", "filler words", v).out, t.overview(dir=str(v), query="filler words")[0]
+    whole, mcp_whole = t.glance("--context", "filler words", v, "--budget", 0).out, t.overview(dir=str(v), query="filler words", budget=0)[0]
+    t.check("AGT-CONTEXT-7", default["budget_tokens"] == 4000 and 0 < default["receipt"]["used_tokens"] <= 4000 and default["truncated"]
+            and view == mcp and 0 < cost(view) <= 1200 and "more sections" in view
             and everything["receipt"]["used_tokens"] > 4000 and everything["truncated"] == []
-            and mcp_uncapped == everything)
+            and whole == mcp_whole and cost(whole) > 4000 and "more sections" not in whole)
 
     # The receipt is checked against the bytes printed, at budgets small and large.
-    bills = [(b, t.glance("--context", q, v, "--budget", b)) for q in ("filler words", "kiwi bird")
+    bills = [(b, t.context(q, v, "--budget", b)) for q in ("filler words", "kiwi bird")
              for b in (0, 150, 400, 1000, 4000)]
     # Here 67 tokens would be 10% saved, one digit longer, and so 68; 68 would be 9%.
     edge = t.dir / "edge"
     t.note("edge/n.md", "# Kiwi\n\nkiwi\n")
     for size in range(268, 300, 4):
         t.note("edge/other.md", "x" * size)
-        bills.append((0, t.glance("--context", "kiwi   ", edge, "--budget", 0)))
+        bills.append((0, t.context("kiwi   ", edge, "--budget", 0)))
     # An answer without sections is the least glance can print; it still bills itself.
-    bills.append((0, t.glance("--context", "kiwi " + "z" * 400, edge, "--budget", 50)))
+    bills.append((0, t.context("kiwi " + "z" * 400, edge, "--budget", 50)))
     t.check("AGT-CONTEXT-8", all(r.json()["receipt"]["used_tokens"] == cost(r.out)
                                  and (b == 0 or cost(r.out) <= b) for b, r in bills))
 
     # A section that fits is returned at every budget from the cost of its answer up.
-    full = t.glance("--context", "kiwi", edge, "--budget", 0)
-    fits = [t.glance("--context", "kiwi", edge, "--budget", b).json() for b in range(cost(full.out) + 1, 110, 6)]
+    full = t.context("kiwi", edge, "--budget", 0)
+    fits = [t.context("kiwi", edge, "--budget", b).json() for b in range(cost(full.out) + 1, 110, 6)]
     # Equal sections: a larger budget never returns fewer of them.
     for i in range(3):
         t.note("equal/n%d.md" % i, "# Kiwi\n\nkiwi\n")
     t.note("equal/other.md", "unrelated words " * 250)
-    counts = [len(t.glance("--context", "kiwi", t.dir / "equal", "--budget", b).json()["chunks"])
-              for b in range(60, 130, 3)] + [len(t.glance("--context", "kiwi", t.dir / "equal", "--budget", 99).json()["chunks"])]
+    counts = [len(t.context("kiwi", t.dir / "equal", "--budget", b).json()["chunks"])
+              for b in range(60, 130, 3)] + [len(t.context("kiwi", t.dir / "equal", "--budget", 99).json()["chunks"])]
     t.check("AGT-CONTEXT-10", fits and all(d["chunks"] and d["chunks"][0]["granularity"] == "section" for d in fits)
             and counts[:-1] == sorted(counts[:-1]) and counts[0] < counts[-2] == 3 and counts[-1] == 2)
 
-    tight = t.glance("--context", "filler words", v, "--budget", 60).json()
+    tight = t.context("filler words", v, "--budget", 60).json()
     t.check("AGT-CONTEXT-9", tight["chunks"] == [] and "no result fits this budget" in tight.get("message", "")
             and len(tight["truncated"]) + tight.get("truncated_more", 0) == len(everything["chunks"]))
 
     def found(folder, question, budget=4000):
         """The sections an answer brings, best first, as "note#anchor"."""
         return ["%s#%s" % (c["note"], c["anchor"]) for c in
-                t.glance("--context", question, t.dir / folder, "--budget", budget).json()["chunks"]]
+                t.context(question, t.dir / folder, "--budget", budget).json()["chunks"]]
 
     for name, word in (("it", "La qualit\u00e0 delle gare"), ("nfd", "sanita\u0300"), ("el", "\u039b\u03cc\u03b3\u03bf\u03c2"),
                        ("ru", "\u041c\u043e\u0441\u043a\u0432\u0430"), ("zh", "\u6211\u4eec\u5317\u4eac\u89c1"), ("no", "altro")):
@@ -128,15 +129,16 @@ def run(t):
     tail = "```\r\n# okapi\r\n```\r\n" + "okapi parole \r\n" * 60
     (t.dir / "own").mkdir()
     (t.dir / "own/n.md").write_bytes((pre + own + tail).encode())
-    got = {c["anchor"]: c for c in t.glance("--context", "okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
+    got = {c["anchor"]: c for c in t.context("okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
     t.check("AGT-CONTEXT-20", {a: c["text"] for a, c in got.items()} == {"": pre, "Okapi": own + tail}
             and all(c["tokens"] == cost(c["text"]) for c in got.values()), got)
     t.note("brief/n.md", "# Okapi\n\nsee [the plan](archive/zanzibar.md), [[note|label]] and **bold**\n\n" + "altre parole\n" * 200)
-    brief = t.glance("--context", "okapi", t.dir / "brief", "--budget", 180).json()["chunks"]
+    brief = t.context("okapi", t.dir / "brief", "--budget", 180).json()["chunks"]
     t.check("AGT-CONTEXT-21", [c["granularity"] for c in brief] == ["abstract"] and "see the plan, label and bold" in brief[0]["text"], brief)
-    t.check("AGT-CONTEXT-22", t.glance("--context", "zanzibar", t.dir / "own").json().get("message") == "no results"
+    t.check("AGT-CONTEXT-22", t.context("zanzibar", t.dir / "own").json().get("message") == "no results"
             and found("own", "plan label") == ["n.md#Okapi"])
     extracts(t)
+    overview(t)
     filters(t)
 
 
@@ -144,7 +146,7 @@ def extracts(t):
     """The lines that answer, when their whole section costs too much."""
     def ask(folder, question, budget):
         """The chunks of an answer, and whether each extract is the note's own lines."""
-        chunks = t.glance("--context", question, t.dir / folder, "--budget", budget).json()["chunks"]
+        chunks = t.context(question, t.dir / folder, "--budget", budget).json()["chunks"]
         short = [c for c in chunks if c["granularity"] == "extract"]
         exact = all(c["text"] in "\n".join((t.dir / folder / c["note"]).read_text().split("\n")[c["start_line"] - 1:c["end_line"]])
                     and c["text"].count("\n") == c["end_line"] - c["start_line"] and c["tokens"] == cost(c["text"]) for c in short)
@@ -187,6 +189,32 @@ def extracts(t):
     t.check("AGT-CONTEXT-48", [(c["anchor"], c["granularity"]) for c in chunks] == [("Due", "section")], chunks)
 
 
+def overview(t):
+    """The plain-text answer: the best passages in full, the next ones in a line each."""
+    prose = "\n\n".join("paragrafo %d con altre parole di contorno" % i for i in range(200))
+    t.note("view/best.md", "---\ndate: 2026-10-01\n---\n# Lontra\n\nla lontra del fiume dorme\ndi giorno\n")
+    for i in range(30):
+        t.note("view/n%02d.md" % i, "# Nota %d\n\n%s\n\nqui la lontra numero %d %s\n\n%s\n" % (i, prose, i, "nuota e pesca " * 30, prose))
+    v = t.dir / "view"
+    out = t.glance("--context", "dove dorme la lontra del fiume", v).out
+    first = "== best.md:4-7 > Lontra 2026-10-01\nla lontra del fiume dorme\ndi giorno\n\n"
+    lines = out.split("Also, in one line each:\n")[1].split("\n\n")[0].split("\n")
+    t.check("AGT-CONTEXT-49", out.startswith(first), out[:300])
+    placed = [re.match(r"(n\d\d\.md):(\d+) > Nota \d+: (.*)$", x) for x in lines]
+    t.check("AGT-CONTEXT-54", len(lines) == 10 and all(placed) and all(len(m[3].encode()) <= 150 and "lontra numero" in m[3]
+            and m[3] in (v / m[1]).read_text().split("\n")[int(m[2]) - 1] for m in placed), lines)
+    more, used, raw = map(int, re.search(r"\n(\d+) more sections match less well\. .*\((\d+) of (\d+) tokens\)\n$", out).groups())
+    t.check("AGT-CONTEXT-55", out.count("\n== ") + 1 + 10 + more == 31 and used == cost(out) and raw > 20 * used, out[-200:])
+    sizes = [(b, t.glance("--context", "lontra", v, "--budget", b).out) for b in (0, 1, 60, 200, 400, 900, 1200, 3000, 6000)]
+    t.check("AGT-CONTEXT-56", all(cost(o) <= b for b, o in sizes if b >= 60) and "raise it" in sizes[1][1] and "{" not in sizes[1][1]
+            and [len(re.findall("^== ", o, re.M)) for _, o in sizes[4:]] == sorted(len(re.findall("^== ", o, re.M)) for _, o in sizes[4:])
+            and len(re.findall("^== ", sizes[0][1], re.M)) == 31, [(b, cost(o)) for b, o in sizes])
+    t.note("gone/old.md", "---\nstatus: superseded\nsuperseded_by: new.md\n---\n# Vecchio\n\nil gufo \x1b[31mrosso\x07 vola\n")
+    gone, none = (t.glance("--context", q, t.dir / "gone").out for q in ("gufo", "zzzqqq"))
+    t.check("AGT-CONTEXT-57", "> Vecchio (replaced by new.md)" in gone and "gufo  [31mrosso  vola" in gone and none.startswith("no results. ")
+            and cost(none) < 40, (gone, none))
+
+
 def filters(t):
     """Questions about some notes only, and what a note says of itself."""
     v = t.dir / "facts"
@@ -196,7 +224,7 @@ def filters(t):
         t.note("facts/" + name, ("---\n%s\n---\n" % front if front else "") + text)
 
     def ask(*args, question="cache", code=0):
-        return t.glance("--context", question, v, *args, code=code).json()
+        return t.context(question, v, *args, code=code).json()
 
     def names(answer):
         return sorted(c["note"] for c in answer["chunks"])
@@ -250,7 +278,7 @@ def filters(t):
                                         "dec/crlf.md": {"status": "accepted"}, it: {"status": "Superata"}, "decoy/plain.md": {}}, facts)
 
     note("long/n.md", "status: " + "\u00e8" * 5000)
-    bills = [(b, t.glance("--context", "cache", v, "--budget", b, *f)) for b in (0, 100, 200, 400, 4000)
+    bills = [(b, t.context("cache", v, "--budget", b, *f)) for b in (0, 100, 200, 400, 4000)
              for f in ([], ["--in", "dec"], ["--where", "status=draft"])]
     part = sum(cost((v / "dec" / n).read_bytes().decode()) for n in ("new.md", "old.md", "crlf.md"))
     t.check("AGT-CONTEXT-38", all(r.json()["receipt"]["used_tokens"] == cost(r.out) and (b == 0 or cost(r.out) <= b) for b, r in bills)

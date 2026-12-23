@@ -128,7 +128,7 @@ static int run_context(const char *dir, const Json *args) {
     for (int i = 0; i < n; i++) only.where[i] = where->items[i]->str;
     int rc = agent_context(dir, json_str_or(json_get(args, "query"), ""),
                            (size_t)json_num_or(json_get(args, "budget"), CONTEXT_DEFAULT_BUDGET),
-                           json_bool_or(json_get(args, "semantic"), 0), &only);
+                           json_bool_or(json_get(args, "semantic"), 0), &only, 0);
     free(only.where);
     return rc;
 }
@@ -180,51 +180,51 @@ static int run_tool(const char *name, const Json *args) {
 typedef struct { const char *name, *desc, *schema; } ToolDef;
 
 /* The optional argument both edits share. */
-#define IF_REV "\"if_rev\":{\"type\":\"string\",\"description\":\"the rev you read: when the note has changed since, nothing is written\"}"
+#define IF_REV "\"if_rev\":{\"type\":\"string\",\"description\":\"rev you read; if the note changed since, nothing is written\"}"
 
 /* The `limit` of every tool that answers with a list (see limit.h). */
-#define LIMIT_ARG "\"limit\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"show the first N entries, what matters most first (0 = all; default: what fits in about 4000 tokens); a cut answer has total and shown\"}"
+#define LIMIT_ARG "\"limit\":{\"type\":\"integer\",\"minimum\":0}"
 
 static const ToolDef TOOLS[] = {
     { "vault_context",
-      "Retrieve a token-cheap, budget-bounded context bundle for a query over a Markdown vault: ranked note sections (BM25 + a link-graph prior), with diversity, coarse-to-fine projection, a truncation manifest (the best left out, plus truncated_more for the rest), and a token receipt; budget and receipt cover the whole answer (at least about 60 tokens plus the query). A chunk of granularity section is the note's own Markdown; an extract is only the lines of a longer section that match, start_line to end_line, with under, the table header or list item above them, and section_tokens, what the whole section costs from vault_section; an abstract is plain text without links. Neither of these two is to be written back as the section. With no chunks, message says why. in, where and since keep to some notes, and filtered_notes says how many. A chunk carries its note's status, superseded_by, date and updated when the frontmatter has them; a replaced note ranks lower.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"max tokens (default 4000; 0 = no cap)\"},\"semantic\":{\"type\":\"boolean\",\"description\":\"fuse embedding similarity with the lexical score\"},\"in\":{\"type\":\"string\",\"description\":\"only notes in this folder of dir, written from dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"only notes whose frontmatter has all of these, each KEY=VALUE, e.g. status=accepted; a list has each of its items\"},\"since\":{\"type\":\"string\",\"description\":\"only notes dated YYYY-MM-DD or later (frontmatter date or updated, else when the file was last written)\"}},\"required\":[\"dir\",\"query\"]}" },
+      "Search the notes. Returns the best passages in full, each under == NOTE:LINES > HEADING in the note's own words, then other matches in one line each. It matches words, not meaning: use words the notes would use. Open more with vault_section.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"},\"budget\":{\"type\":\"integer\",\"minimum\":0,\"description\":\"leave out; only raise it when an answer was cut too short\"},\"in\":{\"type\":\"string\",\"description\":\"only this folder of dir\"},\"where\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":\"frontmatter KEY=VALUE, all must hold\"},\"since\":{\"type\":\"string\",\"description\":\"YYYY-MM-DD or later\"}},\"required\":[\"dir\",\"query\"]}" },
     { "vault_section",
-      "Return one heading's subtree from a Markdown file (matched by heading text or slug, or by path, \"Parent > Child\") as the file's own lines, start_line to end_line, plus a token receipt versus reading the whole file and rev, the note's revision: pass it as if_rev when you write, and a change made in between is not undone. The text can be changed and given back to vault_edit with op=replace. A heading that appears twice is refused, with the candidates to ask for instead.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"}},\"required\":[\"file\"]}" },
+      "Read one section of a note, as its own lines. rev is for if_rev when you write.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"text, or Parent > Child\"}},\"required\":[\"file\"]}" },
     { "vault_outline",
-      "Print a file's heading tree, depth-bounded, optionally with each heading's first paragraph as an abstract.",
+      "The headings of a note, with their lines.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"},\"abstract\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_neighbors",
-      "The link-graph neighbourhood of a note out to N hops, with direction (outbound/backlink/both) for direct neighbours; resolved says which note the name led to. A name several notes have is refused, with their paths.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
+      "Notes linked with a note, both ways, out to depth hops.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"depth\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_backlinks",
-      "The notes that link to a given note; with context=true, each backlink carries the source line that cites it; resolved says which note the name led to. A name several notes have is refused, with their paths.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\",\"description\":\"name, or path in the vault\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
+      "Notes that link to a note; context adds the line that does.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"note\":{\"type\":\"string\"},\"context\":{\"type\":\"boolean\"}," LIMIT_ARG "},\"required\":[\"dir\",\"note\"]}" },
     { "vault_since",
-      "The notes in a vault modified after a Unix timestamp — the cheap 'what changed?' delta.",
+      "Notes changed after a Unix time.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"},\"since\":{\"type\":\"integer\"}," LIMIT_ARG "},\"required\":[\"dir\",\"since\"]}" },
     { "vault_links",
-      "The outbound links of a Markdown file: Markdown links, [[wikilinks]], and with embed=true ![[embeds]] and images.",
+      "The links in a note.",
       "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"file\"]}" },
     { "vault_graph",
-      "The whole vault's link graph as {nodes,edges}: the most connected notes first, each pair of linked notes once. On a large vault it is cut to those hubs: it shows what the vault turns around and does not find things; vault_context does, and vault_neighbors shows the links of one note.",
+      "The most connected notes and the links among them. It does not find things: vault_context does.",
       "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_doctor",
-      "Vault hygiene report: per note, its size, age, link degree, dangling links (also embeds and images whose file is missing), links whose name several notes have (ambiguous: a fact, not a finding), TODO markers, and maintenance flags (oversized/stale/orphan) — run it after editing the vault and fix what it flags. The worst notes come first; summary covers the whole vault even when the list is cut.",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"vault directory\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
+      "Check the notes: broken links, stale, orphan and oversized ones. Run it after writing.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}," LIMIT_ARG "},\"required\":[\"dir\"]}" },
     { "vault_seed",
-      "Scaffold a memory vault (a \"brain\") for the repo containing dir: additively creates memory/ at the repo root — an index with the maintenance protocol plus status/decisions/lessons/history notes; existing files are never touched. Returns repo facts, a step-by-step fill plan for the calling agent, a wire_snippet for the repo's agent instructions, and the done-check (vault_doctor clean).",
-      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\",\"description\":\"any directory inside the repo (default .)\"}}}" },
+      "Create memory/, a set of notes for the repository around dir, with a plan to fill it. Existing files are never touched.",
+      "{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}" },
     { "vault_create",
-      "Create a new Markdown note holding the given text, and any folders missing on the way. A file that exists is never overwritten: the call is refused, and vault_edit is the way to change it. The name must end in .md. Returns rev, the note's revision.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\",\"description\":\"path of the new note, ending in .md\"},\"text\":{\"type\":\"string\",\"description\":\"the whole note, frontmatter included\"}},\"required\":[\"file\",\"text\"]}" },
+      "Create a new .md note. An existing one is never overwritten.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"file\",\"text\"]}" },
     { "vault_edit",
-      "Surgically edit a section of a Markdown file and save it atomically: op=append adds text at the end of the section under the given heading, insert adds it right after the heading, replace swaps the section body (text may start with the unchanged heading, as vault_section returns it), before inserts it immediately above the heading (the way to add a new sibling section to a dated log). A heading that is missing or appears twice is refused; name one of several by path, \"Parent > Child\". All other formatting is preserved. Returns the updated section and rev, the note's new revision.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"heading text, slug, or Parent > Child\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
+      "Change one section of a note. append adds at its end, insert right after its heading, replace swaps its text (as vault_section gives it), before puts text above its heading. Give whole sections back, never a passage from vault_context.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"heading\":{\"type\":\"string\",\"description\":\"text, or Parent > Child\"},\"op\":{\"type\":\"string\",\"enum\":[\"append\",\"insert\",\"replace\",\"before\"]},\"text\":{\"type\":\"string\"}," IF_REV "},\"required\":[\"file\",\"heading\",\"text\"]}" },
     { "vault_set_frontmatter",
-      "Set a YAML frontmatter key to a value in a Markdown file (updating the key, adding it, or creating the frontmatter block), saved atomically. Returns rev, the note's new revision.",
-      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"boolean\",\"array\"],\"items\":{\"type\":[\"string\",\"number\",\"boolean\"]},\"description\":\"for a list send a JSON array, not text that looks like one\"}," IF_REV "},\"required\":[\"file\",\"key\",\"value\"]}" },
+      "Set one YAML frontmatter key of a note.",
+      "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"key\":{\"type\":\"string\"},\"value\":{\"type\":[\"string\",\"number\",\"boolean\",\"array\"],\"items\":{\"type\":[\"string\",\"number\",\"boolean\"]}}," IF_REV "},\"required\":[\"file\",\"key\",\"value\"]}" },
 };
 static const int NTOOLS = (int)(sizeof TOOLS / sizeof TOOLS[0]);
 

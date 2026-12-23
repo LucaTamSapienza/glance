@@ -32,60 +32,40 @@ glance [installed](#install), or after `make` as `./glance`):
 glance --context "why is the default keyboard mode legacy?" memory/ --budget 800
 ```
 
-```jsonc
-// snapshot from 2026-12-22; scores and counts shift a little whenever the notes change
-{
-  "query": "why is the default keyboard mode legacy?",
-  "budget_tokens": 800,
-  "semantic": false,
-  "chunks": [
-    { "note": "decisions.md",
-      "anchor": "2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default",
-      "granularity": "section", "score": 16.757, "text": "…", "tokens": 108 },
-    { "note": "lessons.md",
-      "anchor": "The kitty keyboard stack can outlive the app (iTerm2)",
-      "granularity": "section", "score": 15.346, "text": "…", "tokens": 158 },
-    { "note": "lessons.md", "anchor": "Terminals encode Ctrl-chords three different ways",
-      "granularity": "extract", "score": 11.551, "start_line": 49, "end_line": 59,
-      "text": "…", "tokens": 202, "section_tokens": 274 },
-    { "note": "history.md", "anchor": "2026-06-19 — Two bets branched",
-      "granularity": "section", "score": 6.388, "text": "…", "tokens": 49 }
-  ],
-  "truncated": [
-    { "note": "lessons.md", "anchor": "Lessons", "score": 8.856, "tokens": 2062 }
-    // … 2 more sections, best first, each with its anchor, score and token cost
-  ],
-  "truncated_more": 14,
-  "receipt": { "used_tokens": 786, "raw_tokens": 13613, "saved_pct": 94 }
-}
+```
+== decisions.md:116-122 > 2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default
+`keyboard = enhanced` keeps the kitty protocol active so Option/Cmd chords
+carry real modifier bits. Legacy stays the default because the protocol once
+leaked onto the shell at exit (iTerm2 — mechanics and un-wedge recipe: …
+
+== lessons.md:61-70 > The kitty keyboard stack can outlive the app (iTerm2)
+Reproduced live 2026-07-01: after an enhanced-mode glance session on iTerm2, …
+
+… 2 more passages …
+
+Also, in one line each:
+lessons.md:57 > Terminals encode Ctrl-chords three different ways: alt+Left/Right (in enhanced mode via kitty; …
+status.md:111 > Open: planes are the right fix); flip enhanced keyboard on by default only after
+… 7 more …
+
+8 more sections match less well. Search again with other words if something is missing. (780 of 13613 tokens)
 ```
 
-The agent gets the decision and the lesson behind it for **786 tokens
-instead of about 13,600, a 94% saving**. Three things in that output matter:
+(Snapshot from 2026-12-23, shortened here where you see `…`.) The answer is an overview the
+agent chooses from:
 
-- **`chunks`** are the note's own words, each citable as `note#heading`. The two
-  sections that answer the question come back whole. When not everything fits,
-  part of the budget goes to **extracts**: only the lines of a longer section that
-  answer, with their place in the file and, in `section_tokens`, the price of all of it.
-- **`truncated`** names the best of what did not fit, in at most a twelfth of the
-  budget (more only when no section fits), and **`truncated_more`** counts the rest, so
-  nothing is dropped silently. The agent can fetch any section, or the rest of an
-  extract's, with
+- **The best passages come in full**, in the note's own words, each under its file, lines and
+  heading. Of a section too long to fit, only the lines that match.
+- **The next matches take one line each.** The agent opens what it needs, with
   `glance --section "memory/lessons.md#Terminals encode Ctrl-chords three different ways"`.
-- **`receipt`** compares the cost of this whole output, JSON included, with the
-  cost of reading every note in the folder you passed. The budget caps that same
-  figure, down to the answer without sections: about 60 tokens plus your question. Token counts are estimates from a byte and word heuristic, not a
-  tokenizer.
+- **The last line says what is missing**: how many more sections match, and what the answer cost
+  against reading every note in the folder. An agent that searches by itself would not read
+  them all, so take that figure as the size of the folder and not as what you save. Token
+  counts are estimates from bytes and words, not a tokenizer.
 
-When nothing comes back, `message` says why: `no results`, or a budget too small
-for any match.
-
-glance fills the budget and stops, so the saving is set by the budget you
-choose relative to the folder: about 96% at 400 tokens and 93% at 800 on this
-11,500-token folder. What changes from question to question is whether the
-right sections land inside the budget: at 400 this decision is only named in
-`truncated`, which is there for those times. The saving grows with the vault,
-because the budget stays fixed while the raw read does not.
+An answer stops at 1,200 tokens unless `--budget` says otherwise. When nothing comes back it
+says why: `no results`, or a budget too small for any match. A program that wants every field
+asks for `--json`.
 
 ## How it works
 
@@ -99,7 +79,7 @@ flowchart TB
         S["1 · Scan<br/>split notes into heading sections,<br/>build the link graph"]
         R["2 · Rank<br/>BM25 + link-graph prior<br/>(+ embeddings with --semantic)"]
         P["3 · Pack under the budget<br/>spread across notes,<br/>section, extract or abstract"]
-        O["4 · Answer<br/>cited chunks + truncation list<br/>+ token receipt"]
+        O["4 · Answer<br/>best passages in full,<br/>the next in one line each"]
         S --> R --> P --> O
         W["Write<br/>one section, atomic save"]
     end
@@ -123,8 +103,8 @@ flowchart TB
 3. **Pack.** Retrieval is not top-k. glance fills the token budget, spreading
    it over several notes instead of spending it all on one. Of a section too
    long to fit it gives the lines that answer, before leaving it out.
-4. **Answer.** The result is JSON: the chunks with their anchors, the
-   truncation list, and the receipt.
+4. **Answer.** The result is an overview in plain text: the best passages, the
+   next matches in one line each, and how many more there are.
 
 The same engine serves narrower reads (one section, an outline, a note's
 neighbours in the graph) and a write path that changes one section at a time,

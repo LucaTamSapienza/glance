@@ -160,21 +160,26 @@ static int put_part(FILE *f, char *part, int last) {
  * asked for that no note has, or NULL. */
 typedef struct { int notes; const char *no_key; } Kept;
 
+/* Say why there are no chunks; `left` sections match and do not fit. Caller frees. */
+static char *why_none(int left, Kept kept) {
+    if (kept.notes || !kept.no_key)
+        return strdup(kept.notes == 0 ? "no note passes the filters" : left ? "no result fits this budget; raise it" : "no results");
+    char *say = NULL;
+    size_t n = 0;
+    FILE *m = open_memstream(&say, &n);
+    if (!m) return NULL;
+    fprintf(m, "no note passes the filters: none has the key %.*s", (int)strcspn(kept.no_key, "="), kept.no_key);
+    fclose(m);
+    return say;
+}
+
 /* Print why there are no chunks, as the `message` member. */
 static void message_json(FILE *f, const CtxPlan *plan, Kept kept) {
+    char *say = why_none(plan->ntrunc, kept);
     fputs("\"message\":", f);
-    if (kept.notes == 0 && kept.no_key) {
-        char *key = strndup(kept.no_key, strcspn(kept.no_key, "=")), *say = NULL;
-        size_t n = 0;
-        FILE *m = open_memstream(&say, &n);
-        if (m) { fprintf(m, "no note passes the filters: none has the key %s", key ? key : ""); fclose(m); }
-        json_str_to(f, say ? say : "");
-        free(key); free(say);
-    } else {
-        json_str_to(f, kept.notes == 0 ? "no note passes the filters"
-                     : plan->ntrunc ? "no result fits this budget; raise it" : "no results");
-    }
+    json_str_to(f, say ? say : "");
     fputc(',', f);
+    free(say);
 }
 
 /* What an answer holds: whole sections and abstracts, then passages of others, then the
@@ -365,6 +370,165 @@ static int pieces_find(const Bm25 *ix, const char *query, const CtxCand *cand, i
     return v ? n : 0;
 }
 
+/* ---- the overview --------------------------------------------------------- */
+
+/* Tokens of the bundle the overview is chosen from, so that a small answer has the same best
+ * passages as a large one. */
+#define VIEW_POOL 4000
+/* Tokens kept for the one-line matches and the last line, how many matches, and their bytes. */
+#define VIEW_LINES_ROOM 550
+#define VIEW_LINES 10
+#define VIEW_LINE_MOST 150
+
+/* One match: a section, whole or as its abstract, or a passage of one. */
+typedef struct { const Sec *s; const Piece *p; int abstract; double score; } Match;
+
+/* Order matches by score, best first. */
+static int by_match(const void *a, const void *b) {
+    const Match *x = a, *y = b;
+    if (x->score != y->score) return x->score < y->score ? 1 : -1;
+    return x->s < y->s ? -1 : x->s > y->s;
+}
+
+/* Print n bytes of a note as text: without the control characters a terminal would obey. */
+static void put_text(FILE *f, const char *s, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '\r') continue;
+        fputc((c < 32 && c != '\n' && c != '\t') || c == 127 ? ' ' : c, f);
+    }
+}
+
+/* What a match shows: its text in *s, and the line of the note it starts at, 0 if unknown. */
+static int match_text(const Match *m, const char **s, size_t *n) {
+    if (m->p && !m->p->whole) { *s = m->p->x.text; *n = m->p->x.len; return m->p->x.line; }
+    *s = m->abstract ? m->s->abstract : m->s->full;
+    *n = m->abstract ? strlen(*s) : m->s->full_len;
+    return m->abstract ? 0 : m->s->line;
+}
+
+/* Print where a match is: "NOTE:LINE-LAST > HEADING", and what its note says of itself when it
+ * was replaced. */
+static void put_where(FILE *f, const char *note, const NoteMeta *m, const char *anchor, int line, int last) {
+    put_text(f, note, strlen(note));
+    if (line) fprintf(f, last > line ? ":%d-%d" : ":%d", line, last);
+    if (*anchor) { fputs(" > ", f); put_text(f, anchor, strlen(anchor)); }
+    if (m->replaced) {
+        fprintf(f, " (%s", m->superseded_by ? "replaced by " : "");
+        const char *by = m->superseded_by ? m->superseded_by : m->status;
+        put_text(f, by, strlen(by));
+        fputc(')', f);
+    }
+}
+
+/* A match in full, under its place, its date and, when it is only a part, the size of the whole
+ * section. The heading is not said twice. Caller frees. */
+static char *match_full(const Match *m, const char *note, const NoteMeta *meta) {
+    char *out = NULL; size_t size = 0;
+    FILE *f = open_memstream(&out, &size);
+    if (!f) return NULL;
+    const char *s;
+    size_t n;
+    int line = match_text(m, &s, &n), last = line, part = m->abstract || (m->p && !m->p->whole);
+    int date = meta->updated ? meta->updated : meta->date;
+    while (n && strchr("\r\n\t ", s[n-1])) n--;
+    for (size_t i = 0; i < n; i++) last += s[i] == '\n';
+    fputs("== ", f);
+    put_where(f, note, meta, m->s->anchor, line, last);
+    if (date) fprintf(f, " %04d-%02d-%02d", date / 10000, date / 100 % 100, date % 100);
+    if (part) fprintf(f, " [%s of a section of %zu tokens]", m->abstract ? "start" : "part", m->s->full_tokens);
+    fputc('\n', f);
+    if (!part && *m->s->anchor && *s == '#') {
+        const char *nl = memchr(s, '\n', n);
+        size_t skip = nl ? (size_t)(nl - s) : n;
+        while (skip < n && strchr("\r\n", s[skip])) skip++;
+        s += skip; n -= skip;
+    }
+    if (part && !m->abstract && m->p->x.under_len) { put_text(f, m->p->x.under, m->p->x.under_len); fputc('\n', f); }
+    put_text(f, s, n);
+    fputs(part && !m->abstract && m->p->x.cut ? " [cut]\n\n" : "\n\n", f);
+    return stream_done(f, &out);
+}
+
+/* A match in one line: its place and the piece of a line that answers best. Caller frees. */
+static char *match_line(const Match *m, const char *note, const NoteMeta *meta, const Ask *ask) {
+    char *out = NULL; size_t size = 0;
+    FILE *f = open_memstream(&out, &size);
+    if (!f) return NULL;
+    const char *s, *at = NULL;
+    size_t n;
+    int line = match_text(m, &s, &n);
+    size_t len = extract_line(ask, s, n, VIEW_LINE_MOST, &at);
+    for (const char *p = s; line && at && p < at; p++) line += *p == '\n';
+    put_where(f, note, meta, m->s->anchor, line, line);
+    if (len) { fputs(": ", f); put_text(f, at, len); }
+    fputc('\n', f);
+    return stream_done(f, &out);
+}
+
+/* The overview of a bundle in `budget` tokens, 0 for all of it. Caller frees; NULL on OOM. */
+static char *overview(const Ask *ask, size_t budget, Kept kept, const VFiles *files, const NoteMeta *meta, const Sec *sec,
+                      const int *cand2sec, int ncand, const Piece *pieces, const Bundle *b, size_t raw_tokens) {
+    int n = 0, shown = 0, lines = 0;
+    char *body = NULL; size_t size = 0;
+    Match *v = malloc((size_t)(b->plan.npick + b->npiece + 1) * sizeof *v);
+    char *done = calloc((size_t)(b->plan.npick + b->npiece + 1), 1);
+    FILE *f = open_memstream(&body, &size);
+    if (!v || !done || !f) { free(v); free(done); if (f) fclose(f); free(body); return NULL; }
+    for (int i = 0; i < b->plan.npick; i++) {
+        const Sec *s = &sec[cand2sec[b->plan.picks[i].cand]];
+        v[n++] = (Match){ s, NULL, b->plan.picks[i].granularity == CTX_ABSTRACT, s->score };
+    }
+    for (int i = 0; i < b->npiece; i++) v[n++] = (Match){ &sec[pieces[b->piece[i]].sec], &pieces[b->piece[i]], 0, pieces[b->piece[i]].score };
+    qsort(v, (size_t)n, sizeof *v, by_match);
+
+    size_t room = budget > 2 * VIEW_LINES_ROOM ? budget - VIEW_LINES_ROOM : budget * 55 / 100, used = 0, foot = 45;
+    for (int i = 0; i < n; i++) {
+        char *full = match_full(&v[i], files->v[v[i].s->note], &meta[v[i].s->note]);
+        size_t cost = part_cost(full ? strdup(full) : NULL);
+        /* The best passage may take most of the answer, if it needs to. */
+        if (full && cost != CTX_NO_COST && (!budget || used + cost <= (used ? room : budget * 85 / 100) )) {
+            fputs(full, f);
+            used += cost; done[i] = 1; shown++;
+        }
+        free(full);
+    }
+    for (int i = 0; i < n && lines < VIEW_LINES; i++) {
+        if (done[i]) continue;
+        char *line = match_line(&v[i], files->v[v[i].s->note], &meta[v[i].s->note], ask);
+        size_t cost = part_cost(line ? strdup(line) : NULL);
+        if (line && cost != CTX_NO_COST && used + cost + foot <= budget) {
+            if (!lines++) fputs(shown ? "Also, in one line each:\n" : "", f);
+            fputs(line, f);
+            used += cost; shown++;
+        }
+        free(line);
+    }
+    free(v); free(done);
+    if (!stream_done(f, &body)) return NULL;
+
+    char *why = shown ? NULL : why_none(ncand, kept), *out = NULL;
+    size_t total = 0;
+    for (;;) {                                         /* the last line counts itself */
+        f = open_memstream(&out, &size);
+        if (!f) break;
+        fprintf(f, "%s%s", body, lines ? "\n" : "");
+        if (why) fprintf(f, "%s. ", why);
+        if (shown && ncand > shown) fprintf(f, "%d more sections match less well. ", ncand - shown);
+        if (kept.notes > 0) fprintf(f, "%d notes pass the filters. ", kept.notes);
+        if (kept.notes && (ncand > shown || !ncand)) fputs("Search again with other words if something is missing. ", f);
+        fprintf(f, "(%zu of %zu tokens)\n", total, raw_tokens);
+        if (!stream_done(f, &out)) break;
+        size_t is = receipt_estimate_tokens(out, strlen(out));
+        if (is <= total) break;
+        total = is;
+        free(out);
+        out = NULL;
+    }
+    free(why); free(body);
+    return out;
+}
+
 /* Index a section as document `id`: its text and what it stands under, the note's path and
  * the headings above heading `h` (-1 for none), because a section seldom repeats them. */
 static void index_section(Bm25 *ix, int id, const char *note, const TOC *t, int h, const char *text) {
@@ -391,7 +555,7 @@ static int note_passes(const NoteFilter *q, const char *dir, const char *rel, co
     return filter_since(q, m, stat(path, &st) == 0 ? st.st_mtime : time(NULL));
 }
 
-int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only) {
+int agent_context(const char *dir, const char *query, size_t budget, int semantic, const NoteFilter *only, int json) {
     static const NoteFilter all = {0};
     if (!only) only = &all;
     int filtered = only->in || only->nwhere || only->since;
@@ -569,7 +733,13 @@ int agent_context(const char *dir, const char *query, size_t budget, int semanti
     char *line = NULL;
     Bundle bundle = {0};
     size_t fits = 0, over = budget + 1, avail = budget;
-    while (ok) {
+    if (ok && !json) {
+        Ask *ask = ask_new(ix, query);
+        bundle = pack_bundle(cand, ncand, list_cost, pieces, npiece, sec, cand2sec, budget > VIEW_POOL ? budget : VIEW_POOL, budget == 0);
+        if (ask) line = overview(ask, budget, kept, &files, meta, sec, cand2sec, ncand, pieces, &bundle, raw_tokens);
+        ask_free(ask);
+    }
+    while (ok && json) {
         bundle = pack_bundle(cand, ncand, list_cost, pieces, npiece, sec, cand2sec, avail, budget == 0);
         /* The receipt counts the line it is part of: render until its digits agree.
          * A higher bill never shortens the line, so this settles. */

@@ -207,3 +207,27 @@ int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *
     }
     return b.n;
 }
+
+size_t extract_line(const Ask *a, const char *src, size_t len, size_t most, const char **at) {
+    size_t best = 0;
+    double top = -1.0;
+    for (size_t i = 0, n; i < len; i += n + 1) {
+        const char *s = src + i, *nl = memchr(s, '\n', len - i);
+        n = nl ? (size_t)(nl - s) : len - i;
+        size_t end = n, from = 0, text = 0;
+        while (end && blank(s[end-1])) end--;
+        while (from < end && blank(s[from])) from++;
+        while (from + text < end && strchr("|-: ", s[from+text])) text++;
+        if (from + text == end || s[from] == '#') continue;
+        for (size_t k = from; k < end; ) {
+            size_t take = end - k > most ? cut_at(s + k, most) : end - k;
+            double w = worth_of(a, s + k, take);
+            if (w > top) { top = w; best = take; *at = s + k; }
+            if (k + take >= end) break;
+            size_t next = cut_at(s + k, most / 2);
+            k += next ? next : take;
+        }
+    }
+    while (best && blank((*at)[best-1])) best--;
+    return best;
+}

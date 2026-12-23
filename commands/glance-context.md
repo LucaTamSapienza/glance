@@ -11,23 +11,18 @@ First make sure glance is installed, then retrieve the bundle:
 
 ```bash
 command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
-glance --context "$ARGUMENTS" . --budget 4000
+glance --context "$ARGUMENTS" .
 ```
 
-The output is JSON: `{ query, budget_tokens, chunks, truncated, truncated_more, receipt }`.
+The output is an overview in plain text:
 
-- **`chunks`** is the retrieved context — note sections ranked by relevance (BM25 +
-  a link-graph prior), some as full sections, some as extracts (the lines
-  of a long section that match; `section_tokens` is the price of all of it), some as abstracts. Answer the
-  user's question **from these**, and cite sources as `note#heading`.
-- **`truncated`** names the best sections that didn't fit (with scores);
-  `truncated_more` counts the rest. If the answer needs one of
-  those, pull it with `glance --section "FILE#Heading"` rather than re-running with
-  a bigger budget.
-- **`message`** appears when `chunks` is empty: `no results` means the vault does not
-  cover it, so say so; otherwise the budget was too small, so raise it.
-- **`receipt`** shows how many tokens this whole output used versus reading the whole vault —
-  mention the saving; it's the point.
+- The **best passages in full**, each under `== NOTE:LINES > HEADING`, in the note's own words.
+  Answer the user's question **from these**, and cite sources as `note#heading`.
+- **Also, in one line each**: the next matches. If the answer needs one of those, or the rest of
+  a passage marked `[part of a section …]`, open it with `glance --section "FILE#Heading"`.
+- The **last line** says how many more sections match and what the answer cost. `no results`
+  means no note has these words: try others, also in the other language of the notes, before
+  saying that the notes do not cover it.
 
-Adjust `--budget` to the answer's size, add `--semantic` for fuzzy/conceptual
+Raise `--budget` (1,200 tokens by default) only when an answer was cut too short, add `--semantic` for fuzzy/conceptual
 queries, and pass an explicit vault directory if the notes live elsewhere.

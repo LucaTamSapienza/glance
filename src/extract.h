@@ -31,4 +31,9 @@ typedef struct {
  * Headings alone are no passage. Returns how many. */
 int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *out, int most);
 
+/* Find in the `len` bytes at `src` the piece of one line, `most` bytes at the most, that has most
+ * of the question's words: a match shown in one line. Headings and table rules are passed over.
+ * Returns its length, 0 when there is no text, and where it starts in *at. */
+size_t extract_line(const Ask *a, const char *src, size_t len, size_t most, const char **at);
+
 #endif /* GLANCE_EXTRACT_H */

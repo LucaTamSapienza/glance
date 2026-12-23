@@ -48,14 +48,12 @@ static void print_help(void) {
 "  glance --section F#H     print the section under heading H as JSON: its lines as\n"
 "                           they are in F, their numbers and a token receipt;\n"
 "                           H is its text, its slug, or its path: \"Parent > Child\"\n"
-"  glance --context \"Q\" DIR  retrieve a token-cheap context bundle for query Q\n"
-"                           over vault DIR as JSON (--budget N caps tokens,\n"
-"                           default 4000, 0 = no cap;\n"
-"                           --semantic fuses embedding similarity with the lexical\n"
-"                           score); a section is the note's own lines, an extract\n"
-"                           the lines of a long one that match, an abstract plain\n"
-"                           text\n"
-"                           and only over some notes: --in FOLDER of the vault,\n"
+"  glance --context \"Q\" DIR  search the notes under DIR: the best passages in\n"
+"                           full, the next matches in one line each (--budget N\n"
+"                           caps tokens, default 1200, 0 = no cap; --semantic\n"
+"                           fuses embedding similarity with the lexical score);\n"
+"                           --json gives a program every detail (default 4000)\n"
+"                           Only some notes: --in FOLDER of the vault,\n"
 "                           --where KEY=VALUE in the frontmatter (repeat it: all must\n"
 "                           hold; a list has each of its items), --since YYYY-MM-DD\n"
 "                           (frontmatter date or updated, else the file's own time)\n"
@@ -145,7 +143,7 @@ static char *load(const char *path, size_t *len) {
 static const struct { const char *name; int need; const char *usage; } COMMANDS[] = {
     { "--outline",         1, "FILE [--depth N] [--abstract] [--limit N]" },
     { "--section",         1, "FILE[#HEADING]" },
-    { "--context",         1, "QUESTION [DIR] [--budget N] [--semantic] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
+    { "--context",         1, "QUESTION [DIR] [--budget N] [--json] [--semantic] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]" },
     { "--links",           1, "FILE [--limit N]" },
     { "--backlinks",       2, "NOTE DIR [--context] [--limit N]" },
     { "--neighbors",       2, "NOTE DIR [--depth N] [--limit N]" },
@@ -229,13 +227,14 @@ static int as_depth(long n) { return n > INT_MAX ? INT_MAX : (int)n; }
 /* Run --context QUERY [DIR] with its options, from argv[3] on. Returns the exit status. */
 static int context_command(int argc, char **argv) {
     const char *dir = ".";
-    long budget = CONTEXT_DEFAULT_BUDGET;
-    int semantic = 0, rc = 0;
+    long budget = -1;
+    int semantic = 0, json = 0, rc = 0;
     NoteFilter only = { .where = calloc((size_t)argc, sizeof *only.where) };
     if (!only.where) { fputs("glance: out of memory\n", stderr); return 1; }
     for (int i = 3; i < argc && !rc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--semantic")) semantic = 1;
+        else if (!strcmp(a, "--json")) json = 1;
         else if (!strcmp(a, "--in"))     rc = text(a, argv[++i], &only.in);
         else if (!strcmp(a, "--since"))  rc = text(a, argv[++i], &only.since);
         else if (!strcmp(a, "--where"))  rc = text(a, argv[++i], &only.where[only.nwhere++]);
@@ -243,7 +242,8 @@ static int context_command(int argc, char **argv) {
         else if (a[0] == '-') rc = unknown(a);
         else dir = a;
     }
-    rc = rc ? 2 : agent_context(dir, argv[2], (size_t)budget, semantic, &only);
+    if (budget < 0) budget = json ? CONTEXT_DEFAULT_BUDGET_JSON : CONTEXT_DEFAULT_BUDGET;
+    rc = rc ? 2 : agent_context(dir, argv[2], (size_t)budget, semantic, &only, json);
     free(only.where);
     return rc;
 }

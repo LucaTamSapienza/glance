@@ -8,7 +8,7 @@
 
 Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the accept/resist test for any change; the why of its turns is in [[decisions]].
 
-Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 19 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 368 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
+Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 19 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 373 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
 
 Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: releases behind the gate, splitting `tui.c`. Done: MCP tools that keep to one folder (`glance mcp --root DIR`, `fence.c`), fuzzed with hostile paths; one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
 
@@ -41,7 +41,7 @@ Decision: [[decisions]].
 
 **Agent-side** (M1–M4 of docs/DESIGN.md) is shipped: bounded reads
 (`--outline`, `--section`, `--neighbors`, `--backlinks`, `--since`,
-`--links`, `--graph`), budgeted retrieval (`--context` — BM25 + link-graph
+`--links`, `--graph`), budgeted retrieval (`--context`, an overview in plain text — BM25 + link-graph
 prior, diversity, coarse-to-fine, truncation manifest, token receipt),
 surgical writes (`--edit`, `--set-frontmatter`), and the MCP server
 (`glance mcp`, tools reusing the exact CLI exports). Hardened after an
@@ -103,8 +103,8 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 - **MCP, what is left of what agents asked for (2026-12-22):** a question in one language does not find an answer in the other; `vault_context` names a chunk by its bare heading, which `vault_section` refuses when the note repeats it (`heads_name` would give the full one); MCP ignores argument names it does not know, so a mistyped `if_rev` is no guard; one huge entry (an abstract of 100 KB) is not cut; `check_args` tells whether a folder outside the root exists; files that are neither UTF-8 nor ASCII come back with U+FFFD; "superseded" is read from frontmatter only, and its 0.7 comes from ten invented pairs.
 
-- **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped at 4,000 since 2026-12-21; de-duplicating is open; an extract is never given twice.
-- **Whether agents answer better with glance is not measured (2026-12-22):** the 46 questions say whether the answer is in the bundle, and they were tuned on, so they prove nothing more. A new, sealed test set is being designed; whoever works on retrieval must not see its questions.
+- **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped; de-duplicating is open; an extract is never given twice.
+- **Measuring glance (2026-12-23):** the sealed exam lives outside the repo, in `~/.local/share/glance-testset`; whoever works on retrieval must not open it. It is too easy for Opus and Sonnet, so it shows cost and not correctness. The 46 development questions guide tuning and prove nothing.
 - **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; hard links break on save; `glance mcp` checks a path and then opens it, so a program that swaps a link in between could lead it out of its folder.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent

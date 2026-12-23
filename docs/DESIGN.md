@@ -177,6 +177,15 @@ personal Markdown corpus, fully local.
 - **Provenance-first.** Every returned span is citable (`note#heading`), so the
   agent's output is verifiable.
 
+### The answer is an overview, not a dossier
+An agent rereads everything it was given at each later step, so what it did not need is paid
+for many times. The answer is therefore short and lets the agent choose: about 650 tokens of
+the best passages, up to ten more matches in one line each, and how many are left. It has no
+JSON, scores or sizes, which were a third of the old answer. Measured on whole sessions of an
+agent (46 questions on two real vaults, 2026-12-23), with shorter tool descriptions: 28% fewer
+tokens, 135 of 138 answers right against 91 of 92. Opening long sections in parts, and several
+wordings in one call, were tried and gained nothing.
+
 ### Budget is a soft target, never a silent cut
 A hard top-*k* cut at the token ceiling risks dropping the one span the agent
 needed (the "it was at token 4001" problem). The budget therefore:
@@ -199,7 +208,7 @@ needed (the "it was at token 4001" problem). The budget therefore:
   notes/sections instead of over-spending on one, lowering the chance the needed
   span is starved. Each section taken from a note lowers the worth of its others, so a
   note that answers much better than the rest can still give more than one.
-- has a **default** of 4,000 tokens, so a forgotten budget is bounded instead of
+- has a **default** of 1,200 tokens (4,000 with `--json`), so a forgotten budget is bounded instead of
   growing with the vault (on a vault smaller than that, reading the files can cost
   less); an explicit 0 lifts the cap. It is designed for an **iterative loop**
   (get the manifest → drill into the one that matters) — cheaper than reading
@@ -286,19 +295,19 @@ locked after an on-device latency/heat benchmark.**
   `before` op so the plan's dated-log backfills stay surgical.
 
 ### M1 — shipped command surface
-All print JSON to stdout; every read view is bounded so it stays token-cheap.
+All but `--context` print JSON to stdout; every read view is bounded so it stays token-cheap.
 
 | Command | What it returns |
 |---|---|
 | `glance --outline FILE [--depth N] [--abstract] [--limit N]` | heading tree, depth-bounded, each heading's `line` in the file and first paragraph as `abstract` |
 | `glance --section "FILE#Heading"` | one heading's subtree, the file's own lines `start_line` to `end_line`, + a token `receipt` (anchor matches the heading text, else its slug, else a path `Parent > Child`; `found` says whether it did; one that fits several headings is refused with the names to use) |
-| `glance --context "QUERY" DIR [--budget N] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]` | the budgeted bundle: `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty and `filtered_notes` with a filter |
+| `glance --context "QUERY" DIR [--budget N] [--in FOLDER] [--where KEY=VALUE]... [--since DATE]` | the overview: best passages in full, next matches in one line each ([MCP.md](MCP.md)); with `--json` the budgeted bundle `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`, plus `message` when `chunks` is empty and `filtered_notes` with a filter |
 | `glance --neighbors "Note" DIR [--depth H] [--limit N]` | link-graph neighbourhood to H hops, with `direction` (outbound/backlink/both/path); `resolved` names the note used, and a name several notes have is refused |
 | `glance --backlinks "Note" DIR [--context] [--limit N]` | notes linking to Note, resolved the same way; `--context` adds the citing line |
 | `glance --since TS DIR [--limit N]` | notes modified after Unix time TS, the newest first |
 
 Every answer that is a list, `--links`, `--graph` and `--doctor` included, has one size rule
-(`limit.c`): without `--limit` it stops at about 4,000 tokens, like `--context`; `--limit N`
+(`limit.c`): without `--limit` it stops at about 4,000 tokens; `--limit N`
 shows the first N entries and `--limit 0` all. The default is a size and not a count because
 entries differ by twenty times: a path costs 10 tokens, a backlink with its line up to 150.
 Entries stand in order of use to the reader (worst notes, nearest notes, newest changes, most
