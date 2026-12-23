@@ -1,7 +1,6 @@
 {
   "name": "glance",
   "description": "glance: an agent-native memory layer over a markdown vault — token-cheap retrieval (context/outline/links/graph) with a token receipt, plus an in-session renderer. Full surface (sections, neighbours, backlinks, surgical edits) via 'glance mcp'.",
-  "version": "0.2.0",
   "author": {
     "name": "LucaTamSapienza",
     "url": "https://github.com/LucaTamSapienza"

@@ -168,6 +168,7 @@ of reading files raw. It calls your installed
 ```sh
 claude plugin marketplace add LucaTamSapienza/glance
 claude plugin install glance
+claude plugin marketplace update glance && claude plugin update glance     # later: what is new
 ```
 
 **Plain CLI.** Any agent with a shell can call `glance --context …` directly.

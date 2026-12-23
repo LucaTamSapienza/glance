@@ -70,7 +70,9 @@ cannot initialize; [[lessons]]) and in CI (macos-latest, PR #27).
 Unicode filenames, system appearance, explicit themes and unchanged source.
 The TUI and clipboard still need hand verification.
 
-Releases (2026-12-23): a tag that matches `src/version.h` starts `.github/workflows/release.yml`: all the tests, `scripts/dist.sh` for Apple-chip Macs (macOS 11 or newer) and for Linux on x86-64 and ARM, the scenarios against each download on a machine without the libraries, then a draft release, which the owner publishes. The download is the tree `make install` makes. The two Go releases (v0.1.0, v0.1.1) are hidden as drafts. `main` takes only PRs whose two CI checks are green.
+Releases (2026-12-23): a tag that matches `src/version.h` starts `.github/workflows/release.yml`: all the tests, `scripts/dist.sh` for Apple-chip Macs (macOS 11 or newer) and for Linux on x86-64 and ARM, the scenarios against each download on a machine without the libraries, then a draft release, which the owner publishes. The download is the tree `make install` makes. v0.2.0 is the first, published 2026-12-23. The two Go releases (v0.1.0, v0.1.1) are hidden as drafts. `main` takes only PRs whose two CI checks are green.
+
+Plugin (2026-12-23): its files carry no version on purpose, although `claude plugin validate` suggests one. Claude Code then takes the commit as the version, so an update brings what is on `main`; the number 0.2.0, there since June, had kept everyone on June's commands.
 
 Native app icon (2026-09-18, PR #28): the user-approved paper-eye logo with a mint cursor is preserved in `macos/Glance.png`. The build generates a transparent `.icns` with standard/Retina sizes and bundles it through `CFBundleIconFile`; install and release layouts carry it automatically. Installed under `~/.local`; all 30 UBSan suites and `make test-ui` pass, and all 10 icon representations decode correctly. Build/install refresh the outer bundle modification date so Launch Services notices icon changes; the installed app registration was refreshed and a fresh launch resolves the logo ([[lessons]]).
 

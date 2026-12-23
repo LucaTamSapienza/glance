@@ -5,8 +5,7 @@
     "url": "https://github.com/LucaTamSapienza"
   },
   "metadata": {
-    "description": "glance — a terminal Markdown reader/editor and agent-native memory layer over a vault, as a Claude Code plugin: token-cheap retrieval plus an in-session renderer.",
-    "version": "0.2.0"
+    "description": "glance — a terminal Markdown reader/editor and agent-native memory layer over a vault, as a Claude Code plugin: token-cheap retrieval plus an in-session renderer."
   },
   "plugins": [
     {
