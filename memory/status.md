@@ -81,10 +81,10 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## In flight (branches)
 
-- **feat/semantic-minilm — closed, not merged (PR #26, 2026-12-23).** Ranking by meaning
-  with MiniLM found no more answers than words do (figures in DESIGN.md §6), for a model to
-  download and llama.cpp to link. The branch is kept: its `.glance/` vector cache and its
-  k-hop graph expansion were not measured by themselves.
+- **feat/semantic-minilm — dropped (PR #26 closed, 2026-12-23).** Ranking by meaning with
+  MiniLM finds no more answers than words do, even for questions in other words than the
+  notes, and needs a model and an index (figures in DESIGN.md §6). The branch is kept as a
+  record. Left on main: `--semantic`, which finds as much as the default and is slower.
 - **feat/wysiwyg-inline — ON HOLD.** Inline WYSIWYG editing, collapsing
   Reader/Insert into one mode. The big user-side bet; parked, not abandoned.
 - **feature/claim-store — Eddie's research spike, analyzed 2026-07-10.**
@@ -130,6 +130,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   opening and image paste are macOS-only (`pbcopy`/`open`/`osascript`); the GTK
   preview has no scenario.
 
-- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (measured on 2026-12-23: no model has earned it, DESIGN.md §6); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
+- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
 - **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.
 

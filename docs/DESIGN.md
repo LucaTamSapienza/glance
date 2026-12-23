@@ -214,30 +214,36 @@ needed (the "it was at token 4001" problem). The budget therefore:
   (get the manifest → drill into the one that matters) — cheaper than reading
   everything and safer than a cutoff.
 
-### Semantic search
-Behind a flag (`--semantic`); **lexical is the default** so the base user installs
-nothing. The dense pipeline ships now — an `Embedder` interface (`embed.c`),
-cosine similarity, and lexical+dense fusion in `agent_context` — with a
-dependency-free feature-hashing default embedder as the seam. A real encoder
-plugs in behind `Embedder` with no change to the retrieval code.
+### Semantic search: dropped
+glance ranks by words and links, with no model and no index. The meaning comes from the agent,
+which knows the synonyms and the other language and searches again with other words
+(2026-12-23, [STRATEGY.md](../STRATEGY.md)).
 
-**A small encoder was built, measured and left out (2026-12-23).** How often the answer
-is in the first 1,000 tokens, on 46 questions over two real vaults (a simplified copy of
-this search, outside glance):
+How often the answer is in the first 1,000 tokens, for 46 questions over two real vaults
+(11,671 passages; a simplified copy of this search, outside glance): as they were asked, and
+rewritten in words the notes do not use.
 
-| Ranking | All 46 | Mixed languages, 17 | The other vault, 29 |
-|---|---|---|---|
-| words, the default | 29 | 8 | 21 |
-| meaning only, multilingual MiniLM | 12 | 6 | 6 |
-| the best mix of it and words | 29 | 8 | 21 |
-| meaning only, EmbeddingGemma-300M | 28 | 13 | 15 |
-| the best mix of it and words | 31 | 9 | 22 |
+| Ranking | As asked | In other words |
+|---|---|---|
+| words, the default | 29 | 4 |
+| meaning only, multilingual MiniLM | 13 | 3 |
+| the best mix of the two | 27 | 4 |
+| words, in a search an agent wrote for the question | 21 | 21 |
 
-Notes are full of names, codes and dates, which words find and meaning blurs. MiniLM
-(branch `feat/semantic-minilm`, PR #26, closed) adds a model and llama.cpp and finds
-nothing more. EmbeddingGemma helps where the question and the note are in different
-languages and adds little elsewhere, for 1.2 GB and half an hour of first reading: an
-option at most.
+- **MiniLM finds what is about the same thing, not what answers.** A vault is thousands of
+  passages about the same few people and projects: in other words, about a hundred of them
+  scored above the right one. Names, codes and dates tell them apart, and weigh little for it.
+- **It is heavy.** A model of 220 MB, 11 minutes to read both vaults (9.6 MB of notes), an
+  index nearly three times their size, and vectors to redo at every edit.
+- **The question's own words come first.** Where they match, a search with more words finds
+  less (21 against 29), so other words are for the second try.
+- EmbeddingGemma-300M did better as asked (28 alone, 31 in the best mix), for 1.2 GB and 43
+  minutes. It was not tried in other words.
+
+The MiniLM branch is `feat/semantic-minilm` (PR #26, closed). What is left here is
+`--semantic`: an `Embedder` interface (`embed.c`), cosine similarity and fusion in
+`agent_context`, with a word-hashing embedder that needs shared words too. It finds as many
+answers as the default (35 of 46 with either, in 1,200 tokens) and is slower.
 
 ## 7. How it maps onto the existing code (reuse, not green-field)
 
@@ -271,13 +277,8 @@ option at most.
   framed. Native in Claude Desktop / Cursor / the SDK — the distribution channel.
   Wiring + tool reference: `docs/MCP.md`. New modules: `json.c` (a small JSON
   parser) and `mcp.c` (the server). Covered by `tests/e2e/AGT-MCP.py`.
-- **M3 — semantic search behind a flag. ◑ infrastructure shipped; no model has
-  earned its place (§6).** The full dense pipeline is in place: an `Embedder` interface
-  (`embed.c`), cosine similarity, and `--context --semantic` fusing the
-  embedding score with the lexical BM25 score (notes a keyword search misses can
-  surface). The shipped default embedder is dependency-free (feature-hashed token
-  n-grams) — a *structural* signal that exercises the whole pipeline, **not** a
-  semantic model. Lexical stays the default.
+- **M3 — semantic search behind a flag. Dropped (§6).** `--semantic` is what is left of it: a
+  *structural* signal from hashed words, **not** a semantic model.
 - **M4 — surgical write API. ✅ shipped.** Structure-addressed edits on the raw
   source (formatting preserved), written atomically: `--edit FILE
   append|insert|replace|before "Heading" "text"` and `--set-frontmatter FILE KEY VALUE`,
@@ -357,12 +358,10 @@ Everything we build either serves this loop or waits.
 
 ## 11. Open questions (decide later, together)
 
-- **Semantic model.** MiniLM-class was decided, built and left out (§6). Open:
-  EmbeddingGemma-300M as an option for vaults of mixed languages.
-- ~~**Index location.**~~ **Decided: `.glance/` inside the vault** (git-ignored
-  local cache, invalidated by `fswatch`).
-- **Embedder runtime in C.** Only if a model earns its place. The MiniLM branch links
-  llama.cpp statically and keeps its vectors under `.glance/`.
+- ~~**Semantic model.**~~ **Dropped (2026-12-23, §6):** no model and no index; the agent
+  brings the meaning.
+- ~~**Index location.**~~ **No index.** A cache, if one is ever needed, lives in `.glance/`
+  inside the vault, git-ignored.
 - **Name.** Stays `glance` for now; discoverability handled via README / a
   Homebrew tap (note the OpenStack `glance` CLI name collision).
 

@@ -38,8 +38,7 @@ A claim about retrieval quality waits for a measurement against a baseline that 
 Reading a vault needs no setup: no index to build, no metadata file, no account, and no server; serving a vault over the network is something a person chooses to run, never a requirement.
 Notes stay plain Markdown that any editor opens; glance never asks for a format of its own.
 Any cache glance keeps lives in the vault, is git-ignored, and can be rebuilt from the files at any time.
-Retrieval uses the best local tier present: when the embedding model is on disk, semantic fusion with BM25 is the default, and plain lexical ranking is the fallback that always works.
-The first query on a machine may fetch the embedding model in the background; lexical ranking answers until it lands, so reading never waits on the download.
+Retrieval goes by words and links, with no index; the meaning comes from the agent, which searches again with other words.
 A heavier tier earns its place in an on-device benchmark before it ships, and nothing in the core needs a GPU, a Python runtime, or a network call per query.
 A local model that condenses retrieved sections into an answer is not ruled out, but it stays opt-in even where the model is present, and the agent can always reach the sections it cites.
 A query stays inside the vault it was given; searching across several vaults is an opt-in a person turns on.

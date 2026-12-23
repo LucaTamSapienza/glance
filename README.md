@@ -228,10 +228,11 @@ and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of th
 fit the answer you need. `--budget 0` lifts the cap: glance then returns every matching
 section, and because sections nest that can cost more than reading the files.
 
-`--semantic` fuses an embedding score into the ranking. The embedder is a
-dependency-free word-hashing one, so it still needs shared words. A small
-encoder that goes by meaning (MiniLM) was measured on two real vaults and left
-out: in 1,000 tokens it found no more answers than words alone.
+glance matches words, not meanings, on purpose: ranking by meaning needs a model
+to download and an index to redo at every edit. The agent already knows the
+synonyms and the other language, so when an answer is missing it searches again
+with other words. (`--semantic` fuses in a word-hashing score, which needs shared
+words too.)
 
 ### Writes
 
@@ -337,9 +338,8 @@ AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md impor
 
 ## Roadmap and known limitations
 
-Agent-side: a question in one language does not find a note in another. In place of words, a
-larger multilingual encoder (EmbeddingGemma-300M) found more on a vault of mixed languages and
-less on the other one, for 1.2 GB of model: an option at most. User-side: sharper inline images, the enhanced
+Agent-side: a search finds nothing when it shares no words with the note, or is in another
+language, so the agent has to think of the other words and search again. User-side: sharper inline images, the enhanced
 keyboard protocol on by default (today `keyboard = enhanced` is opt-in),
 remote-image fetch, wide-table wrapping. The living list is
 [memory/status.md](memory/status.md).
