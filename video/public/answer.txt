@@ -1,0 +1,28 @@
+== decisions.md:6-14 > We moved to one weekly release
+We used to ship whenever something was ready, even
+on a Saturday morning, with a queue of customers at
+the counter. Tuesday is the quietest day in the
+shops. Since May we release once a week, on Tuesday
+morning, with a short note in the app. Urgent fixes
+still go out the same day. See [[engineering]] for
+the steps.
+
+== engineering.md:3-9 > Weekly release
+1. On Monday at noon, freeze the list of changes and write the note for shops.
+2. On Monday afternoon, two people try the changes on the slowest laptop we own.
+3. On Tuesday at seven, release to ten shops that agreed to go first.
+4. At nine, if their bookings look normal, release to everyone.
+5. Stay close until noon. Anyone can roll back without asking.
+
+== months/2026-05.md:3-5 > What happened
+The first month with one release a week. Tuesday at seven for ten shops, at nine for everyone. Nothing went wrong, which felt strange. Two urgent fixes went out on their own.
+
+Also, in one line each:
+engineering.md:7 > Engineering: 3. On Tuesday at seven, release to ten shops that agreed to go first.
+months/2026-05.md:5 > May: The first month with one release a week. Tuesday at seven for ten shops, at nine for everyone. Nothing went wrong, which felt strange. Two urgent
+decisions.md:11 > Decisions: shops. Since May we release once a week, on Tuesday
+incidents.md:25 > How we write these: only lesson is that someone should be more careful, we have not looked long enough.
+pricing.md:17 > Trial: the trial ends the account becomes read-only, and nothing is deleted for a year.
+engineering.md:26 > Backups: a real calendar from it. A backup nobody has restored is only a hope.
+
+15 more sections match less well. Search again with other words if something is missing. (451 of 7208 tokens)

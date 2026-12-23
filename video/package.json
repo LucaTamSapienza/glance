@@ -1,0 +1,15 @@
+{
+  "name": "glance-launch-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stills": "node stills.mjs",
+    "animatic": "node animatic.mjs"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "26.3.0"
+  }
+}
