@@ -7,7 +7,7 @@ List the outbound links of the markdown file in `$ARGUMENTS` (if empty, use the
 markdown file in context; otherwise ask which file).
 
 ```bash
-command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
+command -v glance >/dev/null || { echo "glance not found — install it: https://github.com/LucaTamSapienza/glance#install"; exit 1; }
 glance --links "$ARGUMENTS"
 ```
 

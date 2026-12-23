@@ -8,7 +8,7 @@ use the markdown file in context; otherwise ask which file) right here in the
 session, clearly framed so it's obvious it's a rendered document:
 
 ```bash
-command -v glance-render >/dev/null || { echo "glance-render not found — install glance: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
+command -v glance-render >/dev/null || { echo "glance-render not found — install glance: https://github.com/LucaTamSapienza/glance#install"; exit 1; }
 f="$ARGUMENTS"
 printf '\n───── 📄 %s · rendered by glance ─────\n\n' "$(basename "$f")"
 glance-render "$f"

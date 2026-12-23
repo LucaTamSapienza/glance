@@ -51,8 +51,7 @@ again with other words, also in the other language of the notes. `--json` gives 
 ## How to work
 
 1. **Check it's installed:** `command -v glance`. If missing, point the user at the
-   install steps (`brew install md4c notcurses pkg-config`, clone, `make install`)
-   and stop.
+   install steps (https://github.com/LucaTamSapienza/glance#install) and stop.
 2. **Answer questions with `--context`** first; only fall back to `--section` /
    whole-file reads when you need a specific exact slice. Cite `note#heading`.
 3. **For "how does this connect"**, use `--graph` / `--neighbors` for hubs,

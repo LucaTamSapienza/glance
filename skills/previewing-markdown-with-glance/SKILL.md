@@ -43,8 +43,8 @@ glance has two sinks; pick by what the user needs:
 ## First time
 
 If `glance-render` / `glance` aren't found, point the user at the install steps
-(clone + `make install`; deps `brew install md4c notcurses pkg-config`) and offer
-the inline preview once it's available.
+(https://github.com/LucaTamSapienza/glance#install) and offer the inline preview once
+it's available.
 
 ## The offer, in practice
 

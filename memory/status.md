@@ -35,8 +35,8 @@ to `auto`, following macOS light/dark appearance at opening, independently of
 the terminal theme. Explicit `--theme NAME` overrides it. Local images resolve
 against the document directory; web/mail links open externally. No editing,
 live reload or local note navigation. JavaScript is disabled and a preview
-CSP blocks frames/forms. `make` builds the companion, `make install` includes
-it under `libexec/glance`, and release archives carry it beside the CLI.
+CSP blocks frames/forms. `make` builds the companion, `make install` and the
+Mac download put it under `libexec/glance`.
 Decision: [[decisions]].
 
 **Agent-side** (M1–M4 of docs/DESIGN.md) is shipped: bounded reads

@@ -10,7 +10,7 @@ First make sure glance is installed, then run its outline export (add `--depth N
 to bound the levels and `--abstract` for a one-line summary per heading):
 
 ```bash
-command -v glance >/dev/null || { echo "glance not found — install it: clone https://github.com/LucaTamSapienza/glance and run 'make install' (needs 'brew install md4c notcurses pkg-config')"; exit 1; }
+command -v glance >/dev/null || { echo "glance not found — install it: https://github.com/LucaTamSapienza/glance#install"; exit 1; }
 glance --outline "$ARGUMENTS"
 ```
 
