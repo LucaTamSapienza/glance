@@ -75,16 +75,19 @@ notes, complete lists, notes that disagree, things the notes do not say.
 
 | Per question | Tokens | Cost | Time | Fully right |
 |---|---|---|---|---|
+| Claude Fable 5.2, file search | 75,000 | $0.33 | 19 s | 62 of 64 |
+| **Claude Fable 5.2, glance** | **36,000 (−52%)** | **$0.18 (−45%)** | **15 s** | 63 of 64 |
 | Claude Opus 5.6, file search | 82,000 | $0.22 | 18 s | 63 of 64 |
 | **Claude Opus 5.6, glance** | **54,000 (−35%)** | **$0.16 (−28%)** | **14 s** | 63 of 64 |
 | Claude Sonnet 5.6, file search | 104,000 | $0.10 | 18 s | 63 of 64 |
 | **Claude Sonnet 5.6, glance** | **62,000 (−40%)** | **$0.07 (−29%)** | **14 s** | 62 of 64 |
 
 Tokens are all that the model read and wrote in the whole session, tool descriptions included, and
-cost is at API prices. With 95% confidence the token saving is 25 to 44% for Opus and 28 to 52% for
-Sonnet. The answers were graded blind by two other agents, a third settling what they disagreed on.
+cost is at API prices. With 95% confidence the token saving is 43 to 59% for Fable, 25 to 44% for
+Opus and 28 to 52% for Sonnet. The answers were graded blind by two other agents, a third settling
+what they disagreed on.
 
-What this does not show: glance did not make these models more often right, as both got nearly
+What this does not show: glance did not make these models more often right, as all three got nearly
 everything right anyway. The smaller Haiku 5.5 used 19% fewer tokens on average, a difference that
 may be chance, and was fully right 55 times against 53 but plainly wrong 7 times against 4. The
 notes are private, so the questions cannot be published. (2026-12-23.)
@@ -192,13 +195,14 @@ touched, so re-running is safe.
 
 ## Agent commands
 
-Every command prints JSON to stdout. `--context` and `--section` carry a token
-receipt.
+Every command prints JSON to stdout, except `--context`, which answers in plain
+text unless you add `--json`. `--context` and `--section` also say what the
+answer cost.
 
 ### Reads
 
 ```sh
-glance --context "QUERY" DIR --budget N [--semantic]     # budgeted retrieval (above)
+glance --context "QUERY" DIR [--budget N] [--json] [--semantic]   # the overview (above)
        [--in FOLDER] [--where KEY=VALUE]... [--since DATE]  #   only over some notes
 glance --section "FILE#Heading"        # one heading's subtree, as in the file, + a receipt
 glance --outline FILE [--depth N] [--abstract]           # heading tree, bounded
@@ -220,15 +224,14 @@ A list (`--outline`, `--neighbors`, `--backlinks`, `--since`, `--links`, `--grap
 `--doctor`) stops at about 4,000 tokens, what matters most first; when it was cut, `total`
 and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of them.
 
-`--context` defaults to a budget of 4,000 tokens; pass `--budget` to fit the
-answer you need. `--budget 0` lifts the cap: glance then returns every matching
+`--context` stops at 1,200 tokens, or at 4,000 with `--json`; pass `--budget` to
+fit the answer you need. `--budget 0` lifts the cap: glance then returns every matching
 section, and because sections nest that can cost more than reading the files.
 
-`--semantic` fuses an embedding score into the ranking. The embedder that
-ships today is a dependency-free word-hashing one, so it still needs shared
-words. An on-device encoder that matches paraphrases, with a persistent
-cache, is built on the `feat/semantic-minilm` branch (all-MiniLM-L6-v2) and
-not yet merged.
+`--semantic` fuses an embedding score into the ranking. The embedder is a
+dependency-free word-hashing one, so it still needs shared words. A small
+encoder that goes by meaning (MiniLM) was measured on two real vaults and left
+out: in 1,000 tokens it found no more answers than words alone.
 
 ### Writes
 
@@ -334,10 +337,9 @@ AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md impor
 
 ## Roadmap and known limitations
 
-Agent-side: merging the real semantic tier (an on-device encoder, a persistent `.glance/`
-embedding cache and graph-expansion retrieval). It is built on
-`feat/semantic-minilm` with all-MiniLM-L6-v2; the decided next step is to swap
-the encoder for the multilingual EmbeddingGemma-300M. User-side: sharper inline images, the enhanced
+Agent-side: a question in one language does not find a note in another. In place of words, a
+larger multilingual encoder (EmbeddingGemma-300M) found more on a vault of mixed languages and
+less on the other one, for 1.2 GB of model: an option at most. User-side: sharper inline images, the enhanced
 keyboard protocol on by default (today `keyboard = enhanced` is opt-in),
 remote-image fetch, wide-table wrapping. The living list is
 [memory/status.md](memory/status.md).

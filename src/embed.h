@@ -13,9 +13,9 @@
  * The shipped default is dependency-free: feature-hashed token n-grams (the
  * "hashing trick"). It is deterministic and exercises the whole dense pipeline,
  * but it is a STRUCTURAL signal, not a semantic model — its similarity is
- * essentially weighted token overlap. The real quality jump comes from plugging
- * a small sentence encoder (MiniLM-class) in behind this exact interface; see
- * DESIGN.md §11. Lexical remains the default; semantic is opt-in. */
+ * essentially weighted token overlap. A sentence encoder plugs in behind this
+ * exact interface; the small one tried found no more than words do (DESIGN.md
+ * §6). Lexical remains the default; semantic is opt-in. */
 
 typedef struct Embedder Embedder;
 

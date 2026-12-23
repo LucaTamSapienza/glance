@@ -134,3 +134,7 @@ The 30 C suites are replaced by 11 end-to-end scenarios traced to a feature map 
 ## 2026-12-21 — The repo turns agent-native
 
 `make check` becomes the one gate, `verify-glance` lets agents drive the TUI, and AGENTS.md shrinks to a guide that routes. Why: [[decisions]].
+
+## 2026-12-23 — Cheaper, and measured
+
+A search answers with a short overview (PR #55); a sealed exam puts it at 35 to 52% fewer tokens than file search, as often right (table in the README); ranking by meaning is measured and left out, so PR #26 closes unmerged. Why: [[decisions]].

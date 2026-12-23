@@ -81,13 +81,10 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## In flight (branches)
 
-- **feat/semantic-minilm — complete on the branch, not merged; the encoder swap to EmbeddingGemma-300M decided on 2026-06-25 ([[decisions]]) is not done.** The real
-  semantic tier: all-MiniLM-L6-v2 (fp16, via llama.cpp) behind the `Embedder`
-  seam, persistent `.glance/` embedding cache, model download-on-first-use,
-  k-hop graph-expansion retrieval. Supersedes DESIGN.md §11's "next two".
-  Spike numbers and ship decisions: [[decisions]]. Open before merge: the
-  llama.cpp dependency story on main (the branch tracks
-  `third_party/llama.cpp` as a submodule).
+- **feat/semantic-minilm — closed, not merged (PR #26, 2026-12-23).** Ranking by meaning
+  with MiniLM found no more answers than words do (figures in DESIGN.md §6), for a model to
+  download and llama.cpp to link. The branch is kept: its `.glance/` vector cache and its
+  k-hop graph expansion were not measured by themselves.
 - **feat/wysiwyg-inline — ON HOLD.** Inline WYSIWYG editing, collapsing
   Reader/Insert into one mode. The big user-side bet; parked, not abandoned.
 - **feature/claim-store — Eddie's research spike, analyzed 2026-07-10.**
@@ -104,7 +101,7 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 - **MCP, what is left of what agents asked for (2026-12-22):** a question in one language does not find an answer in the other; `vault_context` names a chunk by its bare heading, which `vault_section` refuses when the note repeats it (`heads_name` would give the full one); MCP ignores argument names it does not know, so a mistyped `if_rev` is no guard; one huge entry (an abstract of 100 KB) is not cut; `check_args` tells whether a folder outside the root exists; files that are neither UTF-8 nor ASCII come back with U+FFFD; "superseded" is read from frontmatter only, and its 0.7 comes from ten invented pairs.
 
 - **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped; de-duplicating is open; an extract is never given twice.
-- **Measuring glance (2026-12-23):** the sealed exam lives outside the repo, in `~/.local/share/glance-testset`; whoever works on retrieval must not open it. It is too easy for Opus and Sonnet, so it shows cost and not correctness. With the overview Opus uses 35% fewer tokens than file search and Sonnet 40%, as often right (table in the README); Haiku gains nothing sure and is plainly wrong more often (7 of 64, 4 with file search), which Luca does not need fixed: only Opus and Fable read these notes. The 46 development questions guide tuning and prove nothing.
+- **Measuring glance (2026-12-23):** the sealed exam lives outside the repo, in `~/.local/share/glance-testset`; whoever works on retrieval must not open it. It is too easy for Fable, Opus and Sonnet, so it shows cost and not correctness. With the overview Fable uses 52% fewer tokens than file search, Sonnet 40% and Opus 35%, as often right (table in the README); Haiku gains nothing sure and is plainly wrong more often (7 of 64, 4 with file search), which Luca does not need fixed: only Opus and Fable read these notes. The 46 development questions guide tuning and prove nothing.
 - **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; hard links break on save; `glance mcp` checks a path and then opens it, so a program that swaps a link in between could lead it out of its folder.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.
 - **User-side residuals:** inline images decode on every frame (persistent
@@ -124,9 +121,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   emitted (every `LangSpec.ty` is NULL) though every theme defines its color;
   brain-scaffold phase 2 is open — the plugin skill that executes seed's
   fill plan (seed → fill via `--edit` → doctor exit 0).
-- **Doc rot (found by the 2026-07-10 re-read):** DESIGN.md §9/M3 still says
-  "model pending the benchmark" (superseded by feat/semantic-minilm — update
-  at merge).
 - **Security residual** (from the review): relative `../` image/link targets
   aren't confined to the vault.
 - **Product:** the `glance` name collides with the OpenStack CLI — decide
@@ -136,6 +130,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   opening and image paste are macOS-only (`pbcopy`/`open`/`osascript`); the GTK
   preview has no scenario.
 
-- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (needs feat/semantic-minilm merged); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
+- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (measured on 2026-12-23: no model has earned it, DESIGN.md §6); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
 - **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.
 
