@@ -228,11 +228,10 @@ and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of th
 fit the answer you need. `--budget 0` lifts the cap: glance then returns every matching
 section, and because sections nest that can cost more than reading the files.
 
-`--semantic` fuses an embedding score into the ranking. The embedder that
-ships today is a dependency-free word-hashing one, so it still needs shared
-words. An on-device encoder that matches paraphrases, with a persistent
-cache, is built on the `feat/semantic-minilm` branch (all-MiniLM-L6-v2) and
-not yet merged.
+`--semantic` fuses an embedding score into the ranking. The embedder is a
+dependency-free word-hashing one, so it still needs shared words. A small
+encoder that goes by meaning (MiniLM) was measured on two real vaults and left
+out: in 1,000 tokens it found no more answers than words alone.
 
 ### Writes
 
@@ -338,10 +337,9 @@ AGENTS.md       how to work in this repo, for humans and agents (CLAUDE.md impor
 
 ## Roadmap and known limitations
 
-Agent-side: merging the real semantic tier (an on-device encoder, a persistent `.glance/`
-embedding cache and graph-expansion retrieval). It is built on
-`feat/semantic-minilm` with all-MiniLM-L6-v2; the decided next step is to swap
-the encoder for the multilingual EmbeddingGemma-300M. User-side: sharper inline images, the enhanced
+Agent-side: a question in one language does not find a note in another. In place of words, a
+larger multilingual encoder (EmbeddingGemma-300M) found more on a vault of mixed languages and
+less on the other one, for 1.2 GB of model: an option at most. User-side: sharper inline images, the enhanced
 keyboard protocol on by default (today `keyboard = enhanced` is opt-in),
 remote-image fetch, wide-table wrapping. The living list is
 [memory/status.md](memory/status.md).

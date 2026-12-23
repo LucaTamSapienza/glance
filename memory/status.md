@@ -81,13 +81,10 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## In flight (branches)
 
-- **feat/semantic-minilm — complete on the branch, not merged; the encoder swap to EmbeddingGemma-300M decided on 2026-06-25 ([[decisions]]) is not done.** The real
-  semantic tier: all-MiniLM-L6-v2 (fp16, via llama.cpp) behind the `Embedder`
-  seam, persistent `.glance/` embedding cache, model download-on-first-use,
-  k-hop graph-expansion retrieval. Supersedes DESIGN.md §11's "next two".
-  Spike numbers and ship decisions: [[decisions]]. Open before merge: the
-  llama.cpp dependency story on main (the branch tracks
-  `third_party/llama.cpp` as a submodule).
+- **feat/semantic-minilm — closed, not merged (PR #26, 2026-12-23).** Ranking by meaning
+  with MiniLM found no more answers than words do (figures in DESIGN.md §6), for a model to
+  download and llama.cpp to link. The branch is kept: its `.glance/` vector cache and its
+  k-hop graph expansion were not measured by themselves.
 - **feat/wysiwyg-inline — ON HOLD.** Inline WYSIWYG editing, collapsing
   Reader/Insert into one mode. The big user-side bet; parked, not abandoned.
 - **feature/claim-store — Eddie's research spike, analyzed 2026-07-10.**
@@ -124,9 +121,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   emitted (every `LangSpec.ty` is NULL) though every theme defines its color;
   brain-scaffold phase 2 is open — the plugin skill that executes seed's
   fill plan (seed → fill via `--edit` → doctor exit 0).
-- **Doc rot (found by the 2026-07-10 re-read):** DESIGN.md §9/M3 still says
-  "model pending the benchmark" (superseded by feat/semantic-minilm — update
-  at merge).
 - **Security residual** (from the review): relative `../` image/link targets
   aren't confined to the vault.
 - **Product:** the `glance` name collides with the OpenStack CLI — decide
@@ -136,6 +130,6 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
   opening and image paste are macOS-only (`pbcopy`/`open`/`osascript`); the GTK
   preview has no scenario.
 
-- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (needs feat/semantic-minilm merged); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
+- **Accepted by the vision, not built** (2026-12-17, [STRATEGY.md](../STRATEGY.md)): semantic fusion as the default when the model is on disk, with a background first-use download (measured on 2026-12-23: no model has earned it, DESIGN.md §6); `glance serve` (MCP over HTTP); a plugin hook that pushes a budgeted bundle on every prompt; an editable native window (one note, atomic save); opt-in search across several vaults; a TUI-less build from the same code.
 - **Product, parked: a hosted glance** (2026-12-17; Luca: "not for now, but could become something"): push a vault to a glance-run endpoint so remote agents query it by URL with no machine of yours left on. The vision keeps it out today; the in-scope step is a self-run `glance serve`.
 

@@ -219,14 +219,25 @@ Behind a flag (`--semantic`); **lexical is the default** so the base user instal
 nothing. The dense pipeline ships now — an `Embedder` interface (`embed.c`),
 cosine similarity, and lexical+dense fusion in `agent_context` — with a
 dependency-free feature-hashing default embedder as the seam. A real encoder
-plugs in behind `Embedder` with no change to the retrieval code. Word2Vec is too
-weak (context-free word vectors). **Decided: lean MiniLM-class** (e.g. `all-MiniLM-L6-v2`, 22M params, 384-dim) for quality — a
-single query embedding is a ~5–15 ms CPU forward pass (negligible heat), and the
-one-time index build is incremental thereafter via `fswatch`. Static-distilled
-embeddings (model2vec/potion-style) remain the ultra-light fallback for
-constrained machines. The index lives in **`.glance/`** inside the vault
-(git-ignored, local cache). **Still open (§11): the embedder runtime — to be
-locked after an on-device latency/heat benchmark.**
+plugs in behind `Embedder` with no change to the retrieval code.
+
+**A small encoder was built, measured and left out (2026-12-23).** How often the answer
+is in the first 1,000 tokens, on 46 questions over two real vaults (a simplified copy of
+this search, outside glance):
+
+| Ranking | All 46 | Mixed languages, 17 | The other vault, 29 |
+|---|---|---|---|
+| words, the default | 29 | 8 | 21 |
+| meaning only, multilingual MiniLM | 12 | 6 | 6 |
+| the best mix of it and words | 29 | 8 | 21 |
+| meaning only, EmbeddingGemma-300M | 28 | 13 | 15 |
+| the best mix of it and words | 31 | 9 | 22 |
+
+Notes are full of names, codes and dates, which words find and meaning blurs. MiniLM
+(branch `feat/semantic-minilm`, PR #26, closed) adds a model and llama.cpp and finds
+nothing more. EmbeddingGemma helps where the question and the note are in different
+languages and adds little elsewhere, for 1.2 GB and half an hour of first reading: an
+option at most.
 
 ## 7. How it maps onto the existing code (reuse, not green-field)
 
@@ -260,16 +271,13 @@ locked after an on-device latency/heat benchmark.**
   framed. Native in Claude Desktop / Cursor / the SDK — the distribution channel.
   Wiring + tool reference: `docs/MCP.md`. New modules: `json.c` (a small JSON
   parser) and `mcp.c` (the server). Covered by `tests/e2e/AGT-MCP.py`.
-- **M3 — semantic search behind a flag. ◑ infrastructure shipped; model pending
-  the benchmark.** The full dense pipeline is in place: an `Embedder` interface
+- **M3 — semantic search behind a flag. ◑ infrastructure shipped; no model has
+  earned its place (§6).** The full dense pipeline is in place: an `Embedder` interface
   (`embed.c`), cosine similarity, and `--context --semantic` fusing the
   embedding score with the lexical BM25 score (notes a keyword search misses can
   surface). The shipped default embedder is dependency-free (feature-hashed token
   n-grams) — a *structural* signal that exercises the whole pipeline, **not** a
-  semantic model. The real quality jump is a MiniLM-class encoder plugged in
-  behind the same `Embedder` interface, plus an embedding cache in `.glance/`;
-  that step is deliberately deferred to the on-device latency/heat benchmark we
-  agreed to run together (§11). Lexical stays the default.
+  semantic model. Lexical stays the default.
 - **M4 — surgical write API. ✅ shipped.** Structure-addressed edits on the raw
   source (formatting preserved), written atomically: `--edit FILE
   append|insert|replace|before "Heading" "text"` and `--set-frontmatter FILE KEY VALUE`,
@@ -349,15 +357,12 @@ Everything we build either serves this loop or waits.
 
 ## 11. Open questions (decide later, together)
 
-- ~~**Semantic model.**~~ **Decided: MiniLM-class** (quality), with
-  model2vec/potion-style static embeddings as the ultra-light fallback.
+- **Semantic model.** MiniLM-class was decided, built and left out (§6). Open:
+  EmbeddingGemma-300M as an option for vaults of mixed languages.
 - ~~**Index location.**~~ **Decided: `.glance/` inside the vault** (git-ignored
   local cache, invalidated by `fswatch`).
-- **Embedder runtime in C.** The `Embedder` interface (`embed.c`) is in place and
-  a real encoder drops in behind it with no change to retrieval. Still to lock,
-  after an on-device latency/heat benchmark of MiniLM on Apple Silicon:
-  onnxruntime vs llama.cpp/ggml embeddings vs an optional sidecar installed only
-  for the semantic power-up — plus the embedding cache layout under `.glance/`.
+- **Embedder runtime in C.** Only if a model earns its place. The MiniLM branch links
+  llama.cpp statically and keeps its vectors under `.glance/`.
 - **Name.** Stays `glance` for now; discoverability handled via README / a
   Homebrew tap (note the OpenStack `glance` CLI name collision).
 
