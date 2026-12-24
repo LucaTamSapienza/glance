@@ -1,6 +1,6 @@
 # Status
 
-> Last updated: 2026-12-22 (the reliability audit: about 85 defects fixed, the Reader under `make test`, Linux in CI).
+> Last updated: 2026-12-24 (a search ranks paragraphs and not sections).
 > What's done, what's in flight, what's open. Rules live in
 > AGENTS.md and invariants in docs/ARCHITECTURE.md, not here.
 
@@ -41,8 +41,8 @@ Decision: [[decisions]].
 
 **Agent-side** (M1–M4 of docs/DESIGN.md) is shipped: bounded reads
 (`--outline`, `--section`, `--neighbors`, `--backlinks`, `--since`,
-`--links`, `--graph`), budgeted retrieval (`--context`, an overview in plain text — BM25 + link-graph
-prior, diversity, coarse-to-fine, truncation manifest, token receipt),
+`--links`, `--graph`), budgeted retrieval (`--context`, an overview in plain text — BM25 over paragraphs + link-graph
+prior, diversity, truncation manifest, token receipt),
 surgical writes (`--edit`, `--set-frontmatter`), and the MCP server
 (`glance mcp`, tools reusing the exact CLI exports). Hardened after an
 adversarial review (docs/archive/REVIEW.md): JSON parser depth cap,
@@ -101,9 +101,10 @@ Linux preview (2026-11-05, PR #31): `--ui` on Linux spawns `glance-preview` (bes
 
 ## Open
 
-- **MCP, what is left of what agents asked for (2026-12-22):** a question in one language does not find an answer in the other; `vault_context` names a chunk by its bare heading, which `vault_section` refuses when the note repeats it (`heads_name` would give the full one); MCP ignores argument names it does not know, so a mistyped `if_rev` is no guard; one huge entry (an abstract of 100 KB) is not cut; `check_args` tells whether a folder outside the root exists; files that are neither UTF-8 nor ASCII come back with U+FFFD; "superseded" is read from frontmatter only, and its 0.7 comes from ten invented pairs.
+- **MCP, what is left of what agents asked for (2026-12-22):** a question typed in the other language than its note finds 72 answers of 128, and 94 when an agent writes the search, against 101 in the same one (2026-12-24); MCP ignores argument names it does not know, so a mistyped `if_rev` is no guard; one huge entry (an abstract of 100 KB) is not cut; `check_args` tells whether a folder outside the root exists; files that are neither UTF-8 nor ASCII come back with U+FFFD; "superseded" is read from frontmatter only, and its 0.7 comes from ten invented pairs.
 
-- **Nested sections are emitted twice by `--context` (found 2026-11-18, PR #32 review):** a heading and its own subheading can both be picked, which spends budget on repeated text; with `--budget 0` a query on `memory/` returned 20,980 tokens against 10,521 raw. A query without a budget is capped; de-duplicating is open; an extract is never given twice.
+- **`--context --json` can give a section and its own subsection (found 2026-11-18):** both whole, which spends budget on repeated text. The overview never shows a line twice.
+- **Search, measured and not done (2026-12-24):** one header for the passages of a section would show about 6 more answers of 392; a question in other words than the notes still finds its answer at the first try in 41% of cases.
 - **Measuring glance (2026-12-23):** the sealed exam lives outside the repo, in `~/.local/share/glance-testset`; whoever works on retrieval must not open it. It is too easy for Fable, Opus and Sonnet, so it shows cost and not correctness. With the overview Fable uses 52% fewer tokens than file search, Sonnet 40% and Opus 35%, as often right (table in the README); Haiku gains nothing sure and is plainly wrong more often (7 of 64, 4 with file search), which Luca does not need fixed: only Opus and Fable read these notes. The 46 development questions guide tuning and prove nothing.
 - **From the audit, known and not fixed:** the doctor calls a vault `clean` with an unreadable subfolder in it; hard links break on save; `glance mcp` checks a path and then opens it, so a program that swaps a link in between could lead it out of its folder.
 - **README screenshot:** the front page has the logo but no real TUI screenshot yet.

@@ -101,9 +101,9 @@ flowchart TB
     V[("Vault<br/>a folder of .md files<br/>headings + wikilinks")]
 
     subgraph G["glance"]
-        S["1 · Scan<br/>split notes into heading sections,<br/>build the link graph"]
+        S["1 · Scan<br/>split notes into paragraphs,<br/>build the link graph"]
         R["2 · Rank<br/>BM25 + link-graph prior"]
-        P["3 · Pack under the budget<br/>spread across notes,<br/>section, extract or abstract"]
+        P["3 · Pack under the budget<br/>spread across notes,<br/>paragraphs or whole sections"]
         O["4 · Answer<br/>best passages in full,<br/>the next in one line each"]
         S --> R --> P --> O
         W["Write<br/>one section, atomic save"]
@@ -118,12 +118,13 @@ flowchart TB
 ```
 
 1. **Scan.** The folder you pass is the vault. glance reads every `.md` file
-   under it on each call, splits each note into sections at its headings, and
-   resolves `[[wikilinks]]` into a graph. There is no index file and no setup
-   step.
-2. **Rank.** Sections are scored with BM25 and that score is fused with a
-   prior from the link graph, so among the matching sections, those in notes
-   linked to strong matches rank higher.
+   under it on each call, splits each note into its paragraphs, list items and
+   table rows, each with the headings above it, and resolves `[[wikilinks]]`
+   into a graph. There is no index file and no setup step.
+2. **Rank.** Each passage is scored with BM25 by its own words, the headings
+   above it and the words of its note, and gains by how much of the question it
+   holds. A prior from the link graph then lifts those in notes linked to strong
+   matches.
 3. **Pack.** Retrieval is not top-k. glance fills the token budget, spreading
    it over several notes instead of spending it all on one. Of a section too
    long to fit it gives the lines that answer, before leaving it out.

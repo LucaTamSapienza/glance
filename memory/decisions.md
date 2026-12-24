@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-24 — A search ranks paragraphs, not sections
+
+Luca's word, after asking whether this was the best way to search. A section's score said nothing about the paragraph in it that answers, so long sections and long notes hid theirs. Now each paragraph, list item and table row is judged by its own words and headings, half as much by those of its whole note, and up to twice that when it holds all that was asked (`agent_context.c`; figures in [DESIGN](../docs/DESIGN.md) §6). Search is measured with questions of one checkable answer over two real vaults, private and so not in this repo: 46 from 2026-12-22, which had guided the loose matching of words, and 392 more, half to choose the weights and half to check them. Tried and left out, for nothing gained: deeper stemming, near-matches, and more words taken from the first results. A line of search words that a model writes for each section gave nothing for questions as asked, and at best 5 more answers of 100 for those in other words. An extract stays the note's own lines and never a summary, because a reworded fact cannot be checked. Rewriting the vaults had gained one or two answers of 46, so notes keep their form and the search adapts.
+
 ## 2026-12-23 — The download carries its libraries, and a person publishes it
 
 Luca's word. Homebrew's notcurses drags in 23 libraries (41 MB), among them a GPL ffmpeg that a program under MIT should not ship. So `scripts/dist.sh` builds six pinned sources into glance itself, ffmpeg under the LGPL with only the picture decoders, and the sources go beside the download, as the LGPL asks. Left out: stb_image, which reads no WebP, and a download that asks for Homebrew first. A tag makes a draft and nothing public: the tests and a try on machines without the libraries come first, then the owner publishes. No Intel Macs and no Linux preview window until someone asks. The Go releases were hidden, because they were all a visitor could download.
@@ -16,10 +20,6 @@ Luca's aim: glance is born to be cheaper. A sealed exam (64 questions, two real 
 ## 2026-12-22 — What an agent reads is bounded, exact and unambiguous
 
 Six changes from what three agents asked for (list in [[status]]). Lists stop at a size and not a count, because an entry goes from 10 tokens to 150; a cut `--links` or `--outline` becomes an object, so nobody takes it for the whole. A section goes out as the file's bytes, but the search reads the drawn text, where a link is its words and not its address. A `note` or heading that means several things is refused, while a link always leads somewhere: beside it first, then the nearest, and the doctor says so without a flag, since the link works. `if_rev` covers the whole note, is optional, is compared under the lock, and its refusal does not give the new revision, which a blind retry would use. A new note is linked into place, never renamed over one. A replaced note ranks lower (0.7) and is not hidden: it may be what was asked.
-
-## 2026-12-22 — Search is measured with questions, and words are matched loosely
-
-46 questions with one checkable answer each, written from random sections of two real vaults (824 and 439 notes; private, so not in this repo), showed glance no better than plain BM25: 27 answers at 2,000 tokens and 31 at 4,000. Matching words loosely made it 33 and 37; on the 22 questions kept apart from tuning, 14 became 17. Giving half of a tight budget to extracts of more sections made it 37 and 41, but all 46 had been seen by then, so they only guide development and no longer prove anything. An extract is the note's own lines and not a summary, because a reworded fact cannot be checked. Rewriting the vaults (note names in headings, one note per section) gained one or two, so notes keep their form and the search adapts. Endings are cut by a two-line rule and not a real stemmer: it needs no language detection.
 
 ## 2026-12-22 — MCP tools keep to one folder, by default the one glance starts in
 

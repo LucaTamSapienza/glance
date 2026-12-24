@@ -63,38 +63,70 @@ static size_t cut_at(const char *s, size_t n) {
     return n;
 }
 
-/* The passages found so far, best first. */
-typedef struct { const Ask *ask; Extract *out; int n, most; } Best;
+/* The passages found so far, in their order. */
+typedef struct { Extract *v; int n, cap; } List;
 
-/* Offer the passage [s, s+n) with what it stands under. */
-static void offer(Best *b, const char *s, size_t n, const char *under, size_t under_len) {
-    Extract e = { .under = under, .under_len = under_len };
+/* Add the passage [s, s+n) with what it stands under. Out of memory it is left out. */
+static void add(List *l, const char *s, size_t n, const char *under, size_t under_len) {
     while (n && blank(s[n-1])) n--;
+    if (!n) return;
+    if (l->n == l->cap) {
+        int cap = l->cap ? l->cap * 2 : 8;
+        Extract *v = realloc(l->v, (size_t)cap * sizeof *v);
+        if (!v) return;
+        l->v = v; l->cap = cap;
+    }
+    l->v[l->n++] = (Extract){ .text = s, .len = n, .under = under, .under_len = under_len };
+}
+
+void extract_ready(const Ask *a, const char *src, int first, Extract *e) {
+    const char *s = e->text;
+    size_t n = e->len;
     if (n > PASSAGE_MOST) {                            /* the piece with most of what was asked */
         size_t best = 0;
         double top = -1.0;
         for (size_t at = 0; at < n; at += PASSAGE_MOST / 4) {
             size_t from = cut_at(s, at), take = n - from < PASSAGE_MOST ? n - from : PASSAGE_MOST;
-            double w = worth_of(b->ask, s + from, take);
+            double w = worth_of(a, s + from, take);
             if (w > top) { top = w; best = from; }
         }
         size_t take = n - best;
         if (take > PASSAGE_MOST) take = cut_at(s + best, PASSAGE_MOST);
         s += best;
         n = take;
-        e.cut = 1;
+        e->cut = 1;
         while (n && blank(s[n-1])) n--;
         while (n && (*s == '\n' || *s == '\r')) { s++; n--; }
+        e->text = s;
+        e->len = n;
     }
-    e.text = s;
-    e.len = n;
-    e.score = worth_of(b->ask, s, n);
-    if (e.score <= 0.0) return;
-    int k = b->n < b->most ? b->n : b->most;           /* sorted in; the first of equals stays first */
-    while (k > 0 && b->out[k-1].score < e.score) { if (k < b->most) b->out[k] = b->out[k-1]; k--; }
-    if (k == b->most) return;
-    b->out[k] = e;
-    if (b->n < b->most) b->n++;
+    e->line = first;
+    for (const char *p = src; p < e->text; p++) e->line += *p == '\n';
+    e->last = e->line;
+    for (const char *p = e->text; p < e->text + e->len; p++) e->last += *p == '\n';
+}
+
+void extract_words(FILE *f, const char *s, size_t n) {
+    size_t from = 0;                                   /* what is not yet written starts here */
+    if (!n) return;
+    for (size_t i = 0; i + 1 < n; i++) {
+        size_t skip = 0;
+        if (s[i] == ']' && s[i+1] == '(') {            /* the address of a link */
+            size_t k = i + 2;
+            while (k < n && s[k] != ')' && s[k] != '\n') k++;
+            if (k < n && s[k] == ')') skip = k + 1;
+        } else if (s[i] == '[' && s[i+1] == '[') {     /* [[note|label]] */
+            size_t k = i + 2, bar = 0;
+            for (; k < n && s[k] != ']' && s[k] != '\n'; k++) if (s[k] == '|') bar = k;
+            if (bar && k < n && s[k] == ']') skip = bar + 1;
+        }
+        if (!skip) continue;
+        fwrite(s + from, 1, i - from, f);
+        fputc(' ', f);
+        from = skip;
+        i = skip - 1;
+    }
+    fwrite(s + from, 1, n - from, f);
 }
 
 /* The start of the line at s, up to n bytes, short enough to stand above a passage. */
@@ -123,22 +155,22 @@ static int is_item(const char *s, size_t n) {
 }
 
 /* What a run of lines is. */
-enum { NONE, TEXT, ITEM, TABLE, FENCE };
+enum { NONE, TEXT, ITEM, TABLE, FENCE, TITLE };
 
-/* Offer a table: whole when it is short, else row by row under its header. */
-static void offer_table(Best *b, const char *s, size_t n) {
-    if (n <= TABLE_MOST) { offer(b, s, n, NULL, 0); return; }
+/* Add a table: whole when it is short, else row by row under its header. */
+static void add_table(List *l, const char *s, size_t n) {
+    if (n <= TABLE_MOST) { add(l, s, n, NULL, 0); return; }
     size_t head = short_line(s, n), row = 0;
     for (size_t at = 0; at < n; row++) {
         const char *nl = memchr(s + at, '\n', n - at);
         size_t len = nl ? (size_t)(nl - s) + 1 - at : n - at;
-        if (row != 1) offer(b, s + at, len, row ? s : NULL, row ? head : 0);     /* 1 is the line of dashes */
+        if (row != 1) add(l, s + at, len, row ? s : NULL, row ? head : 0);     /* 1 is the line of dashes */
         at += len;
     }
 }
 
-int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *out, int most) {
-    Best b = { a, out, 0, most };
+int extract_all(const char *src, size_t len, Extract **out) {
+    List l = {0};
     struct { int col; const char *s; size_t n; } item[NEST_MOST];     /* the items the line is in */
     int items = 0, kind = NONE;
     const char *intro = NULL;                                         /* the "...:" a list comes after */
@@ -157,17 +189,16 @@ int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *
         int empty = !tn || blank(*t), marks = tn > 2 && (*t == '`' || *t == '~') && t[1] == *t && t[2] == *t;
 
         if (kind == FENCE && !end) {                                  /* code runs to its closing marks */
-            if (marks && *t == fence) { offer(&b, src + from, at + n - from, under, under_len); kind = NONE; }
+            if (marks && *t == fence) { add(&l, src + from, at + n - from, under, under_len); kind = NONE; }
             at += n;
             continue;
         }
-        int next = end || empty ? NONE : marks ? FENCE : *t == '|' ? TABLE : is_item(t, tn) ? ITEM : TEXT;
-        int title = next == TEXT && col < 4 && *t == '#';
-        int goes_on = kind != NONE && next == kind && kind != ITEM && !title;
-        if (kind == ITEM && next == TEXT && !title) goes_on = 1;      /* the rest of an item */
+        int next = end || empty ? NONE : marks ? FENCE : *t == '|' ? TABLE : is_item(t, tn) ? ITEM
+                 : *t == '#' && col < 4 ? TITLE : TEXT;
+        int goes_on = kind == ITEM ? next == TEXT : kind == next && kind != TITLE;     /* TEXT: the rest of an item */
         if (!goes_on && kind != NONE) {
-            if (kind == TABLE) offer_table(&b, src + from, at - from);
-            else offer(&b, src + from, at - from, under, under_len);
+            if (kind == TABLE) add_table(&l, src + from, at - from);
+            else add(&l, src + from, at - from, under, under_len);
             if (kind == TEXT) {
                 size_t e = at;
                 while (e > from && blank(src[e-1])) e--;
@@ -179,8 +210,8 @@ int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *
             kind = NONE;
         }
         if (end) break;
-        if (title) { intro = NULL; items = 0; }
-        else if (next != NONE && !goes_on) {
+        if (next == TITLE) { intro = NULL; items = 0; }
+        if (next != NONE && !goes_on) {
             from = at;
             kind = next;
             under = NULL;
@@ -198,14 +229,8 @@ int extract_best(const Ask *a, const char *src, size_t len, int first, Extract *
         }
         at += n;
     }
-    for (int i = 0; i < b.n; i++) {                                   /* now where they are */
-        Extract *e = &out[i];
-        e->line = first;
-        for (const char *p = src; p < e->text; p++) e->line += *p == '\n';
-        e->last = e->line;
-        for (const char *p = e->text; p < e->text + e->len; p++) e->last += *p == '\n';
-    }
-    return b.n;
+    *out = l.v;
+    return l.n;
 }
 
 size_t extract_line(const Ask *a, const char *src, size_t len, size_t most, const char **at) {

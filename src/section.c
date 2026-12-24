@@ -148,25 +148,10 @@ static int line_blank(const Doc *d, int i) {
     return blank;
 }
 
-char *section_abstract(const Doc *d, int start, int end) {
-    if (start < 0) start = 0;
-    if (end > (int)d->nline) end = (int)d->nline;
-    if (start >= end) return section_text(d, start, end);
-
-    int i = start;
-    for (int k = 0; k < d->nhead; k++)              /* keep the heading line */
-        if (d->heads[k].row == start) i = start + 1;
-    while (i < end && line_blank(d, i)) i++;        /* skip blanks before the body */
-    int para_start = i;
-    while (i < end && !line_blank(d, i)) i++;        /* consume the first paragraph */
-
-    int aend = (para_start < end) ? i : start + 1;   /* heading-only if no body */
-    if (aend <= start) aend = start + 1;
-    if (aend > end) aend = end;
-    return section_text(d, start, aend);
-}
-
-char *section_text(const Doc *d, int start, int end) {
+/* Concatenate the plain text of Doc lines [start,end), one line per '\n', into a newly
+ * malloc'd NUL-terminated string (caller frees), or NULL on OOM. The range is clamped to the
+ * document bounds. */
+static char *section_text(const Doc *d, int start, int end) {
     if (start < 0) start = 0;
     if (end > (int)d->nline) end = (int)d->nline;
     size_t total = 1;   /* trailing NUL */
@@ -185,4 +170,22 @@ char *section_text(const Doc *d, int start, int end) {
     }
     out[o] = '\0';
     return out;
+}
+
+char *section_abstract(const Doc *d, int start, int end) {
+    if (start < 0) start = 0;
+    if (end > (int)d->nline) end = (int)d->nline;
+    if (start >= end) return section_text(d, start, end);
+
+    int i = start;
+    for (int k = 0; k < d->nhead; k++)              /* keep the heading line */
+        if (d->heads[k].row == start) i = start + 1;
+    while (i < end && line_blank(d, i)) i++;        /* skip blanks before the body */
+    int para_start = i;
+    while (i < end && !line_blank(d, i)) i++;        /* consume the first paragraph */
+
+    int aend = (para_start < end) ? i : start + 1;   /* heading-only if no body */
+    if (aend <= start) aend = start + 1;
+    if (aend > end) aend = end;
+    return section_text(d, start, aend);
 }

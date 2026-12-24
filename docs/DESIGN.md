@@ -153,8 +153,13 @@ This is deliberately *not* the usual chunk-and-embed RAG pipeline. It is
 personal Markdown corpus, fully local.
 
 - **Words, not bytes.** A term has no case, accent or last vowel and plural `s`
-  (`terms.c`), Italian and English filler words in a question are ignored, and a section is
+  (`terms.c`), Italian and English filler words in a question are ignored, and a passage is
   indexed with its note's path and the headings above it.
+- **The passage is ranked, not the section.** A passage is a paragraph, a list item, a table
+  or one of its rows, a block of code, and every line of a note is in one. It is worth the BM25
+  of its own words, plus half that of its whole note, so that a paragraph need not repeat the
+  topic; and up to twice as much when it holds all that was asked, the rare words counting
+  most. Before, a passage had the score of its section, and an answer deep in a long one was lost.
 - **Signal fusion.** Lexical (**BM25**, default) + **structural** (the heading
   tree) + **relational** (the link graph as a relevance prior — 1-hop expansion /
   personalized-PageRank-style propagation) + **dense** (optional, behind a flag).
@@ -170,10 +175,9 @@ personal Markdown corpus, fully local.
 - **Knapsack-under-budget assembly.** Retrieval is not top-*k*. It is an
   optimization of *information per token under a ceiling*: return the maximum
   value that fits in N tokens.
-- **Elastic, coarse-to-fine projection.** The same note can be returned as
-  outline / section / abstract / full text. The retriever picks the granularity
-  that fits the budget. This is possible *only* because glance owns its renderer
-  (md4c → `Doc` → projection); a glamour black box cannot do it.
+- **Elastic projection.** The same note can be returned as outline / section / passage /
+  full text, and the budget decides. This is possible *only* because glance reads the
+  Markdown itself (`source.c`); a black-box renderer cannot do it.
 - **Provenance-first.** Every returned span is citable (`note#heading`), so the
   agent's output is verifiable.
 
@@ -198,8 +202,8 @@ needed (the "it was at token 4001" problem). The budget therefore:
   and a count of the rest — so the agent *knows* there is more and can
   follow up (`read_section` on a dropped item) or raise the budget. **Never a
   silent drop.**
-- falls back **coarse-to-fine**: a section that does not fit is given as an **extract**, the
-  lines in it that answer, or, when only its heading or name match, as its **abstract**.
+- falls back **coarse-to-fine**: of a section that does not fit it gives the passages that
+  answer, as **extracts**.
 - is **shared in two halves** when not everything fits: whole sections, which carry the
   context, and extracts of others, so that more notes are heard. What one half leaves goes
   to the other. On 46 questions on two real vaults the answer was in the bundle 41 times at
@@ -213,6 +217,24 @@ needed (the "it was at token 4001" problem). The budget therefore:
   less); an explicit 0 lifts the cap. It is designed for an **iterative loop**
   (get the manifest → drill into the one that matters) — cheaper than reading
   everything and safer than a cutoff.
+
+### Ranking passages: what it changed
+How often the first answer (1,200 tokens) holds the answer, over two real vaults (2026-12-24).
+The 392 practice questions were written from random paragraphs of them, and searched in an
+agent's words; the last row is what agents had really searched for there, and the note they
+opened next.
+
+| Questions | sections ranked | passages ranked |
+|---|---|---|
+| practice, as asked | 276 of 392 (70%) | 329 of 392 (84%) |
+| practice, in other words | 125 of 392 (32%) | 162 of 392 (41%) |
+| 191 past searches: the note's text is shown | 28 | 42 |
+
+The weights were chosen on half of the practice questions and checked on the other half. The
+search is also faster (0.5 s for 830 notes, 0.8 before), as notes are no longer drawn for it.
+What the questions could not show came from asking for every word of random odd notes, one by
+one: headings with nothing under them, and text after a list item that is a heading, had
+dropped out of the search, some of it since before.
 
 ### Semantic search: dropped
 glance ranks by words and links, with no model and no index. The meaning comes from the agent,
@@ -329,22 +351,21 @@ connected notes), so a cut list is the start of the whole one, and `total` and `
 it was cut. Counts, the doctor's `summary` and its exit status always cover the whole vault.
 
 Modules (all pure; exercised end to end through the binaries under UBSan, see `feature/MAP.md`): `section.c` (anchor →
-subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `bm25.c`
-(Okapi BM25 lexical core), `context.c` (the budget planner: score order,
-diversity, coarse-to-fine, truncation manifest). The vault I/O, BM25 indexing,
-graph prior, and JSON emission live in `agent_context.c`.
+subtree + abstract), `receipt.c` (token estimate + saved-% receipt), `extract.c` (the passages
+of a note), `bm25.c` (Okapi BM25 lexical core), `context.c` (the budget planner: score order,
+diversity, truncation manifest). The vault I/O, indexing, ranking and what is printed live in
+`agent_context.c`.
 
 **What is returned and what is searched are two texts.** An agent gets a section as the
 bytes of the file (`source_lines`), because it may write it back, and a drawn copy loses link
-targets and can cost more than the source. The BM25 index and the embedder read the section as
-drawn (`section_text`), where a link is its words and not its address. An `abstract` is drawn
-text too: it is there to be cheap, not to be edited.
+targets and can cost more than the source. The search reads the same lines without the addresses
+of links (`extract_words`): a link is its words.
 
 **An extract is the note's own lines, never a summary** (`extract.c`): the paragraph, list item,
-table row or code block with most of the question's words, the rare ones worth more. It names
-its lines and what the whole section costs, and it stands under what it cannot be read without:
-a row under the table's header, a nested item under its parent. An agent that needs the
-exception in the next paragraph can see that there is more, and at what price.
+table row or code block that ranks best. It names its lines and what the whole section costs,
+and it stands under what it cannot be read without: a row under the table's header, a nested
+item under its parent. An agent that needs the exception in the next paragraph can see that
+there is more, and at what price.
 
 The read side + MCP + receipt is the adoption wedge (maximum perceived value,
 low risk, mostly refinement of existing code). Write comes last because, for the

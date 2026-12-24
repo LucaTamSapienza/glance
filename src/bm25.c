@@ -183,7 +183,7 @@ double bm25_worth(const Bm25 *ix, const char *term) {
 int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
     if (!ix || ix->nd == 0 || ix->avgdl <= 0 || !query || max <= 0) return 0;
 
-    double *score = calloc((size_t)ix->nd, sizeof(double));
+    double *score = calloc((size_t)ix->nd * 2, sizeof(double)), *held = score + ix->nd, asked = 0.0;
     if (!score) return 0;
 
     /* The distinct query terms that exist in the index. Words such as "what" and "dove"
@@ -201,12 +201,14 @@ int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
     for (int k = 0; k < nqt; k++) {
         Term *t = &ix->terms[qt[k]];
         double idf = idf_of(ix, qt[k]);
+        asked += idf;
         for (int j = 0; j < t->np; j++) {
             int d = t->post[j].doc;
             double tf = (double)t->post[j].tf;
             double dl = (double)ix->docs[d].len;
             double denom = tf + BM25_K1 * (1.0 - BM25_B + BM25_B * dl / ix->avgdl);
             score[d] += idf * (tf * (BM25_K1 + 1.0)) / denom;
+            held[d] += idf;
         }
     }
     free(qt);
@@ -218,6 +220,7 @@ int bm25_search(const Bm25 *ix, const char *query, Bm25Hit *out, int max) {
         if (score[d] > 0) {
             tmp[n].id = ix->docs[d].id;
             tmp[n].score = score[d];
+            tmp[n].cover = held[d] / asked;
             n++;
         }
     }
