@@ -159,3 +159,14 @@ def run(t):
     t.note("s/c/one.md", "# One\n\n[[index]]\n")
     r = t.glance("--doctor", t.dir / "s", code=None)
     t.check("AGT-DOCTOR-31", r.code == 2 and note(r.json(), "index.md")["dangling"] == ["old/status"])
+
+    # What .gitignore leaves out is there for whoever links to it, and is not judged itself.
+    t.note("i/open.md", "# O\n\n[[plan]] [again](private/plan.md) [[plan]] [[other]]\n")
+    t.note("i/lone.md", "# L\n\n[[other]] [[gone]]\n")
+    t.note("i/private/plan.md", "# P\n\nTODO: this, [[nowhere]]\n")
+    t.note("i/private/other.md", "# O\n")
+    t.note("i/.gitignore", "private/\n")
+    rep = t.glance("--doctor", t.dir / "i", code=2).json()
+    links = {n["note"]: (n["outbound"], n["dangling"], n["flags"]) for n in rep["notes"]}
+    t.check("AGT-DOCTOR-45", links == {"open.md": (2, [], []), "lone.md": (1, ["gone"], ["dangling-links"])}
+            and rep["summary"]["notes"] == 2 and rep["summary"]["todos"] == 0, rep)

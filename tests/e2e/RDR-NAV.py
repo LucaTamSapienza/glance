@@ -131,6 +131,16 @@ def switcher(t):
         t.check("RDR-NAV-6", ranked and opened and titled(ui, "Read me"))
 
 
+def ignored(t):
+    notes = {".gitignore": "private/\n", "index.md": "# Index\n\n[[plan]]\n", "private/plan.md": "# Plan\n\n[[index]]\n"}
+    with Tui(t, notes, "index.md") as ui:
+        shown = ui.keys("b").until(lambda u: "Backlinks" in u.lines[0] and u.lines[1][:30].strip() == "plan.md")
+        ui.keys("<esc>")
+        listed = ui.keys("<c-p>", "plan").until(lambda u: u.lines[1].strip() == "plan.md  (private)")
+        opened = titled(ui.keys("<enter>"), "Plan") and back(ui, "Index") and titled(follow(ui, "plan"), "Plan")
+        t.check("RDR-NAV-17", shown and listed and opened, ui.lines[:4])
+
+
 @scenario
 def run(t):
     links(t)
@@ -138,3 +148,4 @@ def run(t):
     panels(t)
     twins(t)
     switcher(t)
+    ignored(t)

@@ -52,11 +52,17 @@ typedef struct {
     int n, cap;
     long seen;      /* entries looked at */
     int cut;        /* there was more than a vault may hold: the list is not whole */
+    int ignored;    /* .gitignore left out a folder or a note */
 } VFiles;
 
-/* Recursively collect every *.md file under `root` (skipping dot-directories).
- * Paths are stored relative to `root`. `out` is cleared first. */
-void vault_scan(const char *root, VFiles *out);
+/* Which notes a scan lists: those .gitignore does not leave out (see ignore.h) in an answer
+ * for an agent, all of them for the person whose notes they are, in the Reader. */
+enum { NOTES_SHARED, NOTES_ALL };
+
+/* Recursively collect every *.md file under `root` (skipping dot-directories), or with
+ * NOTES_SHARED those that are not ignored. Paths are stored relative to `root`. `out` is
+ * cleared first. */
+void vault_scan(const char *root, VFiles *out, int which);
 
 /* The same walk for every file that is not a note; a symlink to one is listed too. */
 void vault_scan_files(const char *root, VFiles *out);

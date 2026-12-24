@@ -255,7 +255,10 @@ static void handle_initialize(const Json *id, const Json *params) {
     size_t n = 0;
     FILE *f = open_memstream(&say, &n);
     if (f) {
-        fprintf(f, "The tools reach only what is in %s. Relative paths start there: dir \".\" is all of it.", fence_root());
+        fprintf(f, "The tools reach only what is in %s. Relative paths start there: dir \".\" is all of it, but for what "
+                   ".gitignore lists: to search that, name its folder as dir. To find something in these notes, ask "
+                   "vault_context first: it answers from all of them in about %d tokens. Open files only for what it does "
+                   "not show.", fence_root(), CONTEXT_DEFAULT_BUDGET);
         fclose(f);
     }
     emit_jstr(say ? say : "");

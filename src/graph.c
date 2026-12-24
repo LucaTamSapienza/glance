@@ -117,7 +117,7 @@ char *graph_follow(const char *note, const char *u, int *rivals) {
     vault_root(note, root, sizeof root);
     snprintf(dir, sizeof dir, "%.*s", slash ? (int)(slash - note) + 1 : 1, slash ? note : ".");
     Graph g;
-    graph_names(root, &g);
+    graph_names(root, &g, NOTES_ALL);
     char *real = realpath(dir, NULL), from[4096] = "";     /* where the note stands in the vault */
     size_t r = g.root && strcmp(g.root, "/") ? strlen(g.root) : 0;
     if (real && g.root && !strncmp(real, g.root, r) && real[r] == '/' && real[r+1])
@@ -152,14 +152,15 @@ static void edge_push(Graph *g, int from, int to, const VLink *l) {
     g->edge[g->ne++] = (GEdge){ from, to, l->wiki, l->embed };
 }
 
-void graph_names(const char *root, Graph *g) {
+void graph_names(const char *root, Graph *g, int which) {
     memset(g, 0, sizeof *g);
 
     VFiles f = {0};
-    vault_scan(root, &f);
+    vault_scan(root, &f, which);
     g->node = f.v;                                 /* the graph owns the names now */
     g->nn = f.n;
     g->cut = f.cut;
+    g->ignored = f.ignored;
     g->root = realpath(root, NULL);
     g->first = malloc(sizeof(int) * (size_t)(f.n ? f.n : 1));
     g->next  = malloc(sizeof(int) * (size_t)(f.n ? f.n : 1));
@@ -172,8 +173,8 @@ void graph_names(const char *root, Graph *g) {
     }
 }
 
-void graph_build(const char *root, Graph *g) {
-    graph_names(root, g);
+void graph_build(const char *root, Graph *g, int which) {
+    graph_names(root, g, which);
     for (int i = 0; i < g->nn && !g->cut; i++) {
         size_t len;
         char *src = vault_read(root, g->node[i], &len);

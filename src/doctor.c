@@ -55,6 +55,27 @@ static int leads_to_file(const char *root, const Graph *g, int from, const VLink
     return assets_have(files, root, g, from, l);
 }
 
+/* All the notes, for the links that lead to one .gitignore leaves out: it is there for whoever
+ * wrote the link. `from[i]` is the last note, counted from 1, known to link to note i. */
+typedef struct { Graph g; int *from; } Every;
+
+/* Whether link `l` in node `i`, which leads to no node, leads to such a note; it then counts
+ * among those `dn` links to. */
+static int leads_to_ignored(const char *root, const Graph *g, int i, const VLink *l, Every *all, DoctorNote *dn) {
+    if (!g->ignored || vlink_is_file(l)) return 0;
+    if (!all->from) {
+        graph_names(root, &all->g, NOTES_ALL);
+        if (!(all->from = calloc((size_t)all->g.nn + 1, sizeof *all->from))) return 0;
+    }
+    char path[8192];
+    snprintf(path, sizeof path, "%s/%s", root, g->node[i]);
+    int at = graph_at(&all->g, path), to = at < 0 ? -1 : graph_resolve(&all->g, at, l->target, NULL);
+    if (to < 0) return 0;
+    if (all->from[to] != i + 1) dn->outbound++;
+    all->from[to] = i + 1;
+    return 1;
+}
+
 /* Append `name` to the note's dangling list unless already recorded. */
 static void push_dangling(DoctorNote *dn, const char *name) {
     for (int i = 0; i < dn->ndangling; i++)
@@ -93,7 +114,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
     /* The graph's nodes are the vault scan; its edges are the resolved links,
      * so inbound/outbound counts fall straight out of it. */
     Graph g;
-    graph_build(root, &g);
+    graph_build(root, &g, NOTES_SHARED);
     if (g.cut) { graph_free(&g); return 2; }
     if (g.nn == 0) { graph_free(&g); return 0; }
 
@@ -101,6 +122,7 @@ int doctor_scan(const char *root, DoctorReport *out) {
     if (!out->v) { graph_free(&g); return 1; }
     out->n = g.nn;
     Assets files = {0};
+    Every all = {0};
 
     for (int i = 0; i < g.nn; i++) {
         DoctorNote *dn = &out->v[i];
@@ -126,7 +148,8 @@ int doctor_scan(const char *root, DoctorReport *out) {
             if (!is_ours(v)) continue;
             int same = 0, to = vlink_is_file(v) ? -1 : graph_resolve(&g, i, v->target, &same);
             if (to >= 0 && same > 1) push_unclear(dn, v->target, g.node[to], same);
-            if (to < 0 && !leads_to_file(root, &g, i, v, &files)) push_dangling(dn, v->target);
+            if (to < 0 && !leads_to_ignored(root, &g, i, v, &all, dn) && !leads_to_file(root, &g, i, v, &files))
+                push_dangling(dn, v->target);
         }
         vlinks_free(&links);
         free(src);
@@ -145,6 +168,8 @@ int doctor_scan(const char *root, DoctorReport *out) {
 
     free(last);
     assets_free(&files);
+    graph_free(&all.g);
+    free(all.from);
 
     if (out->n) qsort(out->v, (size_t)out->n, sizeof *out->v, note_cmp);
     graph_free(&g);

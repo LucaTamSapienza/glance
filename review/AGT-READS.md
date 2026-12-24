@@ -59,3 +59,8 @@ Basis: STRATEGY.md "The agent is the first customer"; docs/DESIGN.md §0 and §5
 - AGT-READS-43  A heading whose own text holds ` > ` or ` @7` is found by that text, and a path may go through one.
 - AGT-READS-44  A link that leads out of the vault (`../log.md` at its root) is no link to a note of that name inside.
 - AGT-READS-45  A note with 2,000 headings that all look like paths is still answered in under 5 seconds, with at most 20 candidates.
+- AGT-READS-65  What a `.gitignore` lists is in no answer about a folder (`--context`, `--graph`, `--since`, `--neighbors`, `--backlinks`), nor is what one in a sub-folder lists, or one above the folder asked for; a note that a `!` line takes back is. ("nothing else")
+- AGT-READS-66  Over 200 folders with random rules the notes glance lists are the ones git lists (`git ls-files -o --exclude-standard`).
+- AGT-READS-67  A folder that `.gitignore` leaves out is read when it is the one asked for, whichever way the rule is written (`private/`, `private/*`, a `*` inside the folder itself), without what the rules inside it leave out.
+- AGT-READS-68  A search that finds nothing, or is limited to an ignored folder with `--in`, says that what `.gitignore` lists was not searched; without anything left out it does not mention it. ("a mistake looks like an empty result")
+- AGT-READS-69  A `.gitignore` that is a pipe, a folder or a link leaves nothing out and stops nothing, and one written to be slow is still answered in under 3 seconds.

@@ -12,17 +12,19 @@ typedef struct {
     char  **node;   /* node names (relative paths), owned */
     int     nn;
     int     cut;            /* the vault was too large to read whole (see VFiles) */
+    int     ignored;        /* .gitignore left out some notes, or a folder */
     char   *root;           /* the vault's real path, owned */
     int    *first, *next;   /* nodes chained by a hash of their stem, for looking them up */
     GEdge  *edge;
     int     ne, ecap;
 } Graph;
 
-/* Find the notes under `root` recursively, without their links. `g` is cleared here. */
-void graph_names(const char *root, Graph *g);
+/* Find the notes under `root` recursively, without their links: NOTES_SHARED or NOTES_ALL of
+ * them (vault.h). `g` is cleared here. */
+void graph_names(const char *root, Graph *g, int which);
 
 /* Build the graph: the notes and, unless `cut` is set, the links between them. */
-void graph_build(const char *root, Graph *g);
+void graph_build(const char *root, Graph *g, int which);
 
 void graph_free(Graph *g);
 

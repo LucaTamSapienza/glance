@@ -186,7 +186,7 @@ int agent_neighbors(const char *dir, const char *note, int depth, long limit) {
     if (depth <= 0) depth = 1;
 
     Graph g;
-    graph_build(dir, &g);
+    graph_build(dir, &g, NOTES_SHARED);
     if (g.cut) { graph_free(&g); return too_large(); }
     int same[AMBIGUOUS_SHOWN], named = graph_named(&g, note, same, AMBIGUOUS_SHOWN), start = same[0];
     if (named > 1) { ambiguous_note(&g, note, same, named); graph_free(&g); return 1; }
@@ -277,7 +277,7 @@ int agent_backlinks(const char *dir, const char *note, int want_context, long li
     closedir(probe);
 
     Graph g;
-    graph_build(dir, &g);
+    graph_build(dir, &g, NOTES_SHARED);
     if (g.cut) { graph_free(&g); return too_large(); }
     int same[AMBIGUOUS_SHOWN], named = graph_named(&g, note, same, AMBIGUOUS_SHOWN), target = named ? same[0] : -1;
     if (named > 1) { ambiguous_note(&g, note, same, named); graph_free(&g); return 1; }
@@ -334,7 +334,7 @@ int agent_since(const char *dir, long since, long limit) {
     closedir(probe);
 
     VFiles files = {0};
-    vault_scan(dir, &files);
+    vault_scan(dir, &files, NOTES_SHARED);
     if (files.cut) { vfiles_free(&files); return too_large(); }
 
     Ranked *hit = malloc((size_t)(files.n ? files.n : 1) * sizeof *hit);

@@ -50,6 +50,13 @@ folder. `vault_seed` writes at the root of the repository, so it is refused when
 above the folder. The doctor does not say whether a link or an embed that leads out has a file
 at its end. The folder is named in the answer to `initialize`. For several vaults add one server for each.
 
+What a `.gitignore` lists is left out of every answer about a folder, by git's own rules: a
+`private/` kept out of the repository, the notes inside `node_modules/`. To search it, name its
+folder as `dir`; a search that finds nothing says when something was left out. This keeps a note
+from being shown by accident and is no lock: an agent with file tools can still open it, and so
+can `vault_section`. `initialize` tells the agent this, and to ask `vault_context` before it opens
+files, so the rules of a vault need not say it.
+
 ### Try it by hand
 The server is just stdio JSON-RPC, so you can drive it from a shell:
 

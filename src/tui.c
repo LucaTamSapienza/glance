@@ -1532,7 +1532,7 @@ static void open_backlinks(App *a) {
 
     char root[4096], full[8192]; vault_root(a->path, root, sizeof root);
     Graph g;
-    graph_build(root, &g);
+    graph_build(root, &g, NOTES_ALL);
     int self = graph_at(&g, a->path), last = -1, cut = g.cut;
     for (int e = 0; self >= 0 && e < g.ne && a->nbl < 256; e++) {
         int from = g.edge[e].from;                      /* a note's links stand together */
@@ -1549,7 +1549,7 @@ static void open_backlinks(App *a) {
 static void open_graph(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no vault (reading stdin)"); return; }
     vault_root(a->path, a->graph_root, sizeof a->graph_root);
-    graph_free(&a->graph); graph_build(a->graph_root, &a->graph);
+    graph_free(&a->graph); graph_build(a->graph_root, &a->graph, NOTES_ALL);
     a->graph_focus = graph_at(&a->graph, a->path);
     if (a->graph.cut || a->graph_focus < 0) {
         snprintf(a->msg, sizeof a->msg, a->graph.cut ? TOO_LARGE : "%s is not in the vault", a->title);
@@ -1619,7 +1619,7 @@ static void open_fuzzy(App *a) {
     if (!a->path) { snprintf(a->msg, sizeof a->msg, "no vault (reading stdin)"); return; }
     vault_root(a->path, a->fuzzy_root, sizeof a->fuzzy_root);
     vfiles_free(&a->fuzzy_files);
-    vault_scan(a->fuzzy_root, &a->fuzzy_files);
+    vault_scan(a->fuzzy_root, &a->fuzzy_files, NOTES_ALL);
     if (a->fuzzy_files.n == 0) { snprintf(a->msg, sizeof a->msg, "no files in vault"); return; }
     free(a->fuzzy_filt);
     a->fuzzy_filt = malloc((size_t)a->fuzzy_files.n * sizeof(int));

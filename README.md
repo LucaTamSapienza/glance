@@ -228,6 +228,10 @@ and `shown` say so. `--limit N` shows the first N entries, `--limit 0` all of th
 fit the answer you need. `--budget 0` lifts the cap: glance then returns every matching
 section, and because sections nest that can cost more than reading the files.
 
+What `.gitignore` lists, such as a `private/` folder or `node_modules/`, is left out
+of every answer about a folder, unless you name that very folder. The reader still
+shows you all your notes.
+
 glance matches words, not meanings, on purpose: ranking by meaning needs a model
 to download and an index to redo at every edit. The agent already knows the
 synonyms and the other language, so when an answer is missing it searches again

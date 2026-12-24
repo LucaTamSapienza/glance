@@ -72,6 +72,8 @@ static void print_help(void) {
 "                           --graph and --doctor: show the first N entries, what\n"
 "                           matters most first (0 = all; default: what fits in about\n"
 "                           4000 tokens); a cut answer has \"total\" and \"shown\"\n"
+"  In all of these DIR is read without what .gitignore lists, unless DIR is itself\n"
+"  a folder it lists. The TUI shows every note.\n"
 "  glance --seed [DIR]      scaffold a memory vault (a \"brain\") for the repo\n"
 "                           containing DIR: additively creates memory/ at the\n"
 "                           repo root (index + status/decisions/lessons/history)\n"

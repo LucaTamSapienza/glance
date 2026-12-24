@@ -153,13 +153,14 @@ static int put_part(FILE *f, char *part, int last) {
 }
 
 /* What the filters left: how many notes, -1 without filters, and when it is none, a key
- * asked for that no note has, or NULL. */
-typedef struct { int notes; const char *no_key; } Kept;
+ * asked for that no note has, or NULL. And whether .gitignore left out any note. */
+typedef struct { int notes; const char *no_key; int ignored; } Kept;
 
 /* Say why there are no chunks; `left` sections match and do not fit. Caller frees. */
 static char *why_none(int left, Kept kept) {
     if (kept.notes || !kept.no_key)
-        return strdup(kept.notes == 0 ? "no note passes the filters" : left ? "no result fits this budget; raise it" : "no results");
+        return strdup(kept.notes == 0 ? "no note passes the filters" : left ? "no result fits this budget; raise it" : kept.ignored ?
+                      "no results, and what .gitignore lists was not searched (name its folder to do that)" : "no results");
     char *say = NULL;
     size_t n = 0;
     FILE *m = open_memstream(&say, &n);
@@ -562,12 +563,13 @@ int agent_context(const char *dir, const char *query, size_t budget, const NoteF
     closedir(probe);
 
     VFiles files = {0};
-    vault_scan(dir, &files);
+    vault_scan(dir, &files, NOTES_SHARED);
     if (files.cut) { vfiles_free(&files); return too_large(); }
     int inside = !only->in;
     for (int k = 0; k < files.n && !inside; k++) inside = filter_in(only, files.v[k]);
     if (!inside) {                                 /* a mistyped folder must not pass for no answer */
-        fputs("{\"ok\":false,\"error\":\"no notes in this folder of the vault\",\"in\":", stdout);
+        printf("{\"ok\":false,\"error\":\"no notes in this folder of the vault%s\",\"in\":",
+               files.ignored ? ", or .gitignore lists it: to search it, name it as the folder itself" : "");
         json_str_to(stdout, only->in);
         puts("}");
         vfiles_free(&files);
@@ -580,7 +582,7 @@ int agent_context(const char *dir, const char *query, size_t budget, const NoteF
         puts("{\"error\":\"out of memory\"}");
         return 1;
     }
-    Kept kept = { filtered ? 0 : -1, NULL };
+    Kept kept = { filtered ? 0 : -1, NULL, files.ignored };
 
     Sec   *sec = NULL;
     int    nsec = 0, cap = 0;
@@ -636,7 +638,7 @@ int agent_context(const char *dir, const char *query, size_t budget, const NoteF
     /* Graph prior: a section is boosted by the best base score among sections in
      * its note's 1-hop neighbours, so notes linked to strong matches rank up. */
     Graph g;
-    graph_build(dir, &g);
+    graph_build(dir, &g, NOTES_SHARED);
     double *file_best = calloc((size_t)(files.n ? files.n : 1), sizeof *file_best);
     int    *file2node = malloc((size_t)(files.n ? files.n : 1) * sizeof *file2node);
     int    *node2file = malloc((size_t)(g.nn ? g.nn : 1) * sizeof *node2file);

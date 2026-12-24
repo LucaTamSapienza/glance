@@ -32,3 +32,4 @@ Basis: STRATEGY.md (Obsidian covers the full GUI; the folder is the vault); memo
 - RDR-NAV-14  `[[name]]` opens the note of that name in the same folder when others share it, and `b` there lists the link. ("a link opens the wrong note")
 - RDR-NAV-15  When none is in the same folder, Enter opens the nearest and the status bar says how many share the name; a path that is wrong for all of them is a dead link. ("A dead link should tell me it is dead")
 - RDR-NAV-16  A `[[note\|words]]` in a table cell opens the note. ("a link opens the wrong note")
+- RDR-NAV-17  The Reader hides nothing for a `.gitignore`: `Ctrl-P`, `b` and Enter on a link still lead to the notes it lists.

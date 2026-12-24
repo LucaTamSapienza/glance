@@ -44,6 +44,7 @@ src/
   tty_feed.c     hands the terminal's input to notcurses no faster than glance reads it
   clipboard.c    pbcopy + open (system clipboard / opening links)
   vault.c        vault scan, the links and embeds in a note (the folder is the vault)
+  ignore.c       what the .gitignore files leave out of a scan, by git's own rules
   names.c        which note a name means: the one rule for links and for names agents give
   graph.c        vault link graph (shared by --graph and the Ctrl-G explorer)
   # agent-memory layer:
@@ -108,7 +109,9 @@ testdata/        sample.md showcase + an example vault/
 - **The vault is a folder.** Reading never requires setup: no index file, no
   metadata. `vault.c` finds the root by walking up to a `.git`/`.obsidian`
   marker and scans it recursively; bare `[[names]]` resolve across the
-  whole tree, the note in the same folder first. (`--seed` scaffolds plain notes for a new brain; it creates no
+  whole tree, the note in the same folder first. An answer for an agent is made from
+  `NOTES_SHARED`, without what `.gitignore` lists; the Reader reads `NOTES_ALL`, or a link
+  could seem dead and a note missing to the person who wrote them. (`--seed` scaffolds plain notes for a new brain; it creates no
   index and changes nothing about how a vault is read.)
 - **A name means one thing everywhere.** Every link goes through `graph_resolve` (the
   Reader's through `graph_follow`, which adds files the scan does not list), every note an

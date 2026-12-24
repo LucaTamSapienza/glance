@@ -1,6 +1,6 @@
 # Status
 
-> Last updated: 2026-12-22 (the reliability audit: about 85 defects fixed, the Reader under `make test`, Linux in CI).
+> Last updated: 2026-12-24 (agents are not shown what `.gitignore` lists).
 > What's done, what's in flight, what's open. Rules live in
 > AGENTS.md and invariants in docs/ARCHITECTURE.md, not here.
 
@@ -11,6 +11,8 @@ Vision (2026-12-17): the Vision section of [STRATEGY.md](../STRATEGY.md) is the 
 Tests (2026-12-22): end-to-end only, and a lint refuses anything else. `make test` runs 20 scenarios in about 19 s, the eight `RDR-*` ones by driving the TUI in a pseudo-terminal; `make test SAN=1` runs them on sanitizer builds. CI runs `make check` on macOS and the scenarios, plain and under ASan+UBSan, on Ubuntu 24.04. 374 checks run by themselves (98 before), eleven stay `[manual]` (66 before). `make test-ui` stays outside the gate. Luca confirmed the 20 review notes on 2026-12-21.
 
 Audit (2026-12-22): four Opus agents read the whole tree (retrieval and edits, files and MCP, renderer, TUI). The worst finds lost text: long pastes, two agents editing one note, `replace` deleting its neighbours, a NUL byte, `--export` onto the note itself. What is left is under Open. Next in the agreed order: splitting `tui.c`. Done: MCP tools that keep to one folder (`glance mcp --root DIR`, `fence.c`), fuzzed with hostile paths; one reading of a note (`source.c`), and with it a title underlined with `===` is a heading everywhere while `---` is only a rule; and unsaved text that survives (undo and redo, drafts of unsaved text in `~/.local/state/glance/drafts`, saves under the same lock as `--edit`).
+
+Folders (2026-12-24): what `.gitignore` lists is left out of every answer about a folder (`ignore.c`, git's own rules), unless the folder named is the one it lists; the Reader shows every note. `.git/info/exclude` and the global excludes are not read. The MCP server tells the agent to ask `vault_context` before it opens files. Why: [[decisions]].
 
 Docs (2026-11-18, PR #32): the README leads with the agent-memory layer: a reproducible `--context` demo on `memory/` with its receipt, a Mermaid retrieval diagram, and the Claude wiring (MCP, plugin, CLI). The reader/editor reference lives in `docs/READER.md`.
 

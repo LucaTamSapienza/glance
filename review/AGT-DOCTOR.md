@@ -36,3 +36,4 @@ Basis: memory/decisions.md 2026-07-11 and 2026-07-10; commit `3c00c8f` (false al
 - AGT-DOCTOR-44  Through MCP the report is the same whether or not a file outside the folder exists, whatever embed names it (`../`, a full path, a symlink), and still names a missing one inside.
 - AGT-DOCTOR-30  A link whose name several notes have, none of them beside it, is listed once under `ambiguous` with their number and the note it leads to; it is no flag, and the vault stays clean. ("it complains about things that are fine")
 - AGT-DOCTOR-31  A link with a folder that no note of that name is in is dangling when several notes have the name, and fine when only one does. ("it must name the right note and exit 2")
+- AGT-DOCTOR-45  A link to a note that `.gitignore` leaves out is not dead and counts as a link, so the note that has it is no orphan; the note left out is not judged and not counted. ("it complains about things that are fine")
