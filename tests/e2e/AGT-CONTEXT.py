@@ -166,8 +166,12 @@ def extracts(t):
 
     t.note("wall/n.md", "# Muro\n\n%s narvalo %s\n" % ("\u00e8 una parola " * 900, "\u00e8 una parola " * 900))
     chunks, short, exact = ask("wall", "narvalo", 900)
+    steps = " ".join("passo%d" % i for i in range(100, 900))              # a word of it stands at every place of a piece
+    t.note("steps/n.md", "# Passi\n\n%s\n" % steps)
+    late = [w for w in ("passo%d" % i for i in range(400, 450))
+            if steps[steps.index(w) - 300:steps.index(w) + 300] not in ask("steps", w, 900)[1][0]["text"]]
     t.check("AGT-CONTEXT-45", len(short) == 1 and exact and short[0].get("cut") is True and "narvalo" in short[0]["text"]
-            and len(short[0]["text"].encode()) <= 1600, chunks)
+            and len(short[0]["text"].encode()) <= 1600 and not late, (chunks, late))
 
     for i in range(6):
         t.note("many/n%d.md" % i, "# N%d\n\n%s\n\nil lemure numero %d mangia frutta e foglie\n" % (i, "\n\n".join(["altre parole"] * 150), i))

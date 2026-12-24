@@ -47,8 +47,9 @@ static double worth_of(const Ask *a, const char *s, size_t n) {
     unsigned long long had = 0;                        /* words past the 64th are not told apart */
     for (size_t at = 0; term_next(s, n, &at, term); )
         for (int k = 0; k < a->n && k < 64; k++)
-            if (!(had >> k & 1) && !strcmp(a->word[k].term, term)) { had |= 1ULL << k; sum += a->word[k].worth; }
-    return sum;
+            if (!(had >> k & 1) && !strcmp(a->word[k].term, term)) had |= 1ULL << k;
+    for (int k = 0; k < a->n && k < 64; k++) if (had >> k & 1) sum += a->word[k].worth;
+    return sum;                                        /* the same words give the same sum, in any order */
 }
 
 /* Whether c only separates words. */
@@ -79,26 +80,32 @@ static void add(List *l, const char *s, size_t n, const char *under, size_t unde
     l->v[l->n++] = (Extract){ .text = s, .len = n, .under = under, .under_len = under_len };
 }
 
+/* Cut a passage of *n bytes, too long to be shown, to the piece with most of what was asked. The
+ * first such piece mostly has it near its end, so the next one is taken when it holds as much.
+ * Returns where the piece starts, and its length in *n. */
+static const char *piece_of(const Ask *a, const char *s, size_t *n) {
+    size_t best = 0, len = 0, next = 0, from = 0, take = 0;
+    double top = -1.0;
+    for (size_t at = 0; from + take < *n; at += PASSAGE_MOST / 4) {      /* until one reaches the end */
+        from = cut_at(s, at);
+        take = *n - from > PASSAGE_MOST ? cut_at(s + from, PASSAGE_MOST) : *n - from;
+        double w = worth_of(a, s + from, take);
+        if (w > top) next = at + PASSAGE_MOST / 4;
+        else if (w < top || w <= 0.0 || at != next) continue;
+        top = w;
+        best = from;
+        len = take;
+    }
+    *n = len;
+    return s + best;
+}
+
 void extract_ready(const Ask *a, const char *src, int first, Extract *e) {
-    const char *s = e->text;
-    size_t n = e->len;
-    if (n > PASSAGE_MOST) {                            /* the piece with most of what was asked */
-        size_t best = 0;
-        double top = -1.0;
-        for (size_t at = 0; at < n; at += PASSAGE_MOST / 4) {
-            size_t from = cut_at(s, at), take = n - from < PASSAGE_MOST ? n - from : PASSAGE_MOST;
-            double w = worth_of(a, s + from, take);
-            if (w > top) { top = w; best = from; }
-        }
-        size_t take = n - best;
-        if (take > PASSAGE_MOST) take = cut_at(s + best, PASSAGE_MOST);
-        s += best;
-        n = take;
+    if (e->len > PASSAGE_MOST) {
+        e->text = piece_of(a, e->text, &e->len);
         e->cut = 1;
-        while (n && blank(s[n-1])) n--;
-        while (n && (*s == '\n' || *s == '\r')) { s++; n--; }
-        e->text = s;
-        e->len = n;
+        while (e->len && blank(e->text[e->len-1])) e->len--;
+        while (e->len && (*e->text == '\n' || *e->text == '\r')) { e->text++; e->len--; }
     }
     e->line = first;
     for (const char *p = src; p < e->text; p++) e->line += *p == '\n';

@@ -43,7 +43,7 @@ Basis: STRATEGY.md "Every number is honest" and "The agent is the first customer
 - AGT-CONTEXT-20  A `section` chunk is the note's own lines, byte for byte, the part above the first heading with its frontmatter included, and its `tokens` count that text. ("the receipt has to match it")
 - AGT-CONTEXT-43  When a section is too long for the budget, the paragraph in it that answers is given as an `extract`: the note's own lines `start_line` to `end_line`, under the innermost heading, with what the whole section costs in `section_tokens`. ("whether the right section is there, near the top")
 - AGT-CONTEXT-44  A row of a long table comes with the table's header in `under`, a nested list item with the item above it, a list item with the "…:" line before the list.
-- AGT-CONTEXT-45  A paragraph too long for an extract is cut around the words asked for, between whole characters, and marked `cut`. ("a number is prettier than the truth")
+- AGT-CONTEXT-45  A paragraph too long for an extract is cut around the words asked for, with text on both sides of them, between whole characters, and marked `cut`. ("a number is prettier than the truth")
 - AGT-CONTEXT-46  When not every section fits, whole sections and extracts of others share the budget, so more notes are heard; when all fit, or with budget 0, there are only whole sections.
 - AGT-CONTEXT-47  The same lines are given once, though every section above them holds them too.
 - AGT-CONTEXT-48  When the passage is nearly all of its section, the section is given whole.

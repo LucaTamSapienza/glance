@@ -80,8 +80,8 @@ static void secs_of_note(Secs *all, int k, const char *src, size_t len, const So
 /* Strength of the graph prior relative to a section's own BM25 score. */
 #define CTX_GRAPH_ALPHA 0.25
 /* What is left of the score of a section whose note says it was replaced. On ten invented
- * pairs of an old and a new decision (2026-12-22) 0.7 put the new one first in 9, no less
- * than 0.4, and still gave the old one first in 9 when only it had the answer. */
+ * pairs of an old and a new decision (2026-12-24) anything from 0.4 to 0.85 put the new one
+ * first in 9, and 1 in 3; the old one stayed first in all 10 when only it had the answer. */
 #define CTX_REPLACED 0.7
 
 /* Share of a budget, as a divisor, that the list of left-out sections may take
