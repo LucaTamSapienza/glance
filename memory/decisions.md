@@ -5,6 +5,10 @@
 > headings are glance's retrieval unit. Drop an entry once it stops
 > informing anything.
 
+## 2026-12-24 — An agent is not shown what .gitignore lists
+
+Luca's word. That file already says what is not part of the shared notes: a `private/`, downloaded packages, build output. So the scan leaves it out for everything an agent asks, and for nothing in the Reader, whose notes they are. A folder named on purpose is read, because then it is no accident, and a search that finds nothing says that something was left out. It is no lock: an agent has file tools of its own. glance reads the rules itself (`ignore.c`) instead of running git, which runs what a folder's config tells it to; on 1,560 random folders the two agreed but for two, over an escaped capital letter that git on a Mac never matches. In the same change the server tells the agent to ask `vault_context` before it opens files: on ten questions in two real vaults that took 77,621 tokens instead of 93,888, all ten answers right both times.
+
 ## 2026-12-23 — The download carries its libraries, and a person publishes it
 
 Luca's word. Homebrew's notcurses drags in 23 libraries (41 MB), among them a GPL ffmpeg that a program under MIT should not ship. So `scripts/dist.sh` builds six pinned sources into glance itself, ffmpeg under the LGPL with only the picture decoders, and the sources go beside the download, as the LGPL asks. Left out: stb_image, which reads no WebP, and a download that asks for Homebrew first. A tag makes a draft and nothing public: the tests and a try on machines without the libraries come first, then the owner publishes. No Intel Macs and no Linux preview window until someone asks. The Go releases were hidden, because they were all a visitor could download.
@@ -99,23 +103,7 @@ The protocol's rules (update triggers, the ~150-line cap, distill-don't-append) 
 
 ## 2026-07-10 — Eddie's claim store: research to finish, not a brain swap
 
-`feature/claim-store` (Eddie, 2026-06-27→07-02) tests a "claim store":
-knowledge as content-addressed scoped claims (assert/supersede/retract,
-conflict-flagging with provenance) instead of documents. Analyzed in full
-2026-07-10 — verdict: **do not replace the vault with it.** (1) Its own
-pre-registered verdict is NO-GO: Gate 1 (hot-node merge propagation —
-exactly what an agent-memory vault is full of) was never measured; the
-frozen TCP stress test (40 articles, SHA-256-locked criterion) is
-unexecuted. (2) The replicated Gate 3 win (15–26pp fewer in-context
-contradictions at 0.62–0.76× tokens; 3 runs, 2 domains, p<0.02) beats a
-*stale flat pile* — a baseline glance never was: we read the current file,
-and "distill, don't append" is already a hand-operated claim store; the
-spec's own hard-skeptic baseline (flat RAG + query-time NLI) never ran.
-(3) The pipeline needs an extraction LLM + a PyTorch NLI oracle — against
-the local/lightweight ethos (the bge-m3 grounds). Salvage: Gate 3 as
-evidence *for* current-state reads; conflict-flagging as a future additive
-`--conflicts` lint; the pre-registration method as our benchmark template.
-If pursued: run the hot-node test, then demand the bolt-on baseline.
+`feature/claim-store` (Eddie, 2026-06-27→07-02) tests a "claim store": knowledge as content-addressed scoped claims (assert/supersede/retract, conflict-flagging with provenance) instead of documents. Analyzed in full 2026-07-10 — verdict: **do not replace the vault with it.** (1) Its own pre-registered verdict is NO-GO: Gate 1 (hot-node merge propagation — exactly what an agent-memory vault is full of) was never measured; the frozen TCP stress test (40 articles, SHA-256-locked criterion) is unexecuted. (2) The replicated Gate 3 win (15–26pp fewer in-context contradictions at 0.62–0.76× tokens; 3 runs, 2 domains, p<0.02) beats a *stale flat pile* — a baseline glance never was: we read the current file, and "distill, don't append" is already a hand-operated claim store; the spec's own hard-skeptic baseline (flat RAG + query-time NLI) never ran. (3) The pipeline needs an extraction LLM + a PyTorch NLI oracle — against the local/lightweight ethos (the bge-m3 grounds). Salvage: Gate 3 as evidence *for* current-state reads; conflict-flagging as a future additive `--conflicts` lint; the pre-registration method as our benchmark template. If pursued: run the hot-node test, then demand the bolt-on baseline.
 
 ## 2026-07-01 — Enhanced keyboard is opt-in; legacy stays the default
 

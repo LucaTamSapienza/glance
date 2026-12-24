@@ -1,6 +1,8 @@
 """AGT-READS: bounded read commands that return JSON an agent can parse."""
 import os
+import random
 import re
+import subprocess
 import time
 
 A = ("# A\n\n## S1\n\nalpha text [[b]] and [web](http://e.com) and [rel](sub/c.md)\n\n"
@@ -298,3 +300,82 @@ def run(t):
     no = ask(slow, arrows).json()
     t.check("AGT-READS-45", time.time() - start < 5 and no.get("matches") == 1000 and len(no["candidates"]) <= 20
             and ask(slow, no["candidates"][3]).code == 0)
+
+    ignored(t)
+
+
+def ignored(t):
+    """What .gitignore files leave out, against what git leaves out."""
+    git = lambda at, *args: subprocess.run(["git", "-C", str(at), *args], check=True, capture_output=True, env=dict(
+        t.env(), GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")).stdout.decode()
+    listed = lambda at: {n["note"] for n in t.glance("--since", 0, at, "--limit", 0).json()["changed"]}
+    write = lambda name, text: t.note("ig/%s" % name, text)
+    ig = t.dir / "ig"
+    for name in ("open", "private/plan", "drafts/one", "drafts/keep", "docs/open2", "docs/secret/x", "docs/later"):
+        write(name + ".md", "# N\n\nwalrus [[open]] [[plan]]\n")
+    write(".gitignore", "# ours\nprivate/\n/drafts/*\n!/drafts/keep.md\n/docs/secret/\n")
+    write("docs/.gitignore", "later.md\n")
+    git(ig, "init", "-q")
+    shown = {"open.md", "drafts/keep.md", "docs/open2.md"}
+    graph = t.glance("--graph", ig).json()
+    near = t.glance("--neighbors", "open", ig).json()["neighbors"]
+    back = t.glance("--backlinks", "open", ig).json()["backlinks"]
+    found = t.glance("--context", "walrus", ig).out
+    t.check("AGT-READS-65", listed(ig) == set(graph["nodes"]) == shown and listed(ig / "docs") == {"open2.md"}
+            and {n["note"] for n in near} | {"open.md"} == {n["note"] for n in back} | {"open.md"} == shown
+            and all(n in found for n in shown) and not re.search("plan.md|one.md|secret|later", found), [graph, near, back, found])
+
+    # One folder for each set of rules, so that git is asked once.
+    pick, many = random.Random(20261224), t.dir / "rules"
+    words = ["a", "b", "ab", "private", "x y", "\u00e9", "n[1]", "b.c", "note"]
+    globs = ["*", "?", "**", "*.md", "*b*", "a*", "??", "*.[mM]d", "[ab]*", "[!a]*", "[a-c].md", "[]a]*", "[a-", "n[[]1]", "[[:alpha:]]"]
+    for i in range(200):
+        folders = ["%03d" % i]
+        for _ in range(4):
+            folders.append("%s/%s" % (pick.choice(folders), pick.choice(words)))
+        for folder in folders:
+            for word in pick.sample(words, 3):
+                t.note("rules/%s/%s.md" % (folder, word), "x\n")
+        for folder in {folders[0], pick.choice(folders)}:
+            lines = []
+            for _ in range(4):
+                parts = [pick.choice(globs) if pick.random() < .4 else pick.choice(words) + pick.choice(["", "", ".md", "*"])
+                         for _ in range(pick.choice([1, 1, 2, 3]))]
+                lines.append(pick.choice(["", "", "", "!", "/", "**/", "!/", "\\"]) + "/".join(parts) + pick.choice(["", "", "/", "/**", " ", "\r"]))
+            t.note("rules/%s/.gitignore" % folder, "\n".join(lines) + pick.choice(["", "\n"]))
+    git(many, "init", "-q")
+    theirs = {f for f in git(many, "ls-files", "-z", "-o", "--exclude-standard").split("\0") if f.endswith(".md")}
+    ours, every = listed(many), len(list(many.rglob("*.md")))
+    t.check("AGT-READS-66", ours == theirs and every * .3 < len(ours) < every * .95, [every, len(ours), sorted(ours ^ theirs)[:9]])
+
+    # Whoever names a folder wants what is in it, and still not what a rule inside it leaves out.
+    write("private/deep/also.md", "# N\n\nwalrus\n")
+    write("private/deep/no.md", "# N\n\nwalrus\n")
+    write("private/deep/.gitignore", "no.md\n")
+    ways = []
+    for rule in ("private/", "private/*", "/private/**", "*.md", "*"):
+        write(".gitignore", rule + "\n")
+        ways.append(listed(ig / "private") == {"plan.md", "deep/also.md"} and listed(ig / "private/deep") == {"also.md"})
+    write(".gitignore", "")
+    write("private/.gitignore", "*\n")                       # as tools do to hide the folder they make
+    ways.append(listed(ig / "private") == {"plan.md", "deep/also.md"} and not any("private" in n for n in listed(ig)))
+    t.check("AGT-READS-67", all(ways), ways)
+
+    write(".gitignore", "private/\n")
+    none = [t.glance("--context", "zebra", at, *more, code=None).out for at, more in (
+        (ig, []), (ig, ["--json"]), (ig, ["--in", "private"]), (ig / "private/deep", []), (t.dir / "v/sub", ["--in", "nowhere"]))]
+    t.check("AGT-READS-68", [".gitignore" in n for n in none] == [True, True, True, True, False]
+            and ".gitignore" not in t.glance("--context", "walrus", ig).out, none)
+
+    odd = t.dir / "odd"
+    for sub in ("pipe", "folder", "link", "slow"):
+        t.note("odd/%s/a.md" % sub, "x\n")
+    os.mkfifo(odd / "pipe/.gitignore")
+    (odd / "folder/.gitignore").mkdir()
+    t.note("rule", "*.md\n")
+    (odd / "link/.gitignore").symlink_to(t.dir / "rule")
+    t.note("odd/slow/%s.md" % ("a" * 200), "x\n")
+    t.note("odd/slow/.gitignore", ("*a" * 100 + "b\n" + "**/a*" * 50 + "/b\n") * 200)
+    start = time.time()
+    t.check("AGT-READS-69", listed(odd) == {"%s/a.md" % s for s in ("pipe", "folder", "link", "slow")} | {"slow/%s.md" % ("a" * 200)}
+            and time.time() - start < 3)

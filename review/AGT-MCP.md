@@ -53,3 +53,4 @@ Basis: STRATEGY.md "The MCP tools run the exact CLI exports" and "Everything an 
 - AGT-MCP-31  A `limit` that is negative, fractional or text is refused by each of them, and null means the default.
 - AGT-MCP-40  A note or heading that means several things is refused through MCP with the answer of the command line, flagged `isError`, and the longer name works in both. ("same command, same answer")
 - AGT-MCP-53  `glance --version` prints `glance` and a version like 1.2.3, and the server gives the same one.
+- AGT-MCP-54  `initialize` tells the agent to ask `vault_context` before it opens files, and how to search what `.gitignore` leaves out, in under 600 characters.

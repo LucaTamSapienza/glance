@@ -185,7 +185,9 @@ def run(t):
     report = json.loads(answers(call(1, "vault_doctor", dir="."), root=kept)[1][1])
     t.check("AGT-MCP-23", [n["dangling"] for n in report["notes"] if n["note"] == "links.md"] == [["nothing.md"]], report)
     replies, _ = t.mcp({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, root=kept)
-    t.check("AGT-MCP-24", str(kept) in replies[0]["result"]["instructions"])
+    said = replies[0]["result"]["instructions"]
+    t.check("AGT-MCP-24", str(kept) in said)
+    t.check("AGT-MCP-54", 0 < said.find("vault_context") < said.find("Open files only") and ".gitignore" in said and len(said) < 600, said)
 
     ping = '{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
     unsaid, said = (t.run("glance", "mcp", *a, stdin=ping, code=None, cwd="/") for a in ([], ["--root", "/"]))

@@ -5,6 +5,7 @@
 #include "graph.h"
 #include "graph_rank.h"
 #include "limit.h"
+#include "vault.h"
 
 #include <dirent.h>
 #include <stdio.h>
@@ -18,7 +19,7 @@ int agent_graph(const char *dir, long limit) {
     closedir(probe);
 
     Graph g;
-    graph_build(dir, &g);                          /* shared with the TUI graph view */
+    graph_build(dir, &g, NOTES_SHARED);            /* the TUI graph view shows them all */
     if (g.cut) { graph_free(&g); return too_large(); }
     GRank r;
     if (graph_rank(&g, &r) != 0) { graph_free(&g); return no_memory(); }

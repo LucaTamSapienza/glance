@@ -1,5 +1,6 @@
 /* vault.c — the files of a vault and the links in them, via md4c (Markdown links + wikilinks). */
 #include "vault.h"
+#include "ignore.h"
 #include "util.h"
 
 #include <ctype.h>
@@ -221,11 +222,11 @@ static void vfiles_push(VFiles *f, const char *rel) {
 #define VAULT_MAX_SEEN  1000000     /* a home folder or a whole disk: minutes of reading */
 
 /* Recurse into root/rel, appending the .md files found (relative to root), or with
- * `others` every file that is not one.
+ * `others` every file that is not one. What `ig` leaves out is skipped, folders whole.
  * Uses lstat and skips symlinks, so a symlink cycle (e.g. loop -> ..) cannot
  * drive infinite recursion; an explicit depth cap bounds a genuinely deep real
  * tree, keeping the scan crash-free on arbitrary/hostile directories. */
-static void scan_rec(const char *root, const char *rel, VFiles *out, int others, int depth) {
+static void scan_rec(const char *root, const char *rel, VFiles *out, int others, int depth, Ignore *ig) {
     if (depth > VAULT_MAX_DEPTH) return;
     char dir[4096];
     if (rel[0]) snprintf(dir, sizeof dir, "%s/%s", root, rel);
@@ -245,8 +246,12 @@ static void scan_rec(const char *root, const char *rel, VFiles *out, int others,
         snprintf(childpath, sizeof childpath, "%s/%s", root, childrel);
         struct stat st;
         if (lstat(childpath, &st) != 0) continue; /* lstat: a symlink is S_ISLNK */
-        if (S_ISDIR(st.st_mode)) {
-            scan_rec(root, childrel, out, others, depth + 1);
+        if ((S_ISDIR(st.st_mode) || note) && ignore_has(ig, childrel, S_ISDIR(st.st_mode))) {
+            out->ignored = 1;
+        } else if (S_ISDIR(st.st_mode)) {
+            int mark = ignore_enter(ig, childrel);
+            scan_rec(root, childrel, out, others, depth + 1, ig);
+            ignore_leave(ig, mark);
         } else if (note != others && (S_ISREG(st.st_mode) || (others && S_ISLNK(st.st_mode)))) {
             vfiles_push(out, childrel);
         }
@@ -255,15 +260,17 @@ static void scan_rec(const char *root, const char *rel, VFiles *out, int others,
 }
 
 /* Fill `out` with the notes under `root`, or with everything else. */
-static void scan(const char *root, VFiles *out, int others) {
-    out->n = out->cut = 0;
+static void scan(const char *root, VFiles *out, int others, int which) {
+    out->n = out->cut = out->ignored = 0;
     out->seen = 0;
-    scan_rec(root, "", out, others, 0);
+    Ignore *ig = which == NOTES_SHARED ? ignore_open(root) : NULL;
+    scan_rec(root, "", out, others, 0, ig);
+    ignore_free(ig);
 }
 
-void vault_scan(const char *root, VFiles *out) { scan(root, out, 0); }
+void vault_scan(const char *root, VFiles *out, int which) { scan(root, out, 0, which); }
 
-void vault_scan_files(const char *root, VFiles *out) { scan(root, out, 1); }
+void vault_scan_files(const char *root, VFiles *out) { scan(root, out, 1, NOTES_ALL); }
 
 void vfiles_free(VFiles *out) {
     for (int i = 0; i < out->n; i++) free(out->v[i]);
