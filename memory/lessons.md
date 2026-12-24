@@ -122,3 +122,7 @@ Found on 2026-12-22. glibc hides POSIX under `-std=c11`, so plain `make` failed 
 ## Ask the parser where a block starts
 
 Guessing Markdown blocks line by line lost text in the audit of 2026-12-22: `--edit` wrote inside tables, lists and quoted headings. Any code that decides where a section begins or ends must take it from md4c.
+
+## A test made of paragraphs cannot see what is not one
+
+On 2026-12-24 the search began to rank paragraphs, and 392 questions written from paragraphs said it was better. They could not say that headings with nothing under them had dropped out, nor the text after a list item that is a heading (`- #297 …`). Asking for every word of random odd notes, one by one, found both in a minute, and three kinds of text that no version had ever found. A measure of quality needs one of reach beside it.

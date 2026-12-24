@@ -19,7 +19,11 @@ int bm25_add(Bm25 *ix, int id, const char *text, size_t len);
    the index for querying. Call once before bm25_search. */
 void bm25_finalize(Bm25 *ix);
 
-typedef struct { int id; double score; } Bm25Hit;
+typedef struct {
+    int    id;
+    double score;
+    double cover;   /* how much of the question it holds, by the worth of its words, 0 to 1 */
+} Bm25Hit;
 
 /* Score the corpus against `query` and write up to `max` highest-scoring docs
    (descending score, ties broken by ascending id) into `out`. Returns the

@@ -37,7 +37,7 @@ def run(t):
     best_first = sorted((c for c in everything["chunks"] if (c["note"], c["anchor"]) not in kept),
                         key=lambda c: -c["score"])
     t.check("AGT-CONTEXT-3", kept and [x["score"] for x in small["truncated"]]
-            == [c["score"] for c in best_first[:len(named)]] and all(c["granularity"] in ("abstract", "extract") for c in small["chunks"])
+            == [c["score"] for c in best_first[:len(named)]] and all(c["granularity"] == "extract" for c in small["chunks"])
             and named and not set(kept) & set(named)
             and all({"note", "anchor", "tokens"} <= set(x) for x in small["truncated"])
             and small.get("truncated_more", 0) > 0
@@ -129,12 +129,11 @@ def run(t):
     got = {c["anchor"]: c for c in t.context("okapi", t.dir / "own", "--budget", 0).json()["chunks"]}
     t.check("AGT-CONTEXT-20", {a: c["text"] for a, c in got.items()} == {"": pre, "Okapi": own + tail}
             and all(c["tokens"] == cost(c["text"]) for c in got.values()), got)
-    t.note("brief/n.md", "# Okapi\n\nsee [the plan](archive/zanzibar.md), [[note|label]] and **bold**\n\n" + "altre parole\n" * 200)
-    brief = t.context("okapi", t.dir / "brief", "--budget", 180).json()["chunks"]
-    t.check("AGT-CONTEXT-21", [c["granularity"] for c in brief] == ["abstract"] and "see the plan, label and bold" in brief[0]["text"], brief)
     t.check("AGT-CONTEXT-22", t.context("zanzibar", t.dir / "own").json().get("message") == "no results"
             and found("own", "plan label") == ["n.md#Okapi"])
     extracts(t)
+    ranking(t)
+    reached(t)
     overview(t)
     filters(t)
 
@@ -167,8 +166,12 @@ def extracts(t):
 
     t.note("wall/n.md", "# Muro\n\n%s narvalo %s\n" % ("\u00e8 una parola " * 900, "\u00e8 una parola " * 900))
     chunks, short, exact = ask("wall", "narvalo", 900)
+    steps = " ".join("passo%d" % i for i in range(100, 900))              # a word of it stands at every place of a piece
+    t.note("steps/n.md", "# Passi\n\n%s\n" % steps)
+    late = [w for w in ("passo%d" % i for i in range(400, 450))
+            if steps[steps.index(w) - 300:steps.index(w) + 300] not in ask("steps", w, 900)[1][0]["text"]]
     t.check("AGT-CONTEXT-45", len(short) == 1 and exact and short[0].get("cut") is True and "narvalo" in short[0]["text"]
-            and len(short[0]["text"].encode()) <= 1600, chunks)
+            and len(short[0]["text"].encode()) <= 1600 and not late, (chunks, late))
 
     for i in range(6):
         t.note("many/n%d.md" % i, "# N%d\n\n%s\n\nil lemure numero %d mangia frutta e foglie\n" % (i, "\n\n".join(["altre parole"] * 150), i))
@@ -180,10 +183,68 @@ def extracts(t):
 
     t.note("nest/n.md", "# Uno\n\n%s\n\n## Due\n\n%s\n\n### Tre\n\nil dugongo nuota piano\n\n%s\n" % (prose, prose, prose))
     chunks, short, exact = ask("nest", "dugongo", 1500)
-    t.check("AGT-CONTEXT-47", exact and [(c["anchor"], c["text"]) for c in chunks] == [("Tre", "il dugongo nuota piano")], chunks)
+    t.note("inner/n.md", "# Uno\n\n%s\n\n## Due\n\nun dugongo\n" % ("il dugongo nuota piano nella baia " * 9))
+    views = [t.glance("--context", "dugongo", t.dir / "inner", "--budget", b).out for b in (0, 1200)]
+    t.check("AGT-CONTEXT-47", exact and [(c["anchor"], c["text"]) for c in chunks] == [("Tre", "il dugongo nuota piano")]
+            and all(v.count("un dugongo") == 1 and "more sections" not in v for v in views), (chunks, views))
     t.note("short/n.md", "# Uno\n\n%s\n\n## Due\n\n%s\n" % (prose, "il tapiro mangia le foglie della riva " * 12))
     chunks = ask("short", "tapiro", 600)[0]
     t.check("AGT-CONTEXT-48", [(c["anchor"], c["granularity"]) for c in chunks] == [("Due", "section")], chunks)
+
+
+def ranking(t):
+    """What puts one passage before another."""
+    def first(folder, question):
+        """The first words of the best passage."""
+        return t.glance("--context", question, t.dir / folder).out.split("\n")[1][:24]
+
+    prose = "\n\n".join("paragrafo %d con altre parole di contorno" % i for i in range(150))
+    t.note("own/long.md", "# Coste\n\n%s\n\nIl faro di Punta Secca chiude a novembre.\n\n%s\n" % (prose, prose))
+    t.note("own/short.md", "# Fari\n\nUn faro, un altro faro.\n")
+    t.check("AGT-CONTEXT-58", first("own", "quando chiude il faro di punta secca") == "Il faro di Punta Secca c", first("own", "quando chiude il faro di punta secca"))
+
+    words = " ".join("parola%d" % i for i in range(60))
+    t.note("cover/all.md", "# Molo\n\nIl custode %s tiene la chiave %s della gru.\n" % (words, words))
+    for name in ("gru", "vele", "nodi", "cime"):
+        t.note("cover/%s.md" % name, "# {0}\n\n{0}, {0}, {0}.\n".format(name))
+    t.check("AGT-CONTEXT-59", first("cover", "custode chiave gru") == "Il custode parola0 parol", first("cover", "custode chiave gru"))
+
+    for name, sport in (("a", "piscina"), ("z", "palestra")):
+        t.note("whole/%s.md" % name, "# Nota\n\n## Costi\n\nsi pagano 40 euro al mese\n\n## Orari\n\nla %s apre alle otto\n" % sport)
+    worth = {c["note"]: c["score"] for c in t.context("quanto si paga al mese la palestra", t.dir / "whole", "--budget", 0).json()["chunks"] if c["anchor"] == "Costi"}
+    t.check("AGT-CONTEXT-60", worth.get("z.md", 0) > worth.get("a.md", 0) > 0, worth)
+
+
+def reached(t):
+    """Whatever a line of a note holds, a question finds it, and the answer shows where it stands."""
+    odd = {
+        "bare": "# Da fare\n\n## Chiamare il cantiere bare1\n\n## Comprare le cime bare2\n",
+        "front": "---\ntags: [front1]\n---\n# T\n\ntesto\n",
+        "item": "# T\n\n- #297, primo item1\n  resto item2\n- due\n\nDopo la lista item3.\n",
+        "top": "- #12 aperto top1\n\nTesto sotto top2.\n\n> # Citato top3\n> dentro top4\n\nultimo top5\n",
+        "lazy": "- uno\n> # Citato lazy1\nsubito dopo lazy2\n",
+        "untitled": "## A\n\nuno\n\n##\n\nsenza titolo untitled1\n\n## B\n\ndue\n",
+        "mark": "\ufeffprima riga mark1\n\n# T\n\ntesto\n",
+        "html": "# T\n\n<!--\n# nascosto html1\n-->\n\n####### sette html2\n",
+        "code": "# T\n\n```sh\n# commento code1\n```\n",
+        "line": "Titolo line1\nsu due righe line2\n===\n\ntesto line3\n",
+        "over": "# T\n\n## Gruppo over1\n\n### Primo\n\nuno\n",
+    }
+    for name, text in odd.items():
+        t.note("odd/%s.md" % name, text)
+    lost = [w for name, text in odd.items() for w in re.findall(name + r"\d", text)
+            if not re.match(r"== %s\.md:\d" % name, out := t.glance("--context", w, t.dir / "odd").out) or w not in out]
+    t.check("AGT-CONTEXT-61", not lost, lost)
+
+    t.note("log/log.md", "# Registro\n\n## 2026-12-10 Riunione\n\n### Decisioni\n\nsi compra il telo azzurro\n\n## 2026-12-17 Riunione\n\n### Decisioni\n\n"
+           "si rimanda la barca\n")
+    t.note("log/days.md", "# Lunedi\n\n## Meteo\n\nvento forte\n\n# Martedi\n\n## Meteo\n\nsole pieno\n")
+    t.note("log/wall.md", "%s\n===\n\nil polpo\n" % ("\u00e8 una riga " * 100))
+    heads = lambda q: re.match(r"== (\S+?):[\d-]+ > (.*?)( \[|\n)", t.glance("--context", q, t.dir / "log").out).group(1, 2)
+    note, path = heads("telo azzurro")
+    opened = t.glance("--section", "%s#%s" % (t.dir / "log" / note, path)).json()["text"]
+    t.check("AGT-CONTEXT-62", path == "2026-12-10 Riunione > Decisioni" and "azzurro" in opened and heads("sole pieno")[1] == "Martedi > Meteo"
+            and 100 < len(heads("polpo")[1]) < 250, (path, heads("sole pieno"), heads("polpo")))
 
 
 def overview(t):

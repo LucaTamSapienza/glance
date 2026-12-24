@@ -111,11 +111,10 @@ int agent_graph(const char *dir, long limit);
 #define CONTEXT_DEFAULT_BUDGET_JSON 4000
 
 /* Retrieve a token-cheap context bundle for `query` over the vault at `dir`:
- * rank note sections (BM25 + a graph prior), select under `budget` tokens (0 = no
+ * rank the passages of its notes (BM25 + a graph prior), select under `budget` tokens (0 = no
  * cap), and print {query,budget_tokens,chunks,truncated,receipt} as JSON. `chunks` are
- * the included sections (whole, as the note's own lines, or, coarse-to-fine, an abstract
- * in plain text); `truncated` names the
- * best sections left out and `truncated_more` counts the others. The budget and the
+ * whole sections and, of others, the passages that answer, all as the notes' own lines;
+ * `truncated` names the best sections left out and `truncated_more` counts the others. The budget and the
  * receipt cover the whole printed line; one too small for the bare frame yields no
  * chunks and a receipt above it. With no chunks, `message` says why. A chunk carries what
  * its note says of itself (NoteMeta), and one of a replaced note ranks lower.
@@ -124,7 +123,7 @@ int agent_graph(const char *dir, long limit);
  * can't be read, a filter is malformed or its folder has no notes.
  *
  * All that is with `json`, for programs. Without it the answer is an overview in plain text,
- * for an agent to choose from: the best passages in full, each under "== NOTE:LINES > HEADING",
+ * for an agent to choose from: the best passages in full, each under "== NOTE:LINES > HEADINGS",
  * then the next matches in one line each, then how many more there are and what it all cost.
  * It has the words of the notes and as few others as it can; errors are JSON all the same. */
 int agent_context(const char *dir, const char *query, size_t budget, const NoteFilter *only, int json);

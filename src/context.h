@@ -3,21 +3,18 @@
 
 #include <stddef.h>
 
-/* context.c — the pure budget planner behind `glance --context`. Given scored
- * retrieval candidates (one per note section, already ranked by BM25 + a graph
- * prior), it decides which to include under a token budget. The decisions are:
+/* context.c — the pure budget planner behind `glance --context --json`. Given scored
+ * sections, it decides which to include whole under a token budget:
  *
  *   - score order:    highest relevance first;
  *   - diversity:      each section taken from a note makes its others worth less, so
  *                     equal answers come from several notes, but a note that answers
  *                     much better than the rest may give several sections;
- *   - coarse-to-fine: a candidate whose full section text does not fit is taken
- *                     as its cheaper abstract if that fits, else deferred;
  *   - truncation:     everything left out is reported (the manifest), so the
  *                     agent knows there is more and can follow up — never a
  *                     silent drop.
  *
- * All I/O (scanning the vault, rendering, scoring) lives in the caller; this
+ * All I/O (scanning the vault, scoring, printing) lives in the caller; this
  * module is pure. */
 
 /* What each section already taken from a note leaves of the worth of its others. Between
@@ -26,25 +23,16 @@
 
 typedef struct {
     int    note_id;          /* groups candidates from the same note */
-    double score;            /* final relevance (BM25 + graph prior) */
-    size_t full_tokens;      /* token cost of the full section text */
-    size_t abstract_tokens;  /* token cost of the cheaper abstract projection */
+    double score;            /* final relevance */
+    size_t tokens;           /* what the whole section costs */
 } CtxCand;
 
-enum { CTX_SECTION = 0, CTX_ABSTRACT = 1 };
-
 typedef struct {
-    int    cand;         /* index into the input candidate array */
-    int    granularity;  /* CTX_SECTION (full) or CTX_ABSTRACT */
-    size_t tokens;       /* tokens actually used for this pick */
-} CtxPick;
-
-typedef struct {
-    CtxPick *picks;
-    int      npick;
-    int     *trunc;      /* candidate indices left out, in score order */
-    int      ntrunc;
-    size_t   used_tokens;/* sum of picks' tokens */
+    int   *pick;             /* candidate indices taken, best first */
+    int    npick;
+    int   *trunc;            /* candidate indices left out, in score order */
+    int    ntrunc;
+    size_t used_tokens;      /* sum of the picks' tokens */
 } CtxPlan;
 
 /* Plan which of `n` candidates to include under `budget` tokens (0 = no cap).

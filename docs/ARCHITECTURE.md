@@ -53,8 +53,8 @@ src/
   receipt.c      token-cost estimate + saved-% receipt
   bm25.c         Okapi BM25 lexical ranking index (the retrieval core)
   terms.c        what a word is in a question and a note: accents, endings, filler words
-  extract.c      the passages of a section that answer a question: paragraph, list item, table row
-  context.c      budget planner: score order, diversity, coarse-to-fine, manifest
+  extract.c      the passages of a note, which --context ranks: paragraph, list item, table row
+  context.c      budget planner: score order, diversity, manifest
   meta.c         what a note's frontmatter says of it: status, dates, the filters of --context
   edit.c         surgical source edits: section append/insert/replace, frontmatter values as YAML
   create.c       a new note: which names it may have, the folders on the way, nothing left on failure
@@ -64,7 +64,7 @@ src/
   json.c         a small dependency-free JSON parser (for the MCP server)
   mcp.c          MCP server over stdio (JSON-RPC 2.0): the agent-memory tools
   agent.c        JSON exports + write orchestration (all --… subcommands but --context)
-  agent_context.c   --context: sections of a vault, ranked and printed under a budget
+  agent_context.c   --context: passages of a vault, ranked and printed under a budget
   agent_vault.c  the answers about a whole vault: --graph and --doctor
   agent_out.h    what the files that print answers share: JSON strings, common errors
   limit.c        the lists in an answer: what comes first, how much of it, what was cut

@@ -111,11 +111,12 @@ status.md:111 > Open: planes are the right fix); flip enhanced keyboard on by de
 7 more sections match less well. Search again with other words if something is missing. (1057 of 13613 tokens)
 ```
 
-- After `==` come the note, its lines and the heading, then the note's date if its frontmatter
-  has one, and `(replaced by …)` or its status when it no longer holds.
+- After `==` come the note, its lines and the heading, with the headings above it but the note's
+  title (`2026-12-10 Meeting > Decisions`): a name that `vault_section` takes. Then the note's
+  date if its frontmatter has one, and `(replaced by …)` or its status when it no longer holds.
 - The text is the note's own. The heading is left out of it; a table row has its header above,
   a nested list item its parent. `[part of …]` is only the lines of a longer section that
-  match, `[start of …]` its opening, `[cut]` a piece of a very long paragraph.
+  match, `[cut]` a piece of a very long paragraph.
 - A one-line match shows where it is and the words around what was asked. Open it with
   `vault_section`, which is also what gives a section back for an edit.
 - The last line says what it cost against reading every note that was searched.
@@ -126,7 +127,7 @@ A program that wants scores, sizes and every field asks the command line:
 `glance --context "Q" DIR --json` prints `{query,budget_tokens,chunks,truncated,truncated_more,receipt}`
 in at most 4,000 tokens unless `--budget` says otherwise. A `section` chunk is the note's own
 lines; an `extract` only those of them that answer (`start_line` to `end_line`, `under`, `cut`,
-`section_tokens`); an `abstract` is plain text without links. `truncated` names the best left out.
+`section_tokens`). `truncated` names the best left out.
 
 ### Asking only some notes
 `vault_context` takes three filters, and a note must pass all that are given. The command
